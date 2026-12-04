@@ -23,5 +23,6 @@ cd kernel && cargo build --release   # noyau Pi 4 (cible aarch64-unknown-none)
 
 ## ROMs
 
-Aucune ROM n'est fournie dans le dépôt : placez vos propres ROMs dans `roms/`
-(sur PC) ou dans `cpcrpi/roms/` sur la carte SD.
+Aucun média n'est fourni dans le dépôt. Placez vos ROMs, cartouches, cassettes et
+disquettes dans `media/` (sur PC), qui est l'image du dossier `cpcrpi/` de la carte SD.
+Voir [media/README.md](media/README.md).

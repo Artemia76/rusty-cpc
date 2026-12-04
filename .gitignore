@@ -2,8 +2,10 @@
 /kernel/target/
 *.img
 !tools/**/*.img.in
-# Les ROMs, disquettes et cassettes ne sont jamais versionnées (droits d'auteur)
-/roms/
+# Médias CPC (ROMs, cartouches, cassettes, disquettes, snapshots) : jamais versionnés
+# (droits d'auteur). Seule l'arborescence media/ et son README le sont.
+/media/*/*
+!/media/*/.gitkeep
 *.rom
 *.dsk
 *.cdt
