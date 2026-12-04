@@ -1,4 +1,4 @@
-//! Tests d'intégration (niveau AR du cycle en V) : INT-001 à INT-006.
+//! Tests d'intégration (niveau AR du cycle en V) : INT-001 à INT-008.
 //! Programmes Z80 écrits à la main, sans ROM Amstrad.
 
 use cpc_core::machine::{Machine, Model, Roms, FB_W};
@@ -191,4 +191,128 @@ fn int006_read_data_through_fdc_ports() {
     }
     let res: Vec<u8> = (0..8).map(|i| m.hw.mem.read(0x9000 + i)).collect();
     assert_eq!(res, vec![0x40, 0x80, 0, 1, 0, 1, 2, 0], "7 octets de résultat");
+}
+
+const UNLOCK: [u8; 17] =
+    [0xFF, 0x00, 0xFF, 0x77, 0xB3, 0x51, 0xA8, 0xD4, 0x62, 0x39, 0x9C, 0x46, 0x2B, 0x15, 0x8A, 0xCD, 0xEE];
+
+/// 464+ dont la cartouche saute en &8000 (programme en RAM).
+fn plus_machine() -> Machine {
+    use cpc_formats::cpr::Cartridge;
+    let mut page0 = vec![0u8; BLOCK];
+    page0[..3].copy_from_slice(&[0xC3, 0x00, 0x80]); // JP &8000
+    let cart = Cartridge { pages: vec![page0, vec![0xC9; BLOCK]] };
+    let mut m = Machine::new(Model::Cpc464Plus, &Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) }, 44_100);
+    load(&mut m, 0x8000, &[0x18, 0xFE]); // JR $
+    m
+}
+
+/// INT-007 — Vérifie : AR-MAC + AR-ASIC + AR-Z80 (CD-ASIC-001, 002, 006, 007, CD-PLS-002 ; SP-PLS-002, 004)
+#[test]
+fn int007_programmable_raster_interrupt_im2() {
+    let mut m = plus_machine();
+    load(&mut m, 0x8100, &UNLOCK);
+    load(&mut m, 0x8000, &[
+        0xF3, // DI
+        0x31, 0x00, 0xC0, // LD SP,&C000
+        0x21, 0x00, 0x81, 0x01, 0x00, 0xBC, 0x16, 0x11, // HL = séquence, BC = &BC00, D = 17
+        0x7E, 0xED, 0x79, 0x23, 0x15, 0x20, 0xF9, // boucle : OUT (C),(HL)
+        0x01, 0xB8, 0x7F, 0xED, 0x49, // RMR2 = &B8 : registres ASIC en &4000
+        0x3E, 100, 0x32, 0x00, 0x68, // PRI = 100
+        0x3E, 0x50, 0x32, 0x05, 0x68, // IVR = &50
+        0x21, 0x40, 0x80, 0x22, 0x56, 0x90, // table IM2 : (&9056) = &8040
+        0x3E, 0x90, 0xED, 0x47, 0xED, 0x5E, 0xFB, // I = &90, IM 2, EI
+        0x18, 0xFE, // JR $
+    ]);
+    load(&mut m, 0x8040, &[
+        0xF5, 0x3A, 0x00, 0xA0, 0x3C, 0x32, 0x00, 0xA0, 0xF1, // compteur en &A000
+        0xFB, 0xED, 0x4D, // EI, RETI
+    ]);
+    let count = |m: &Machine| m.hw.mem.read(0xA000);
+    for _ in 0..3 {
+        m.run_frame();
+    }
+    assert!(m.hw.asic.unlocked, "ASIC déverrouillé par le programme");
+    let c0 = count(&m);
+    m.run_frame();
+    m.run_frame();
+    assert_eq!(count(&m).wrapping_sub(c0), 2, "une interruption raster par trame");
+    // position du faisceau à l'interruption : ligne 100 de l'affichage (72 lignes après la VSYNC)
+    let before = count(&m);
+    let mut line = None;
+    for _ in 0..30_000 {
+        m.step();
+        if count(&m) != before {
+            line = Some(m.hw.beam().1);
+            break;
+        }
+    }
+    let line = line.expect("pas d'interruption");
+    assert!((172..=174).contains(&line), "interruption à la ligne {line} après la VSYNC");
+    // PRI = 0 : retour aux 6 interruptions du Gate Array
+    m.hw.asic.write(0x2800, 0);
+    m.run_frame();
+    let c1 = count(&m);
+    m.run_frame();
+    m.run_frame();
+    assert_eq!(count(&m).wrapping_sub(c1), 12);
+}
+
+/// INT-008 — Vérifie : AR-MAC + AR-ASIC + AR-CRTC (CD-ASIC-005, 009, 010, CD-PLS-003 ; SP-PLS-003)
+#[test]
+fn int008_plus_rendering_sprite_split_scroll() {
+    let mut m = plus_machine();
+    for v in UNLOCK {
+        m.hw.io_write(0xBC00, v, 0);
+    }
+    m.hw.io_write(0x7F00, 0xB8, 0);
+    let w = |m: &mut Machine, a: u16, v: u8| m.hw.mem_write(a, v);
+    // palette : pen 0 noir, pen 3 rouge, bordure bleue, couleur de sprite 1 blanche
+    for (a, v) in [(0x6400, 0x00), (0x6401, 0), (0x6406, 0xF0), (0x6407, 0), (0x6420, 0x0F), (0x6421, 0),
+        (0x6422, 0xFF), (0x6423, 0x0F)] {
+        w(&mut m, a, v);
+    }
+    // sprite 0 : 16 × 16 pixels de couleur 1, zoom ×2, en (32, 8)
+    for i in 0..256u16 {
+        w(&mut m, 0x4000 + i, 1);
+    }
+    for (i, v) in [32u8, 0, 8, 0, 0b1010].iter().enumerate() {
+        w(&mut m, 0x6000 + i as u16, *v);
+    }
+    // écran en &C000 à 0 (pen 0) ; bloc &4000 à &FF (pen 3), écrit en RAM directement
+    for a in 0..0x4000u16 {
+        m.hw.mem.write(0xC000 + a, 0);
+        m.hw.mem.write(0x4000 + a, 0xFF);
+    }
+    // partage d'écran à la ligne 50 vers MA &1000 (adresse &4000)
+    w(&mut m, 0x6801, 50);
+    w(&mut m, 0x6802, 0x10);
+    w(&mut m, 0x6803, 0x00);
+    m.run_frame();
+    m.run_frame();
+    let (blue, black, red, white) = (0x0000FF, 0x000000, 0xFF0000, 0xFFFFFF);
+    let px = |m: &Machine, x: usize, y: usize| m.hw.fb[y * FB_W + x];
+    let (ox, oy) = (0..FB_W * 280)
+        .find(|&i| m.hw.fb[i] == black)
+        .map(|i| (i % FB_W, i / FB_W))
+        .expect("zone affichée");
+    assert_eq!(px(&m, ox, oy + 7), black);
+    assert_eq!(px(&m, ox + 32, oy + 8), white, "coin du sprite");
+    assert_eq!(px(&m, ox + 31, oy + 8), black);
+    assert_eq!(px(&m, ox + 63, oy + 39), white, "zoom ×2 : 32 × 32 pixels");
+    assert_eq!((px(&m, ox + 64, oy + 8), px(&m, ox + 32, oy + 40)), (black, black));
+    assert_eq!(px(&m, ox + 200, oy + 50), black, "ligne 50 : avant le partage");
+    assert_eq!(px(&m, ox + 200, oy + 51), red, "ligne 51 : zone partagée");
+    assert_eq!(px(&m, ox - 1, oy + 100), blue, "bordure intacte");
+    // défilement fin : 4 pixels de retard
+    w(&mut m, 0x6804, 4);
+    m.run_frame();
+    m.run_frame();
+    assert_eq!(&m.hw.fb[(oy + 60) * FB_W + ox..(oy + 60) * FB_W + ox + 5], &[blue, blue, blue, blue, red]);
+    assert_eq!(px(&m, ox + 32, oy + 8), white, "les sprites ne défilent pas");
+    // bit 7 : le premier caractère devient bordure
+    w(&mut m, 0x6804, 0x84);
+    m.run_frame();
+    assert_eq!(px(&m, ox + 15, oy + 60), blue);
+    assert_eq!(px(&m, ox + 16, oy + 60), red);
 }
