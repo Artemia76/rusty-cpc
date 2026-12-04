@@ -2,6 +2,7 @@
 #![no_std]
 extern crate alloc;
 
+pub mod asic;
 pub mod crtc;
 pub mod fdc;
 pub mod gate_array;
