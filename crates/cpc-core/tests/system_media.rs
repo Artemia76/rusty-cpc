@@ -1,0 +1,101 @@
+//! Tests système des médias (SYS-MED-001 à 003) avec les ROMs réelles de `media/`.
+//! Vérifie : SP-MED-001 (disquette), SP-MED-002 (cassette), SP-MED-003 (snapshots).
+
+mod common;
+
+use common::{boot, command, enter_line, media_file, new_machine, screen_has, type_text};
+use cpc_core::machine::Model;
+use cpc_formats::dsk::{BlankFormat, Disk};
+use cpc_formats::sna::SnaState;
+
+/// SYS-MED-001 — SAVE, CAT, LOAD et LIST sur disque DATA vierge, puis relecture EDSK.
+#[test]
+fn sys_med_001_disk_save_cat_load() {
+    let Some(mut m) = boot(Model::Cpc6128) else { return };
+    m.insert_disk(0, Disk::blank(BlankFormat::Data));
+    enter_line(&mut m, "10 print \"hello\"");
+    command(&mut m, "save \"test\"", 500);
+    command(&mut m, "cat", 500);
+    assert!(
+        screen_has(&m, |l| l.contains("TEST    .BAS")),
+        "CAT ne liste pas TEST.BAS :\n{}",
+        m.screen_text().join("\n")
+    );
+    command(&mut m, "new", 50);
+    command(&mut m, "load \"test\"", 500);
+    command(&mut m, "list", 50);
+    assert!(
+        screen_has(&m, |l| l == "10 PRINT \"hello\""),
+        "programme non relu :\n{}",
+        m.screen_text().join("\n")
+    );
+    let disk = m.eject_disk(0).expect("disque");
+    assert!(disk.modified);
+    let reread = Disk::parse(&disk.to_edsk()).unwrap();
+    // répertoire AMSDOS : piste 0, secteur C1, entrée 0 = utilisateur 0 + nom 8.3
+    let dir = &reread.track(0, 0).unwrap().sectors.iter().find(|s| s.r == 0xC1).unwrap().data;
+    assert_eq!(&dir[..12], b"\x00TEST    BAS");
+}
+
+/// SYS-MED-003 — Un programme BASIC survit à un snapshot restauré dans une machine neuve.
+#[test]
+fn sys_med_003_snapshot_restore() {
+    let Some(mut m) = boot(Model::Cpc6128) else { return };
+    enter_line(&mut m, "10 print \"snap\"");
+    let bytes = m.snapshot().to_bytes();
+    let mut n = new_machine(Model::Cpc6128).unwrap();
+    n.restore(&SnaState::parse(&bytes).unwrap());
+    for _ in 0..5 {
+        n.run_frame();
+    }
+    command(&mut n, "list", 50);
+    assert!(
+        screen_has(&n, |l| l == "10 PRINT \"snap\""),
+        "programme absent après restauration :\n{}",
+        n.screen_text().join("\n")
+    );
+}
+
+/// SYS-MED-002 — Chargement d'une cassette du commerce sur 464 jusqu'au démarrage du jeu.
+#[test]
+fn sys_med_002_tape_load() {
+    let Some(cdt) = media_file("tapes", "Sapiens (F) (1986) [Original] [TAPE].cdt") else { return };
+    let Some(mut m) = boot(Model::Cpc464) else { return };
+    m.insert_tape(cpc_formats::tzx::parse(&cdt).unwrap());
+    type_text(&mut m, "run\"\n");
+    for _ in 0..50 {
+        m.run_frame();
+    }
+    assert!(
+        screen_has(&m, |l| l.starts_with("Press PLAY then any key")),
+        "pas d'invite cassette :\n{}",
+        m.screen_text().join("\n")
+    );
+    type_text(&mut m, " ");
+    // fin du chargement : moteur coupé pendant 5 s émulées, en moins de 10 minutes émulées
+    let (mut frames, mut off) = (0, 0);
+    while off < 250 && frames < 30_000 {
+        m.run_frame();
+        frames += 1;
+        off = if m.hw.ppi.cassette_motor() { 0 } else { off + 1 };
+    }
+    let screen = m.screen_text();
+    eprintln!(
+        "cassette : {frames} trames, bloc {}/{}, fin {}, mode {}, PC {:04X}",
+        m.hw.tape.block(),
+        m.hw.tape.block_count(),
+        m.hw.tape.at_end(),
+        m.hw.ga.mode(),
+        m.cpu.pc
+    );
+    assert!(off >= 250, "le moteur tourne encore après {frames} trames");
+    assert!(
+        !screen
+            .iter()
+            .any(|l| ["Ready", "Read error", "Loading", "Press PLAY"].iter().any(|p| l.contains(p))),
+        "le jeu n'a pas démarré (bloc {}, {} trames) :\n{}",
+        m.hw.tape.block(),
+        frames,
+        screen.join("\n")
+    );
+}
