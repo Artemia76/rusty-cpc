@@ -9,3 +9,4 @@ cpc-core = { path = "../../crates/cpc-core" }
 cpc-formats = { path = "../../crates/cpc-formats" }
 platform-api = { path = "../../crates/platform-api" }
 hypervisor = { path = "../../crates/hypervisor" }
+sdl2 = "0.37"

@@ -1,0 +1,27 @@
+# CD-KMP / CD-DSK — Clavier hôte et frontal desktop
+
+Architecture : AR-HYP (correspondance clavier), AR-DSK. Exigences : EX-HYP-004 (en partie), EX-CTR-003.
+
+## Correspondance clavier positionnelle (`crates/hypervisor/src/keymap.rs`)
+
+Les codes de touche de l'hôte sont des **usages HID** (page 0x07). SDL les utilise tels quels
+(`SDL_Scancode`), et le pilote USB du Pi les recevra directement : la table sert donc aux deux.
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-KMP-001 | Mode positionnel : chaque touche du PC donne la touche CPC située au même endroit sur le clavier UK du 6128, quel que soit l'agencement de l'hôte (AZERTY, QWERTY ou QWERTZ). | `positional_letters_and_digits` |
+| CD-KMP-002 | Rangée des chiffres : Échap → ESC, `-` → `-`, `=` → `^`, Retour arrière → DEL. Rangée 2 : `[` → `@` et `]` → `[`. Rangée 3 : `;` → `:`, `'` → `;`, `#` (ISO) et `\` → `]`. Rangée 4 : `\` ISO (0x64) → `\` du CPC. | `positional_punctuation` |
+| CD-KMP-003 | Touches spéciales : Entrée → RETURN, Entrée du pavé → ENTER, Ctrl → CONTROL, Alt gauche → COPY, Fin → COPY, Suppr → CLR, flèches → curseurs, F1-F9 → f1-f9, pavé 0-9 → f0-f9, point du pavé → f.. | `special_keys` |
+| CD-KMP-004 | F12 est réservée à l'hyperviseur et ne correspond à aucune touche CPC. | `special_keys` |
+| CD-KMP-005 | Le mode symbolique (le caractère tapé sur l'hôte donne le même caractère sur le CPC) est reporté à la phase 5. | — |
+
+## Frontal desktop (`hosts/desktop`)
+
+| ID | Élément | Vérification |
+|---|---|---|
+| CD-DSK-001 | Ligne de commande : `cpcrpi-desktop [464|664|6128] [--media DIR]`. Les ROMs sont lues dans `DIR/roms/` (`cpc<modèle>.rom`, `amsdos.rom`). | Recette REC-EMU-001 |
+| CD-DSK-002 | Fenêtre SDL2 avec une texture 768 × 280 affichée en 768 × 560 (lignes doublées), mise à l'échelle avec bandes noires. | Recette |
+| CD-DSK-003 | Audio : file SDL en i16 stéréo à 44,1 kHz. Si plus de 150 ms d'audio sont en attente, la file est vidée (pas de dérive). | Recette |
+| CD-DSK-004 | Cadence : une trame CPC toutes les 19,968 ms, mesurée à l'horloge de l'hôte. | Recette |
+| CD-DSK-006 | Options de test : `--frames N` quitte après N trames, `--dump F.ppm` enregistre la dernière image en PPM, `--type TEXTE` tape le texte après le démarrage. Elles servent à une vérification sans affichage (`SDL_VIDEODRIVER=dummy`). | Test de fumée |
+| CD-DSK-005 | En phase 2, provisoirement : F12 met en pause ou relance, F11 fait un reset, la fermeture de la fenêtre quitte. Les menus de l'hyperviseur arriveront en phase 5. | Recette |
