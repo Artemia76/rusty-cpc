@@ -7,7 +7,7 @@ Architecture : AR-MEM, AR-MAC. Spécifications : SP-MAC-001 à 005, SP-TIM-001, 
 | ID | Élément | Test |
 |---|---|---|
 | CD-MEM-001 | La RAM est découpée en blocs de 16 Ko : les blocs 0 à 3 forment la RAM de base, les blocs 4 et suivants les extensions (64 Ko par banque). | `ram_sizes` |
-| CD-MEM-002 | Configurations C0 à C7 pour les pages 0-3 : C0 = 0,1,2,3 ; C1 = 0,1,2,7 ; C2 = 4,5,6,7 ; C3 = 0,3,2,7 ; C4 = 0,4,2,3 ; C5 = 0,5,2,3 ; C6 = 0,6,2,3 ; C7 = 0,7,2,3. Les blocs 4 à 7 désignent la banque d'extension b (bits 5-3). Si la banque n'existe pas, la configuration est ignorée (on reste en C0). | `banking_configs` |
+| CD-MEM-002 | Configurations C0 à C7 pour les pages 0-3 : C0 = 0,1,2,3 ; C1 = 0,1,2,7 ; C2 = 4,5,6,7 ; C3 = 0,3,2,7 ; C4 = 0,4,2,3 ; C5 = 0,5,2,3 ; C6 = 0,6,2,3 ; C7 = 0,7,2,3. Les blocs 4 à 7 désignent la banque d'extension b (bits 5-3), prise modulo le nombre de banques. La PAL du 6128 n'a qu'une banque et ignore donc les bits de banque. Sans extension (464, 664), la mémoire reste en C0. | `banking_configs` |
 | CD-MEM-003 | En lecture, la ROM basse recouvre `&0000-&3FFF` et la ROM haute `&C000-&FFFF` lorsqu'elles sont actives. Les écritures vont toujours en RAM, à travers le banking. | `rom_overlay_and_write_through` |
 | CD-MEM-004 | Le port `&DFxx` (A13 = 0) choisit la ROM haute. Si le slot demandé est vide, c'est la ROM 0 (BASIC) qui est sélectionnée. | `upper_rom_select_fallback` |
 | CD-MEM-005 | La vidéo lit toujours directement les blocs 0 à 3, sans passer par le banking. | `video_reads_base_ram` |
@@ -25,3 +25,5 @@ Architecture : AR-MEM, AR-MAC. Spécifications : SP-MAC-001 à 005, SP-TIM-001, 
 | CD-MAC-007 | /INT du Z80 = sortie du GA, mise à jour après chaque instruction. Lors de l'INTA, la machine rattrape le temps puis acquitte le GA. | INT-002 |
 | CD-MAC-008 | FDC provisoire (phase 2) : le registre d'état principal `&FB7E` renvoie 0x80 (prêt), les écritures sont ignorées. Le vrai FDC arrive en phase 3. | `model_profiles` |
 | CD-MAC-009 | API clavier : `key(line, bit, pressed)`. | INT-003 |
+| CD-MAC-010 | Table caractère → touche du clavier CPC (UK), avec Shift si nécessaire, pour la saisie automatique (tests, collage de texte depuis l'hyperviseur). | `char_to_key_table` |
+| CD-MAC-011 | Lecture du texte affiché (outil de test) : les cellules de 8 × 8 pixels sont comparées à la police de la ROM basse (`&3800`), pour les modes 1 et 2. | SYS-MAC-003 |

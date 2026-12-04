@@ -4,6 +4,9 @@ extern crate alloc;
 
 pub mod crtc;
 pub mod gate_array;
+pub mod keys;
+pub mod machine;
+pub mod memory;
 pub mod ppi;
 pub mod psg;
 pub mod z80;
