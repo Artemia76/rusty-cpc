@@ -1,0 +1,98 @@
+//! Tests système de l'hyperviseur (SYS-HYP-001, SYS-HYP-002) avec les ROMs réelles de `media/`,
+//! ignorés si elles sont absentes.
+
+mod common;
+
+use common::*;
+use cpc_core::machine::{Machine, Model, Roms};
+use hypervisor::config::{Config, KbMode, Layout};
+use hypervisor::session::Session;
+
+fn media(rel: &str) -> Option<Vec<u8>> {
+    let p = MediaFs::repo().0.join(rel);
+    let d = std::fs::read(&p).ok();
+    if d.is_none() {
+        eprintln!("absent : {} (test ignoré)", p.display());
+    }
+    d
+}
+
+fn session(cfg: Config) -> (Session, FakePlatform) {
+    let mut p = FakePlatform::new(Box::new(MediaFs::repo()));
+    let s = Session::new(&mut p, cfg).expect("session");
+    (s, p)
+}
+
+/// Vérifie : SYS-HYP-001 (CD-SES-003)
+#[test]
+fn sys_hyp_001_pause_is_transparent() {
+    let (Some(os), Some(ams)) = (media("roms/cpc6128.rom"), media("roms/amsdos.rom")) else { return };
+    let mut reference =
+        Machine::new(Model::Cpc6128, &Roms { os_basic: &os, amsdos: Some(&ams), cartridge: None }, 44_100);
+    for _ in 0..300 {
+        reference.run_frame();
+    }
+    let (mut s, mut p) = session(Config::default());
+    frames(&mut s, &mut p, 150);
+    p.keys(&[F12, DOWN, ENTER, DOWN, UP]); // pause et promenade dans les menus
+    frames(&mut s, &mut p, 20);
+    assert!(s.is_paused());
+    p.keys(&[F12]);
+    frames(&mut s, &mut p, 150);
+    assert_eq!(s.machine.hw.frames, 300);
+    assert_eq!(s.machine.snapshot().to_bytes(), reference.snapshot().to_bytes(), "même état qu'à l'identique");
+    assert!(s.machine.screen_text().iter().any(|l| l == "Ready"));
+}
+
+fn boot(s: &mut Session, p: &mut FakePlatform) {
+    for _ in 0..150 {
+        frames(s, p, 1);
+        if s.machine.screen_text().iter().any(|l| l == "Ready") {
+            frames(s, p, 25);
+            return;
+        }
+    }
+    panic!("pas de Ready :\n{}", s.machine.screen_text().join("\n"));
+}
+
+/// Tape « print 2+2 » + Entrée avec les touches de l'hôte, et attend « 4 ».
+fn print_2_plus_2(s: &mut Session, p: &mut FakePlatform, keys: &[(u8, bool)]) {
+    boot(s, p);
+    for &(hid, shift) in keys {
+        host_key(s, p, hid, shift);
+    }
+    frames(s, p, 25);
+    let screen = s.machine.screen_text();
+    assert!(screen.iter().any(|l| l.trim() == "4"), "écran :\n{}", screen.join("\n"));
+}
+
+const PRINT: [(u8, bool); 6] = [(0x13, false), (0x15, false), (0x0C, false), (0x11, false), (0x17, false), (0x2C, false)];
+
+/// Vérifie : SYS-HYP-002 (CD-KBD-001 à 004)
+#[test]
+fn sys_hyp_002_symbolic_keyboard() {
+    if media("roms/cpc6128.rom").is_none() {
+        return;
+    }
+    // Hôte AZERTY, ROM anglaise : « 2 » = Maj + touche « é », « + » = Maj + touche « = »
+    let cfg = Config { layout: Layout::Fr, kb_mode: KbMode::Symbolic, ..Config::default() };
+    let (mut s, mut p) = session(cfg);
+    let mut keys = PRINT.to_vec();
+    keys.extend([(0x1F, true), (0x2E, true), (0x1F, true), (0x28, false)]);
+    print_2_plus_2(&mut s, &mut p, &keys);
+
+    // Hôte QWERTY US, ROM française : « 2 » sans Maj, « + » = Maj + « = »
+    if media("roms/cpc6128f.rom").is_none() {
+        return;
+    }
+    let cfg = Config {
+        rom: Some("sd:/cpcrpi/roms/cpc6128f.rom".into()),
+        layout: Layout::Us,
+        kb_mode: KbMode::Symbolic,
+        ..Config::default()
+    };
+    let (mut s, mut p) = session(cfg);
+    let mut keys = PRINT.to_vec();
+    keys.extend([(0x1F, false), (0x2E, true), (0x1F, false), (0x28, false)]);
+    print_2_plus_2(&mut s, &mut p, &keys);
+}
