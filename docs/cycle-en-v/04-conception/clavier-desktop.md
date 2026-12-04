@@ -13,7 +13,7 @@ Les codes de touche de l'hôte sont des **usages HID** (page 0x07). SDL les util
 | CD-KMP-002 | Rangée des chiffres : Échap → ESC, `-` → `-`, `=` → `^`, Retour arrière → DEL. Rangée 2 : `[` → `@` et `]` → `[`. Rangée 3 : `;` → `:`, `'` → `;`, `#` (ISO) et `\` → `]`. Rangée 4 : `\` ISO (0x64) → `\` du CPC. | `positional_punctuation` |
 | CD-KMP-003 | Touches spéciales : Entrée → RETURN, Entrée du pavé → ENTER, Ctrl → CONTROL, Alt gauche → COPY, Fin → COPY, Suppr → CLR, flèches → curseurs, F1-F9 → f1-f9, pavé 0-9 → f0-f9, point du pavé → f.. | `special_keys` |
 | CD-KMP-004 | F12 est réservée à l'hyperviseur et ne correspond à aucune touche CPC. | `special_keys` |
-| CD-KMP-005 | Le mode symbolique (le caractère tapé sur l'hôte donne le même caractère sur le CPC) est reporté à la phase 5. | — |
+| CD-KMP-005 | Le mode symbolique (le caractère tapé sur l'hôte donne le même caractère sur le CPC) : voir CD-KBD-004 dans [hyperviseur.md](hyperviseur.md). | — |
 
 ## Frontal desktop (`hosts/desktop`)
 

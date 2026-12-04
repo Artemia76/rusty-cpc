@@ -1,0 +1,86 @@
+# CD-KBD / CD-CFG / CD-VFS / CD-UI / CD-MNU / CD-SES — Hyperviseur commun (`crates/hypervisor`)
+
+Architecture : AR-HYP, AR-API, AR-DSK. Exigences : EX-HYP-001 à 006, EX-APP-001, EX-CTR-004.
+Spécification : SP-HYP-001 à 006.
+
+L'hyperviseur est `no_std` + `alloc` et ne parle au matériel que par `platform-api` : il est identique sur
+PC, sur Pi sous Linux et sur Pi natif. Il possède la machine émulée (`Session`) ; l'hôte ne fait
+qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
+
+## Contrat de plate-forme (`platform-api`)
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-API-001 | `InputEvent::Quit` : l'utilisateur ferme l'application (fenêtre du PC). | INT-009 |
+| CD-API-002 | `Video::size()` vaut 768 × 560 sur toutes les cibles ; une autre taille reçoit l'image mise à l'échelle au plus proche voisin. | `output_filters` |
+
+## Clavier (`keyboard.rs`)
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-KBD-001 | Tables du firmware : dans la ROM de l'OS, la table « normale » commence par la suite indépendante de la langue &F0 &F3 &F1 &89 &86 &83 &8B &8A &F2 &E0 &87 &88 &85 &81 &82 &80 &10 ; elle compte 80 octets (un par numéro de touche k, ligne k / 8, bit k mod 8) et la table « SHIFT » la suit. | `rom_tables_found` |
+| CD-KBD-002 | Jeu de caractères national déduit de la table normale : français si les touches 64-65 donnent `&{`, suédois si la touche 17 donne `~`, anglais sinon. Correspondances : français à→`@`, ç→`\`, é→`{`, ù→`\|`, è→`}` ; suédois (ISO 646-SE) Ä→`[`, Ö→`\`, Å→`]`, ä→`{`, ö→`\|`, å→`}`, é→`` ` ``, ü→`~`, É→`@`, Ü→`^`. | `national_charsets` |
+| CD-KBD-003 | Agencements de l'hôte (usage HID + SHIFT + AltGr → caractère) : QWERTY US, QWERTY UK, AZERTY FR, QWERTZ DE, pour les lettres, la rangée des chiffres et la ponctuation principale. | `host_layouts` |
+| CD-KBD-004 | Mode symbolique : le caractère produit par la touche hôte est cherché dans la table normale (sans SHIFT), puis dans la table SHIFT (avec SHIFT) ; la touche CPC trouvée est appuyée et le SHIFT du CPC est forcé tant qu'elle reste appuyée, puis l'état réel du SHIFT est rétabli. Les touches sans caractère (flèches, Entrée, Échap, Retour arrière, Tab, F1-F10, Ctrl, Copy) restent positionnelles. Un caractère introuvable n'appuie rien. | `symbolic_typing` |
+| CD-KBD-005 | Mode positionnel : correspondance par position (CD-KMP-001 à 003), inchangée. | `positional_mode` |
+| CD-KBD-006 | Joystick : la manette 0 pilote la ligne 9 et la manette 1 la ligne 6 (bits 0-3 haut, bas, gauche, droite ; 4 feu 1 ; 5 feu 2). Option « joystick au clavier » : flèches → directions, Ctrl droit → feu 1, Maj droite → feu 2 (ces touches ne vont plus au clavier du CPC). | `joystick_mapping` |
+| CD-KBD-007 | Les événements sont regroupés par trame : une touche appuyée puis relâchée entre deux trames reste appuyée pendant une trame. | `short_press_latched` |
+
+## Configuration (`config.rs`)
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-CFG-001 | Fichier INI : sections `[machine]` (model, rom, cartridge), `[media]` (disk_a, disk_b, tape), `[keyboard]` (layout = us/uk/fr/de, mode = positional/symbolic, joystick_keys = on/off), `[video]` (monitor = colour/green, scanlines = on/off), `[audio]` (volume = 0-10, stereo = on/off). Commentaires `;` et `#`, espaces ignorés ; clé inconnue ignorée ; valeur invalide → valeur par défaut. L'écriture puis la relecture redonnent la même configuration. | `ini_round_trip`, `ini_tolerant` |
+| CD-CFG-002 | Emplacement : `sd:/cpcrpi/config.ini`. Chargée au démarrage (absente → valeurs par défaut), sauvée par le menu Système. | INT-010 |
+
+## Fichiers (`vfs.rs`)
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-VFS-001 | Chemins `schéma:/chemin` ; le système de fichiers est choisi par son schéma (`sd` par défaut). Parent d'un chemin, jonction de noms. | `paths` |
+| CD-VFS-002 | Listes du navigateur : dossiers d'abord, puis fichiers filtrés par extension (disques `dsk` ; cassettes `cdt`, `tzx` ; cartouches `cpr`, `bin` ; snapshots `sna` ; ROMs `rom`), triés sans tenir compte de la casse. | `listing_filter_sort` |
+| CD-VFS-003 | Frontal PC : le schéma `sd` est le dossier `media/` monté comme `sd:/cpcrpi/` (lecture et écriture) ; le schéma `file` donne accès aux chemins absolus de l'hôte (fichiers de la ligne de commande). | `desktop_fs` |
+
+## Affichage (`ui.rs`)
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-UI-001 | Police : les 256 caractères 8 × 8 de la ROM de l'OS en &3800. Grille de texte de 48 colonnes × 35 lignes, chaque caractère faisant 16 × 8 pixels dans l'image 768 × 280 (pixels doublés en largeur, comme en mode 1). | `text_rendering` |
+| CD-UI-002 | Menu : fenêtre bleu foncé à texte jaune, entrée choisie en vidéo inverse, titre en blanc ; l'image gelée reste visible autour, assombrie de moitié. | `menu_overlay` |
+| CD-UI-003 | Sortie 768 × 560 : chaque ligne doublée ; « scanlines » : la seconde ligne à 50 % ; moniteur vert : luminance (0,30 R + 0,59 G + 0,11 B) rendue en vert. | `output_filters` |
+
+## Menus (`menu.rs`)
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-MNU-001 | Arborescence : Reprendre ; Machine (modèle, ROM, cartouche, reset, mise sous tension ; le modèle, la ROM et la cartouche choisis prennent effet à la mise sous tension) ; Médias (disque A, disque B : insérer, éjecter ; cassette : insérer, lecture/arrêt, rembobiner ; snapshot : charger, sauver) ; Clavier (agencement, mode, joystick au clavier) ; Vidéo (moniteur, scanlines) ; Audio (volume, stéréo) ; Système (sauver la configuration, quitter). | `menu_tree` |
+| CD-MNU-002 | Navigation : haut/bas, Entrée ou droite pour activer, Échap ou gauche pour revenir, F12 pour reprendre de n'importe où ; manette : haut/bas, feu = Entrée. Un choix (modèle, agencement…) change de valeur avec Entrée, gauche et droite. | `navigation` |
+| CD-MNU-003 | Navigateur de fichiers : dossier de départ selon le média (`sd:/cpcrpi/disks`…), entrée `..`, dossiers entre crochets, défilement ; choisir un fichier produit la commande correspondante. | `file_picker` |
+| CD-MNU-004 | Le menu est une machine à états : il lit un `Status` (configuration, médias insérés, état de la cassette, message) et les listes de fichiers du VFS, et produit des `Command` ; il ne touche jamais la machine. Les réglages produisent `Command::Config` avec la nouvelle configuration. | `commands_only` |
+
+## Session (`session.rs`)
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-SES-001 | Construction de la machine depuis la configuration, via les systèmes de fichiers : ROM `sd:/cpcrpi/roms/cpc<modèle>.rom` (ou la ROM configurée) et `sd:/cpcrpi/roms/amsdos.rom` ; cartouche configurée (par défaut `sd:/cpcrpi/cartridges/AmstradPlus.f4.cpr`) pour un Plus ; médias de la configuration. Une ROM ou une cartouche système manquante est une erreur rendue à l'hôte (sans ROM, pas de police pour le menu) ; un média manquant donne un message dans le menu, qui s'ouvre. | INT-009 |
+| CD-SES-002 | `frame()` : lit les entrées ; F12 bascule la pause, toujours entre deux trames ; en marche, les touches vont au clavier (CD-KBD), la trame est émulée, le son est poussé (volume, mono ou stéréo) et l'image rendue ; en pause, rien n'est émulé ni joué, et le menu est dessiné sur l'image gelée. | INT-009 |
+| CD-SES-003 | La pause n'altère pas l'émulation : une machine mise en pause puis relancée a le même état qu'une machine qui n'a pas été interrompue, au même nombre de trames émulées. | SYS-HYP-001 |
+| CD-SES-004 | Un disque modifié est réécrit en EDSK dans son fichier quand il est éjecté, remplacé, à la mise sous tension et en quittant. | INT-009 |
+| CD-SES-005 | « Sauver le snapshot » écrit `sd:/cpcrpi/snapshots/snapNNN.sna` (premier numéro libre). | INT-009 |
+| CD-SES-006 | « Quitter » renvoie `Action::Quit` ; l'hôte termine (PC) ou redémarre (Pi). La fermeture de la fenêtre arrive par `InputEvent::Quit`. | INT-009 |
+
+## Tests d'intégration et système
+
+| ID | Description |
+|---|---|
+| INT-009 | Session + machine + plate-forme factice (entrées scriptées, système de fichiers en mémoire) : F12 gèle la machine ; le menu Médias → Disque A → fichier insère le disque ; F12 relance ; un disque modifié est réécrit à l'éjection ; un snapshot est sauvé ; « Quitter » renvoie `Quit`. |
+| INT-010 | Configuration sauvée par le menu Système puis relue au démarrage d'une nouvelle session. |
+| SYS-HYP-001 | 6128 avec les ROMs réelles : 300 trames avec une pause au milieu donnent la même mémoire et les mêmes registres que 300 trames sans pause. |
+| SYS-HYP-002 | Mode symbolique, hôte AZERTY, ROM anglaise : les touches hôte de « print 2+2 » (positions AZERTY) affichent 4. Même chose avec la ROM française en mode symbolique depuis un hôte QWERTY. |
+
+## Frontal PC (`hosts/desktop`)
+
+| ID | Élément | Vérification |
+|---|---|---|
+| CD-DSK-011 | Le frontal implémente `Platform` (vidéo 768 × 560, file audio SDL, entrées SDL converties en usages HID, horloge) et appelle `Session::frame()` à 50 Hz ; il ne contient plus de logique d'émulation. | Test de fumée |
+| CD-DSK-012 | Les options de la ligne de commande (CD-DSK-001 à 010) remplacent la configuration au démarrage, sans la modifier sur disque. F9 et F11 ne sont plus interceptées (rembobinage et reset sont dans le menu) : elles donnent f9 et rien. | Test de fumée |

@@ -13,3 +13,4 @@
 *.sna
 *.cpr
 /tests/roms/
+/media/config.ini

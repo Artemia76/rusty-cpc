@@ -36,3 +36,4 @@
 | INT-004 | AR-MAC + AR-GA | Un OUT palette pendant l'affichage change la couleur à partir du bon caractère. |
 | INT-005, INT-006 | AR-MAC + cassette, AR-FDC | Voir [04-conception/fdc-cassette-sna.md](04-conception/fdc-cassette-sna.md). |
 | INT-007, INT-008 | AR-MAC + AR-ASIC + AR-MEM | Interruption raster et rendu Plus : voir [04-conception/plus-asic.md](04-conception/plus-asic.md). |
+| INT-009, INT-010 | AR-HYP + AR-API + AR-MAC | Session, menus et configuration sur une plate-forme factice : voir [04-conception/hyperviseur.md](04-conception/hyperviseur.md). |
