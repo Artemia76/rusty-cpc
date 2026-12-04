@@ -42,4 +42,12 @@ Comportements observables du système, vérifiés par les tests système (SYS-*)
 | SP-INP-001 | La matrice clavier fait 10 lignes × 8 bits ; elle est lue par le PSG (port A), et la ligne est choisie par le PPI (port C, bits 0-3). | EX-PLT-006 | SYS-INP-001 |
 | SP-INP-002 | Le joystick 0 est sur la ligne 9 et le joystick 1 sur la ligne 6. | EX-PLT-006 | SYS-INP-002 |
 
+## Médias (SP-MED)
+
+| ID | Spécification | Exigence | Test |
+|---|---|---|---|
+| SP-MED-001 | Le 664 et le 6128 lisent et écrivent les disquettes DSK et EDSK via AMSDOS (µPD765A en &FA7E/&FB7E/&FB7F, 2 lecteurs). Un disque modifié peut être réenregistré en EDSK. | EX-EMU-005 | SYS-MED-001 |
+| SP-MED-002 | Les cassettes CDT/TZX sont lues à vitesse réelle, pilotées par le moteur (PPI port C bit 4), et le signal est lu sur le PPI port B bit 7. | EX-EMU-006 | SYS-MED-002 |
+| SP-MED-003 | Les snapshots SNA v1 à v3 se chargent ; la sauvegarde se fait en v2 (registres, puces, 64 ou 128 Ko de RAM). | EX-EMU-007 | SYS-MED-003 |
+
 _Les sections hyperviseur, réseau et noyau seront détaillées au démarrage des phases 5 à 9._

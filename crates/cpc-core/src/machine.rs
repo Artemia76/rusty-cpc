@@ -4,11 +4,17 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use cpc_formats::dsk::Disk;
+use cpc_formats::sna::SnaState;
+use cpc_formats::tzx::TapeImage;
+
 use crate::crtc::{video_address, Crtc, CrtcOut};
+use crate::fdc::Fdc;
 use crate::gate_array::{decode_byte, GateArray};
 use crate::memory::{rom16, Memory, BLOCK};
 use crate::ppi::{Ppi, PsgFunction};
 use crate::psg::{KeyboardMatrix, Psg};
+use crate::tape::Tape;
 use crate::z80::{Bus, Z80};
 
 /// Dimensions du framebuffer émulé (résolution mode 2). CD-MAC-005.
@@ -59,6 +65,8 @@ pub struct Hardware {
     pub ppi: Ppi,
     pub psg: Psg,
     pub kb: KeyboardMatrix,
+    pub fdc: Fdc,
+    pub tape: Tape,
     pub profile: Profile,
     /// Temps (µs) jusqu'auquel les puces ont été avancées.
     pub us: u64,
@@ -104,6 +112,7 @@ impl Hardware {
         self.render(out);
         self.hpos += 1;
         self.psg.tick_us();
+        self.tape.tick_us(self.ppi.cassette_motor());
         self.prev = out;
         self.us += 1;
     }
@@ -194,13 +203,13 @@ impl Bus for Hardware {
                         0xFF
                     }
                 }
-                1 => self.ppi.read_b(self.prev.vsync, false),
+                1 => self.ppi.read_b(self.prev.vsync, self.tape.level()),
                 2 => self.ppi.read_c(),
                 _ => 0xFF,
             };
         }
-        if self.profile.fdc && port & 0x0480 == 0 && port & 0x0100 != 0 && port & 1 == 0 {
-            v &= 0x80; // FDC provisoire : prêt
+        if self.profile.fdc && port & 0x0480 == 0 && port & 0x0100 != 0 {
+            v &= if port & 1 == 0 { self.fdc.msr() } else { self.fdc.read_data() };
         }
         v
     }
@@ -233,6 +242,13 @@ impl Bus for Hardware {
                 _ => {}
             }
             self.psg_bus();
+        }
+        if self.profile.fdc && port & 0x0480 == 0 {
+            match (port >> 8 & 1, port & 1) {
+                (0, _) => self.fdc.motor = val & 1 != 0,
+                (1, 1) => self.fdc.write_data(val),
+                _ => {}
+            }
         }
     }
 
@@ -273,6 +289,8 @@ impl Machine {
                 ppi: Ppi::new(),
                 psg: Psg::new(sample_rate),
                 kb: KeyboardMatrix::default(),
+                fdc: Fdc::new(),
+                tape: Tape::default(),
                 profile,
                 us: 0,
                 prev,
@@ -377,6 +395,113 @@ impl Machine {
         lines
     }
 
+    /// Lecteurs de disquette A: (0) et B: (1). CD-MAC-012.
+    pub fn insert_disk(&mut self, drive: usize, disk: Disk) {
+        self.hw.fdc.insert(drive, disk);
+    }
+
+    /// Éjection : le disque rendu porte `modified` s'il faut le sauvegarder.
+    pub fn eject_disk(&mut self, drive: usize) -> Option<Disk> {
+        self.hw.fdc.eject(drive)
+    }
+
+    /// Cassette insérée, rembobinée et en lecture (le moteur reste piloté par le CPC).
+    pub fn insert_tape(&mut self, img: TapeImage) {
+        self.hw.tape = Tape::new(img);
+        self.hw.tape.play();
+    }
+
+    /// État complet au format SNA v2. CD-SNA-001.
+    pub fn snapshot(&self) -> SnaState {
+        let c = &self.cpu;
+        let hw = &self.hw;
+        let pair = |h: u8, l: u8| (h as u16) << 8 | l as u16;
+        let mut psg_regs = hw.psg.regs;
+        psg_regs[14] = 0xFF;
+        SnaState {
+            version: 2,
+            af: pair(c.a, c.f),
+            bc: pair(c.b, c.c),
+            de: pair(c.d, c.e),
+            hl: pair(c.h, c.l),
+            af_: c.af_,
+            bc_: c.bc_,
+            de_: c.de_,
+            hl_: c.hl_,
+            ix: c.ix,
+            iy: c.iy,
+            sp: c.sp,
+            pc: c.pc,
+            i: c.i,
+            r: c.r,
+            iff1: c.iff1,
+            iff2: c.iff2,
+            im: c.im,
+            ga_pen: hw.ga.pen_select(),
+            ga_inks: hw.ga.ink,
+            ga_rmr: hw.ga.rmr(),
+            ram_config: if hw.profile.ram_kb > 64 { hw.mem.config() } else { 0xC0 },
+            crtc_sel: hw.crtc.selected(),
+            crtc_regs: hw.crtc.regs,
+            rom_sel: hw.mem.upper_select(),
+            ppi: [hw.ppi.a, hw.ppi.b, hw.ppi.c, hw.ppi.control],
+            psg_sel: hw.psg.selected(),
+            psg_regs,
+            cpc_type: match self.model {
+                Model::Cpc464 => 0,
+                Model::Cpc664 => 1,
+                Model::Cpc6128 => 2,
+            },
+            memory: hw.mem.ram()[..hw.profile.ram_kb.min(128) * 1024].to_vec(),
+        }
+    }
+
+    /// Restauration d'un snapshot (le type de machine n'est pas changé). CD-SNA-001.
+    pub fn restore(&mut self, s: &SnaState) {
+        let c = &mut self.cpu;
+        [c.a, c.f] = s.af.to_be_bytes();
+        [c.b, c.c] = s.bc.to_be_bytes();
+        [c.d, c.e] = s.de.to_be_bytes();
+        [c.h, c.l] = s.hl.to_be_bytes();
+        c.af_ = s.af_;
+        c.bc_ = s.bc_;
+        c.de_ = s.de_;
+        c.hl_ = s.hl_;
+        c.ix = s.ix;
+        c.iy = s.iy;
+        c.sp = s.sp;
+        c.pc = s.pc;
+        c.i = s.i;
+        c.r = s.r;
+        c.iff1 = s.iff1;
+        c.iff2 = s.iff2;
+        c.im = s.im & 3;
+        c.halted = false;
+        let hw = &mut self.hw;
+        hw.ga.restore(s.ga_pen, &s.ga_inks, s.ga_rmr);
+        hw.sync_rom_flags();
+        hw.mem.set_config(if hw.profile.ram_kb > 64 { s.ram_config | 0xC0 } else { 0xC0 });
+        hw.mem.select_upper(s.rom_sel);
+        let ram = hw.mem.ram_mut();
+        let n = ram.len().min(s.memory.len());
+        ram[..n].copy_from_slice(&s.memory[..n]);
+        hw.crtc = Crtc::new(hw.profile.crtc_type);
+        for (r, &v) in s.crtc_regs.iter().enumerate() {
+            hw.crtc.select(r as u8);
+            hw.crtc.write(v);
+        }
+        hw.crtc.select(s.crtc_sel);
+        hw.prev = hw.crtc.output();
+        hw.ppi.control = s.ppi[3];
+        hw.ppi.a = s.ppi[0];
+        hw.ppi.c = s.ppi[2];
+        for (r, &v) in s.psg_regs.iter().enumerate() {
+            hw.psg.select(r as u8);
+            hw.psg.write(v);
+        }
+        hw.psg.select(s.psg_sel);
+    }
+
     /// Échantillons audio produits depuis le dernier appel.
     pub fn take_samples(&mut self) -> Vec<[i16; 2]> {
         core::mem::take(&mut self.hw.psg.samples)
@@ -406,11 +531,47 @@ mod tests {
         let mut m = Machine::new(Model::Cpc6128, &roms, 44_100);
         m.hw.mem.select_upper(7);
         assert_eq!(m.hw.mem.read(0xC000), 0x77);
-        assert_eq!(m.hw.io_read(0xFB7E, 0), 0x80, "FDC provisoire prêt");
+        assert_eq!(m.hw.io_read(0xFB7E, 0), 0x80, "FDC prêt");
         let mut m = Machine::new(Model::Cpc464, &roms, 44_100);
         m.hw.mem.select_upper(7);
         assert_eq!(m.hw.mem.read(0xC000), 0, "pas d'AMSDOS sur 464");
         assert_eq!(m.hw.io_read(0xFB7E, 0), 0xFF);
+    }
+
+    /// Vérifie : CD-SNA-001
+    #[test]
+    fn snapshot_round_trip() {
+        let os = dummy_rom();
+        let roms = Roms { os_basic: &os, amsdos: None };
+        let mut m = Machine::new(Model::Cpc6128, &roms, 44_100);
+        m.run_frame();
+        m.cpu.a = 0x12;
+        m.cpu.f = 0x34;
+        m.cpu.ix = 0xBEEF;
+        m.cpu.im = 2;
+        m.hw.ga.write(0x10); // bordure
+        m.hw.ga.write(0x4B);
+        m.hw.ga.write(0x80 | 0x08 | 2); // mode 2, ROM haute coupée
+        m.hw.mem.set_config(0xC2);
+        m.hw.mem.write(0x4000, 0x99); // C2 : pages 4,5,6,7, donc page 1 = bloc 5
+        m.hw.crtc.select(12);
+        m.hw.crtc.write(0x20);
+        m.hw.psg.select(8);
+        m.hw.psg.write(15);
+        let s = m.snapshot();
+        assert_eq!(s.memory.len(), 128 * 1024);
+        assert_eq!(s.memory[0x14000], 0x99);
+        assert_eq!(s.ga_inks[16], 0x0B);
+        assert_eq!(s.ga_rmr, 0x8A);
+        let mut n = Machine::new(Model::Cpc6128, &roms, 44_100);
+        n.restore(&cpc_formats::sna::SnaState::parse(&s.to_bytes()).unwrap());
+        assert_eq!((n.cpu.a, n.cpu.f, n.cpu.ix, n.cpu.im), (0x12, 0x34, 0xBEEF, 2));
+        assert_eq!(n.hw.ga.mode(), 2);
+        assert!(!n.hw.mem.upper_enabled);
+        assert_eq!(n.hw.mem.read(0x4000), 0x99);
+        assert_eq!(n.hw.crtc.regs[12], 0x20);
+        assert_eq!(n.hw.psg.regs[8], 15);
+        assert_eq!(n.snapshot(), s);
     }
 
     /// Vérifie : CD-MAC-005

@@ -110,6 +110,29 @@ impl GateArray {
         self.mode
     }
 
+    /// Sélection courante (format de l'écriture : bit 4 = bordure). CD-SNA-001.
+    pub fn pen_select(&self) -> u8 {
+        if self.border_sel {
+            0x10
+        } else {
+            self.pen_sel
+        }
+    }
+
+    /// Valeur du registre mode/ROMs (bits 7-6 = 10). CD-SNA-001.
+    pub fn rmr(&self) -> u8 {
+        0x80 | self.pending_mode | (!self.lower_rom as u8) << 2 | (!self.upper_rom as u8) << 3
+    }
+
+    /// Restauration : le mode est appliqué sans attendre la HSYNC. CD-SNA-001.
+    pub fn restore(&mut self, pen_select: u8, ink: &[u8; 17], rmr: u8) {
+        *self = GateArray::new();
+        self.ink = ink.map(|c| c & 0x1F);
+        self.write(rmr & 0x8F);
+        self.mode = self.pending_mode;
+        self.write(pen_select & 0x1F);
+    }
+
     #[inline]
     pub fn pen_rgb(&self, pen: u8) -> u32 {
         HW_PALETTE[self.ink[pen as usize & 15] as usize]

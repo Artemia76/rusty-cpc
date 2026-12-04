@@ -95,6 +95,11 @@ impl Psg {
         self.sel = r;
     }
 
+    /// Registre sélectionné (snapshots).
+    pub fn selected(&self) -> u8 {
+        self.sel
+    }
+
     /// Écriture du registre sélectionné. CD-PSG-001, CD-PSG-005.
     pub fn write(&mut self, v: u8) {
         let r = self.sel as usize;

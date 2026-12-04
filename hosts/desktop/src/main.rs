@@ -13,6 +13,7 @@ use sdl2::pixels::PixelFormatEnum;
 const SAMPLE_RATE: u32 = 44_100;
 const FRAME: Duration = Duration::from_micros(19_968);
 const HID_F11: u8 = 0x44;
+const HID_F9: u8 = 0x42;
 /// Au-delà de 150 ms d'audio en attente, la file est vidée. CD-DSK-003.
 const MAX_QUEUED_BYTES: u32 = SAMPLE_RATE * 4 * 150 / 1000;
 
@@ -22,6 +23,10 @@ struct Options {
     frames: Option<u64>,
     dump: Option<PathBuf>,
     type_text: Option<String>,
+    disks: [Option<PathBuf>; 2],
+    tape: Option<PathBuf>,
+    sna: Option<PathBuf>,
+    save_sna: Option<PathBuf>,
 }
 
 /// CD-DSK-001, CD-DSK-006
@@ -32,6 +37,10 @@ fn parse_args() -> Result<Options, String> {
         frames: None,
         dump: None,
         type_text: None,
+        disks: [None, None],
+        tape: None,
+        sna: None,
+        save_sna: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -45,10 +54,16 @@ fn parse_args() -> Result<Options, String> {
             }
             "--dump" => o.dump = Some(it.next().ok_or("--dump F.ppm")?.into()),
             "--type" => o.type_text = Some(it.next().ok_or("--type TEXTE")?.replace("\\n", "\n")),
+            "--disk" | "--disk-a" => o.disks[0] = Some(it.next().ok_or("--disk F.dsk")?.into()),
+            "--disk-b" => o.disks[1] = Some(it.next().ok_or("--disk-b F.dsk")?.into()),
+            "--tape" => o.tape = Some(it.next().ok_or("--tape F.cdt")?.into()),
+            "--sna" => o.sna = Some(it.next().ok_or("--sna F.sna")?.into()),
+            "--save-sna" => o.save_sna = Some(it.next().ok_or("--save-sna F.sna")?.into()),
             _ => {
                 return Err(format!(
                     "argument inconnu : {a}\nusage : cpcrpi-desktop [464|664|6128] [--media DIR] \
-                     [--frames N] [--dump F.ppm] [--type TEXTE]"
+                     [--frames N] [--dump F.ppm] [--type TEXTE] [--disk F.dsk] [--disk-b F.dsk] \
+                     [--tape F.cdt] [--sna F.sna] [--save-sna F.sna]"
                 ))
             }
         }
@@ -100,6 +115,47 @@ fn write_ppm(path: &PathBuf, fb: &[u32]) -> std::io::Result<()> {
     std::fs::write(path, out)
 }
 
+fn read(path: &PathBuf) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| format!("{} : {e}", path.display()))
+}
+
+/// Médias de la ligne de commande. CD-DSK-007.
+fn insert_media(m: &mut Machine, opt: &Options) -> Result<(), String> {
+    use cpc_formats::{dsk::Disk, sna::SnaState, tzx};
+    for (drive, path) in opt.disks.iter().enumerate() {
+        if let Some(p) = path {
+            let d = Disk::parse(&read(p)?).map_err(|e| format!("{} : {e:?}", p.display()))?;
+            m.insert_disk(drive, d);
+        }
+    }
+    if let Some(p) = &opt.tape {
+        let t = tzx::parse(&read(p)?).map_err(|e| format!("{} : {e:?}", p.display()))?;
+        m.insert_tape(t);
+    }
+    if let Some(p) = &opt.sna {
+        let s = SnaState::parse(&read(p)?).map_err(|e| format!("{} : {e:?}", p.display()))?;
+        m.restore(&s);
+    }
+    Ok(())
+}
+
+/// Sortie : disques modifiés réécrits en EDSK, snapshot demandé. CD-DSK-008.
+fn save_media(m: &mut Machine, opt: &Options) -> Result<(), String> {
+    for (drive, path) in opt.disks.iter().enumerate() {
+        if let (Some(p), Some(d)) = (path, m.eject_disk(drive)) {
+            if d.modified {
+                std::fs::write(p, d.to_edsk()).map_err(|e| format!("{} : {e}", p.display()))?;
+                println!("disque enregistré : {}", p.display());
+            }
+        }
+    }
+    if let Some(p) = &opt.save_sna {
+        std::fs::write(p, m.snapshot().to_bytes()).map_err(|e| format!("{} : {e}", p.display()))?;
+        println!("snapshot enregistré : {}", p.display());
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), String> {
     let opt = parse_args()?;
     let rom_path = opt.media.join("roms").join(rom_name(opt.model));
@@ -110,13 +166,14 @@ fn main() -> Result<(), String> {
         &Roms { os_basic: &os, amsdos: ams.as_deref() },
         SAMPLE_RATE,
     );
+    insert_media(&mut m, &opt)?;
 
     let sdl = sdl2::init()?;
     let video = sdl.video()?;
     let audio = sdl.audio()?;
     let title = |paused: bool| {
         format!(
-            "CPCRPI — {:?}{}   [F11 reset, F12 pause]",
+            "CPCRPI — {:?}{}   [F9 rembobiner, F11 reset, F12 pause]",
             opt.model,
             if paused { " (pause)" } else { "" }
         )
@@ -162,6 +219,9 @@ fn main() -> Result<(), String> {
                         canvas.window_mut().set_title(&title(paused)).ok();
                     } else if hid == HID_F11 {
                         m.reset();
+                    } else if hid == HID_F9 {
+                        m.hw.tape.rewind(0);
+                        m.hw.tape.play();
                     } else if let Some((l, b)) = positional(hid) {
                         m.key(l, b, true);
                     }
@@ -214,5 +274,5 @@ fn main() -> Result<(), String> {
         write_ppm(p, &m.hw.fb).map_err(|e| format!("{} : {e}", p.display()))?;
         println!("image enregistrée : {}", p.display());
     }
-    Ok(())
+    save_media(&mut m, &opt)
 }
