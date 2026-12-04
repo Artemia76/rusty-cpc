@@ -1,0 +1,11 @@
+[package]
+name = "cpcrpi-desktop"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+cpc-core = { path = "../../crates/cpc-core" }
+cpc-formats = { path = "../../crates/cpc-formats" }
+platform-api = { path = "../../crates/platform-api" }
+hypervisor = { path = "../../crates/hypervisor" }

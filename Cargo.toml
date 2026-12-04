@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/platform-api",
+    "crates/cpc-core",
+    "crates/cpc-formats",
+    "crates/hypervisor",
+    "hosts/desktop",
+]
+# Le noyau cible aarch64-unknown-none : workspace séparé (voir kernel/).
+exclude = ["kernel"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+debug = 1
+
+[profile.dev]
+opt-level = 1

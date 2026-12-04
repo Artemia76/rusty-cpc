@@ -1,0 +1,27 @@
+# CPCRPI : Amstrad CPC sur Raspberry Pi 4
+
+Un OS bare-metal pour Raspberry Pi 4 (AArch64) qui démarre directement sur une émulation
+exacte des Amstrad CPC464, CPC664, CPC6128, 464+ et 6128+.
+
+## Couches
+
+| Couche | Emplacement | Rôle |
+|---|---|---|
+| OS | `kernel/` | Boot en assembleur, pilotes (HDMI, SD, USB, Ethernet, audio), multicœur |
+| Hyperviseur | `crates/hypervisor/` | Menus de pause, configuration machine, clavier, vidéo, sources de fichiers réseau et SD |
+| Émulateur | `crates/cpc-core/`, `crates/cpc-formats/` | Z80, Gate Array, CRTC, PPI, PSG, FDC, ASIC Plus ; formats DSK, CDT, SNA, CPR |
+| Contrat | `crates/platform-api/` | Traits qui découplent les couches |
+| Frontal PC | `hosts/desktop/` | Exécution sur PC (SDL2) pour le développement et les tests |
+
+## Construction
+
+```sh
+cargo test                 # émulateur et hyperviseur, sur PC
+cargo run --release -p cpcrpi-desktop
+cd kernel && cargo build --release   # noyau Pi 4 (cible aarch64-unknown-none)
+```
+
+## ROMs
+
+Aucune ROM n'est fournie dans le dépôt : placez vos propres ROMs dans `roms/`
+(sur PC) ou dans `cpcrpi/roms/` sur la carte SD.

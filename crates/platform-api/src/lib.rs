@@ -1,0 +1,118 @@
+//! Contrat entre les couches de CPCRPI.
+//!
+//! - La couche OS (noyau bare-metal Pi 4) et le frontal PC implémentent [`Platform`].
+//! - L'hyperviseur et l'émulateur ne dépendent que de ces traits : ils sont
+//!   donc testables sur PC sans matériel.
+#![no_std]
+extern crate alloc;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+/// Format de pixel du framebuffer de sortie (32 bits, 0x00RRGGBB).
+pub type Pixel = u32;
+
+/// Surface vidéo fournie par la plate-forme.
+pub trait Video {
+    /// Dimensions (largeur, hauteur) en pixels de la surface de rendu.
+    fn size(&self) -> (usize, usize);
+    /// Tampon arrière dans lequel dessiner (stride = largeur).
+    fn back_buffer(&mut self) -> &mut [Pixel];
+    /// Présente le tampon arrière ; attend la synchro verticale si possible.
+    fn present(&mut self);
+}
+
+/// Sortie audio stéréo, échantillons i16 entrelacés (G, D).
+pub trait Audio {
+    /// Fréquence d'échantillonnage de la sortie (Hz).
+    fn sample_rate(&self) -> u32;
+    /// Pousse des échantillons ; renvoie le nombre de paires acceptées.
+    fn push(&mut self, frames: &[[i16; 2]]) -> usize;
+    /// Nombre de paires en attente dans le tampon matériel.
+    fn queued(&self) -> usize;
+}
+
+/// Code de touche positionnel (usage HID page 0x07).
+pub type HidKey = u8;
+
+/// Événements d'entrée normalisés.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputEvent {
+    KeyDown(HidKey),
+    KeyUp(HidKey),
+    /// Manette `pad` : bits 0..3 = haut, bas, gauche, droite ; 4.. = boutons.
+    Joystick { pad: u8, state: u16 },
+}
+
+pub trait Input {
+    /// Récupère l'événement suivant, s'il y en a un.
+    fn poll(&mut self) -> Option<InputEvent>;
+}
+
+/// Horloge monotone.
+pub trait Clock {
+    fn micros(&self) -> u64;
+    fn sleep_until(&mut self, micros: u64);
+}
+
+/// Erreurs d'accès aux fichiers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FsError {
+    NotFound,
+    Io(String),
+    Unsupported,
+    Network(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DirEntry {
+    pub name: String,
+    pub is_dir: bool,
+    pub size: u64,
+}
+
+/// Un système de fichiers monté (SD, HTTP, TFTP, SMB, NFS...).
+pub trait FileSystem {
+    /// Schéma géré, ex. `"sd"`, `"http"`.
+    fn scheme(&self) -> &str;
+    fn list(&mut self, path: &str) -> Result<Vec<DirEntry>, FsError>;
+    fn read(&mut self, path: &str) -> Result<Vec<u8>, FsError>;
+    fn write(&mut self, _path: &str, _data: &[u8]) -> Result<(), FsError> {
+        Err(FsError::Unsupported)
+    }
+}
+
+/// État réseau exposé à l'hyperviseur.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NetStatus {
+    pub link_up: bool,
+    pub ipv4: Option<[u8; 4]>,
+    pub interface: String,
+}
+
+pub trait Net {
+    fn status(&self) -> NetStatus;
+    /// Applique une configuration (None = DHCP).
+    fn configure(&mut self, static_ip: Option<([u8; 4], [u8; 4], [u8; 4])>);
+    /// À appeler régulièrement pour faire tourner la pile réseau.
+    fn poll(&mut self) {}
+}
+
+/// Ensemble des services fournis par une plate-forme.
+pub trait Platform {
+    type V: Video;
+    type A: Audio;
+    type I: Input;
+    type C: Clock;
+    fn video(&mut self) -> &mut Self::V;
+    fn audio(&mut self) -> &mut Self::A;
+    fn input(&mut self) -> &mut Self::I;
+    fn clock(&mut self) -> &mut Self::C;
+    /// Systèmes de fichiers montés (le premier est la source par défaut).
+    fn filesystems(&mut self) -> &mut Vec<alloc::boxed::Box<dyn FileSystem>>;
+    fn net(&mut self) -> Option<&mut dyn Net> {
+        None
+    }
+    /// Redémarre la machine hôte.
+    fn reboot(&mut self) -> ! ;
+}

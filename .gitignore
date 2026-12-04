@@ -1,0 +1,13 @@
+/target/
+/kernel/target/
+*.img
+!tools/**/*.img.in
+# Les ROMs, disquettes et cassettes ne sont jamais versionnées (droits d'auteur)
+/roms/
+*.rom
+*.dsk
+*.cdt
+*.tzx
+*.sna
+*.cpr
+/tests/roms/
