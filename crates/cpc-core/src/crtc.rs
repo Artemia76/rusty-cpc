@@ -62,6 +62,11 @@ impl Crtc {
         self.sel = r & 0x1F;
     }
 
+    /// Registre sélectionné (snapshots).
+    pub fn selected(&self) -> u8 {
+        self.sel
+    }
+
     pub fn write(&mut self, v: u8) {
         if let Some(m) = MASKS.get(self.sel as usize) {
             self.regs[self.sel as usize] = v & m;

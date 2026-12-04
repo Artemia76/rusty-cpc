@@ -1,4 +1,4 @@
-//! Tests d'intégration (niveau AR du cycle en V) : INT-001 à INT-004.
+//! Tests d'intégration (niveau AR du cycle en V) : INT-001 à INT-006.
 //! Programmes Z80 écrits à la main, sans ROM Amstrad.
 
 use cpc_core::machine::{Machine, Model, Roms, FB_W};
@@ -118,4 +118,77 @@ fn int004_palette_change_mid_line_is_char_accurate() {
     let row = &m.hw.fb[y as usize * FB_W..(y as usize + 1) * FB_W];
     let first_white = row.iter().position(|&p| p == 0xFFFFFF).expect("pas de blanc");
     assert_eq!(first_white, x_char as usize * 16, "changement au caractère près");
+}
+
+fn load(m: &mut Machine, at: u16, code: &[u8]) {
+    for (i, b) in code.iter().enumerate() {
+        m.hw.mem.write(at + i as u16, *b);
+    }
+}
+
+/// INT-005 — Vérifie : AR-MAC + AR-PPI + cassette (CD-TAP-001, CD-TAP-003)
+#[test]
+fn int005_tape_pulse_seen_on_ppi_port_b() {
+    use cpc_formats::tzx::{Pulse, TapeImage, MS};
+    let os = roms_with(&[(0, &[0xC3, 0x00, 0x40])]);
+    let mut m = machine(Model::Cpc464, &os);
+    m.insert_tape(TapeImage {
+        pulses: vec![
+            Pulse { t: MS, level: false, stop: false },
+            Pulse { t: MS, level: true, stop: false },
+        ],
+        blocks: vec![0],
+    });
+    load(&mut m, 0x4000, &[
+        0x01, 0x82, 0xF7, 0xED, 0x49, // PPI : A sortie, B entrée, C sortie
+        0x01, 0x10, 0xF6, 0xED, 0x49, // port C bit 4 : moteur
+        0x06, 0xF5, // LD B,&F5
+        0xED, 0x78, 0xF2, 0x0C, 0x40, // boucle : IN A,(C) / JP P,boucle
+        0x32, 0x00, 0x80, 0x76, // LD (&8000),A / HALT
+    ]);
+    run_until_halt(&mut m, 10_000);
+    assert_eq!(m.hw.mem.read(0x8000) & 0x80, 0x80);
+    // front montant 1 ms après la mise en marche du moteur (vers 8 µs)
+    assert!((1000..1030).contains(&m.hw.us), "front vu à {} µs", m.hw.us);
+}
+
+/// INT-006 — Vérifie : AR-MAC + AR-FDC, ports &FA7E/&FB7E/&FB7F (CD-MAC-012, CD-FDC-001, CD-FDC-004)
+#[test]
+fn int006_read_data_through_fdc_ports() {
+    use cpc_formats::dsk::{BlankFormat, Disk};
+    let os = roms_with(&[(0, &[0xC3, 0x00, 0x40])]);
+    let mut m = machine(Model::Cpc664, &os);
+    let mut disk = Disk::blank(BlankFormat::Data);
+    for s in disk.tracks[0][0].sectors.iter_mut() {
+        let r = s.r;
+        s.data.iter_mut().enumerate().for_each(|(i, b)| *b = r ^ i as u8);
+    }
+    m.insert_disk(0, disk);
+    load(&mut m, 0x4100, &[0x46, 0x00, 0, 0, 0xC1, 2, 0xC2, 0x2A, 0xFF]);
+    load(&mut m, 0x4000, &[
+        0x01, 0x7E, 0xFA, 0x3E, 0x01, 0xED, 0x79, // moteur en marche
+        0x21, 0x00, 0x41, 0x16, 0x09, // HL = commande, D = 9 octets
+        0x01, 0x7E, 0xFB, // 400C envoi : LD BC,&FB7E
+        0xED, 0x78, 0xF2, 0x0F, 0x40, // attente RQM
+        0x0C, 0x7E, 0xED, 0x79, 0x23, 0x15, 0xC2, 0x0C, 0x40, // OUT (&FB7F) ; suivant
+        0x21, 0x00, 0x80, // 401D HL = &8000
+        0x01, 0x7E, 0xFB, // 4020
+        0xED, 0x78, 0xF2, 0x23, 0x40, // attente RQM
+        0xE6, 0x20, 0xCA, 0x35, 0x40, // fin d'exécution -> résultat
+        0x0C, 0xED, 0x78, 0x77, 0x23, 0xC3, 0x20, 0x40, // octet de données
+        0x21, 0x00, 0x90, // 4035 HL = &9000
+        0x01, 0x7E, 0xFB, // 4038
+        0xED, 0x78, 0xF2, 0x3B, 0x40, // attente RQM
+        0xE6, 0x10, 0xCA, 0x4D, 0x40, // CB = 0 -> fin
+        0x0C, 0xED, 0x78, 0x77, 0x23, 0xC3, 0x38, 0x40, // octet de résultat
+        0x76, // 404D HALT
+    ]);
+    run_until_halt(&mut m, 100_000);
+    assert!(m.hw.fdc.motor);
+    for i in 0..512u16 {
+        assert_eq!(m.hw.mem.read(0x8000 + i), 0xC1 ^ i as u8);
+        assert_eq!(m.hw.mem.read(0x8200 + i), 0xC2 ^ i as u8);
+    }
+    let res: Vec<u8> = (0..8).map(|i| m.hw.mem.read(0x9000 + i)).collect();
+    assert_eq!(res, vec![0x40, 0x80, 0, 1, 0, 1, 2, 0], "7 octets de résultat");
 }

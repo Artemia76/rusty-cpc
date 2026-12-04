@@ -37,6 +37,7 @@ pub struct Memory {
     lower_rom: Rom,
     upper_roms: Vec<Option<Rom>>,
     upper_sel: usize,
+    config: u8,
     pub lower_enabled: bool,
     pub upper_enabled: bool,
 }
@@ -54,6 +55,7 @@ impl Memory {
             lower_rom,
             upper_roms,
             upper_sel: 0,
+            config: 0xC0,
             lower_enabled: true,
             upper_enabled: true,
         }
@@ -81,6 +83,7 @@ impl Memory {
 
     /// Configuration RAM (données &7Fxx avec bits 7-6 = 11). CD-MEM-002.
     pub fn set_config(&mut self, v: u8) {
+        self.config = v;
         let c = (v & 7) as usize;
         let blocks = if self.ext_banks == 0 {
             CONFIGS[0]
@@ -128,6 +131,25 @@ impl Memory {
     /// Accès direct à la RAM de base (tests, snapshots).
     pub fn base_ram(&self) -> &[u8] {
         &self.ram[..4 * BLOCK]
+    }
+
+    /// Toute la RAM, extensions comprises (snapshots).
+    pub fn ram(&self) -> &[u8] {
+        &self.ram
+    }
+
+    pub fn ram_mut(&mut self) -> &mut [u8] {
+        &mut self.ram
+    }
+
+    /// Dernière configuration RAM écrite.
+    pub fn config(&self) -> u8 {
+        self.config
+    }
+
+    /// ROM haute sélectionnée.
+    pub fn upper_select(&self) -> u8 {
+        self.upper_sel as u8
     }
 }
 
