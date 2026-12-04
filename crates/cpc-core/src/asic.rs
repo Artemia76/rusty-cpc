@@ -160,7 +160,7 @@ impl Asic {
         let lo = self.regs[PALETTE + 2 * i] as u32;
         let hi = self.regs[PALETTE + 2 * i + 1] as u32;
         let (r, g, b) = (lo >> 4, hi & 0x0F, lo & 0x0F);
-        self.rgb[i] = (r * 17) << 16 | (g * 17) << 8 | b * 17;
+        self.rgb[i] = ((r * 17) << 16) | ((g * 17) << 8) | (b * 17);
     }
 
     /// Encre écrite via le Gate Array (pen 0-15 ou bordure 16). CD-ASIC-004.
@@ -386,8 +386,8 @@ mod tests {
     #[test]
     fn sprite_overlay() {
         let mut a = unlocked();
-        a.write(0x2422 + 2 * 0, 0xF0); // couleur de sprite 1 : rouge
-        a.write(0x2422 + 2 * 1, 0x0F); // couleur 2 : bleu
+        a.write(0x2422, 0xF0); // couleur de sprite 1 : rouge
+        a.write(0x2424, 0x0F); // couleur 2 : bleu
         // sprite 1 : x1, en (4, 10), pixel (0,0) couleur 1, pixel (1,0) couleur 0
         a.write(0x0100, 1);
         a.write(0x0102, 1);
