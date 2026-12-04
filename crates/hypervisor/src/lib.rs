@@ -6,4 +6,6 @@ extern crate alloc;
 pub mod config;
 pub mod keyboard;
 pub mod keymap;
+pub mod menu;
+pub mod ui;
 pub mod vfs;
