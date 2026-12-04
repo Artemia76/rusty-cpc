@@ -12,6 +12,14 @@ Priorité : **M** (obligatoire), **S** (souhaitable), **C** (confort).
 | EX-PLT-004 | La sortie vidéo est en HDMI à 50 Hz, et l'image reste fluide, sans déchirure. | M | REC-PLT-004 |
 | EX-PLT-005 | Le son sort par HDMI ou par le jack 3,5 mm, sans craquement. | M | REC-PLT-005 |
 | EX-PLT-006 | Un clavier USB et une manette USB sont pris en charge. | M | REC-PLT-006 |
+| EX-PLT-007 | Étape intermédiaire : l'application tourne sur un Raspberry Pi 4 sous Raspberry Pi OS Lite (sans bureau), démarre directement sur l'émulateur, en plein écran. | S | REC-PLT-007 |
+
+## Application PC (EX-APP)
+
+| ID | Exigence | Prio | Recette |
+|---|---|---|---|
+| EX-APP-001 | L'émulateur est livré comme application PC simple pour Linux et Windows (macOS si possible), avec les mêmes menus et la même configuration que sur le Pi. | M | REC-APP-001 |
+| EX-APP-002 | L'application s'installe sans compilation (binaire ou paquet) et trouve ses médias dans un dossier configurable. | M | REC-APP-002 |
 
 ## Émulation (EX-EMU)
 
@@ -36,7 +44,7 @@ Priorité : **M** (obligatoire), **S** (souhaitable), **C** (confort).
 | EX-HYP-003 | Les menus permettent d'insérer et d'éjecter disquettes, cassettes et cartouches via un navigateur de fichiers. | M | REC-HYP-003 |
 | EX-HYP-004 | Les menus permettent de choisir l'agencement du clavier hôte (AZERTY, QWERTY, QWERTZ) et le mode positionnel ou symbolique. | M | REC-HYP-004 |
 | EX-HYP-005 | Les menus permettent de régler la vidéo : couleur ou moniteur vert, scanlines, mise à l'échelle. | S | REC-HYP-005 |
-| EX-HYP-006 | La configuration est conservée sur la carte SD d'un démarrage à l'autre. | M | REC-HYP-006 |
+| EX-HYP-006 | La configuration est conservée d'un démarrage à l'autre (carte SD sur le Pi, fichier de configuration sur PC). | M | REC-HYP-006 |
 
 ## Réseau et stockage (EX-NET)
 
@@ -55,3 +63,4 @@ Priorité : **M** (obligatoire), **S** (souhaitable), **C** (confort).
 | EX-CTR-001 | Le code est en Rust, plus de l'assembleur AArch64 pour le démarrage. |
 | EX-CTR-002 | Aucune ROM ni aucun média protégé n'est distribué avec le projet. |
 | EX-CTR-003 | L'émulateur et l'hyperviseur sont testables sur PC, sans Raspberry Pi. |
+| EX-CTR-004 | L'émulation et l'hyperviseur sont communs à toutes les cibles (PC, Pi sous Linux, Pi natif) : seule la couche `platform-api` change. |
