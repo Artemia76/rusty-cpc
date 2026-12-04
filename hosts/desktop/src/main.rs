@@ -28,6 +28,7 @@ struct Options {
     sna: Option<PathBuf>,
     save_sna: Option<PathBuf>,
     cart: Option<PathBuf>,
+    rom: Option<PathBuf>,
 }
 
 /// CD-DSK-001, CD-DSK-006
@@ -43,6 +44,7 @@ fn parse_args() -> Result<Options, String> {
         sna: None,
         save_sna: None,
         cart: None,
+        rom: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -53,6 +55,7 @@ fn parse_args() -> Result<Options, String> {
             "464+" => o.model = Model::Cpc464Plus,
             "6128+" => o.model = Model::Cpc6128Plus,
             "--cart" => o.cart = Some(it.next().ok_or("--cart F.cpr")?.into()),
+            "--rom" => o.rom = Some(it.next().ok_or("--rom F.rom")?.into()),
             "--media" => o.media = it.next().ok_or("--media DIR")?.into(),
             "--frames" => {
                 o.frames = Some(it.next().and_then(|v| v.parse().ok()).ok_or("--frames N")?)
@@ -66,7 +69,7 @@ fn parse_args() -> Result<Options, String> {
             "--save-sna" => o.save_sna = Some(it.next().ok_or("--save-sna F.sna")?.into()),
             _ => {
                 return Err(format!(
-                    "argument inconnu : {a}\nusage : cpcrpi-desktop [464|664|6128|464+|6128+] [--cart F.cpr] [--media DIR] \
+                    "argument inconnu : {a}\nusage : cpcrpi-desktop [464|664|6128|464+|6128+] [--cart F.cpr] [--rom F.rom] [--media DIR] \
                      [--frames N] [--dump F.ppm] [--type TEXTE] [--disk F.dsk] [--disk-b F.dsk] \
                      [--tape F.cdt] [--sna F.sna] [--save-sna F.sna]"
                 ))
@@ -171,7 +174,9 @@ fn main() -> Result<(), String> {
             .map_err(|e| format!("{} : {e:?}", path.display()))?;
         Machine::new(opt.model, &Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) }, SAMPLE_RATE)
     } else {
-        let os = read(&opt.media.join("roms").join(rom_name(opt.model)))?;
+        // CD-DSK-010 : ROM OS + BASIC donnée (version française, espagnole…), sinon celle du modèle
+        let rom = opt.rom.clone().unwrap_or_else(|| opt.media.join("roms").join(rom_name(opt.model)));
+        let os = read(&rom)?;
         let ams = std::fs::read(opt.media.join("roms/amsdos.rom")).ok();
         Machine::new(opt.model, &Roms { os_basic: &os, amsdos: ams.as_deref(), cartridge: None }, SAMPLE_RATE)
     };

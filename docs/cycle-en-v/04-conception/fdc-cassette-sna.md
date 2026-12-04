@@ -45,4 +45,5 @@ La ligne TC n'est pas câblée sur le CPC : une lecture ou une écriture s'arrê
 | INT-006 | Séquence AMSDOS d'Read Data, écrite à la main en Z80 et exécutée via les ports &FB7E/&FB7F, sur un disque construit en mémoire. |
 | SYS-MED-001 | 6128 et disque DATA vierge : `SAVE "TEST"`, `CAT` qui liste TEST.BAS, `NEW`, `LOAD "TEST"`, `LIST` qui affiche le programme. Le disque éjecté puis relu en EDSK contient le fichier. |
 | SYS-MED-002 | 464 et cassette Sapiens : `RUN"`, une touche, puis le chargement va jusqu'au démarrage du jeu (l'écran sort du BASIC). Ignoré si le fichier est absent. |
+| SYS-MED-004 | Jeux du commerce sur disquette (Sorcery, Chip's Challenge) sur 6128 : après `RUN"`, le jeu quitte le BASIC sans message d'erreur disque. Ignoré si les fichiers sont absents. |
 | SYS-MED-003 | Snapshot : un programme BASIC est sauvegardé en SNA puis restauré dans une machine neuve, et `LIST` l'affiche. |

@@ -30,9 +30,7 @@ pub const SYSTEM_CART: &str = "AmstradPlus.f4.cpr";
 /// Machine neuve avec les ROMs réelles (sans démarrage).
 pub fn new_machine(model: Model) -> Option<Machine> {
     if model.profile().plus {
-        let cart = cpc_formats::cpr::Cartridge::parse(&media_file("cartridges", SYSTEM_CART)?).unwrap();
-        let roms = Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) };
-        return Some(Machine::new(model, &roms, 44_100));
+        return new_plus(model, SYSTEM_CART);
     }
     let os = media_file("roms", rom_file(model))?;
     let ams = media_file("roms", "amsdos.rom");
@@ -129,4 +127,19 @@ pub fn type_text_azerty(m: &mut Machine, s: &str) {
             m.run_frame();
         }
     }
+}
+
+/// Plus avec la cartouche `media/cartridges/<cart>`.
+pub fn new_plus(model: Model, cart: &str) -> Option<Machine> {
+    let cart = cpc_formats::cpr::Cartridge::parse(&media_file("cartridges", cart)?).unwrap();
+    let roms = Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) };
+    Some(Machine::new(model, &roms, 44_100))
+}
+
+/// 6128 avec une ROM OS + BASIC donnée (`media/roms/<rom>`) et AMSDOS.
+pub fn new_6128_with_rom(rom: &str) -> Option<Machine> {
+    let os = media_file("roms", rom)?;
+    let ams = media_file("roms", "amsdos.rom");
+    let roms = Roms { os_basic: &os, amsdos: ams.as_deref(), cartridge: None };
+    Some(Machine::new(Model::Cpc6128, &roms, 44_100))
 }

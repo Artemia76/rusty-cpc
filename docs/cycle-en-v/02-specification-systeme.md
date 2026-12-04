@@ -11,6 +11,7 @@ Comportements observables du système, vérifiés par les tests système (SYS-*)
 | SP-MAC-003 | Après un reset, chaque modèle affiche son message de démarrage, puis `Ready`, en moins de 2 s émulées. | EX-EMU-001 | SYS-MAC-003 |
 | SP-MAC-004 | Le CRTC est de type 0 ou 1 par défaut sur 464, 664 et 6128 (configurable), et de type 3 sur les Plus. | EX-EMU-004 | SYS-MAC-004 |
 | SP-MAC-005 | Le 6128 gère les configurations de banking C0 à C7 par le port 7Fxx, avec les bits 7-6 à 11. | EX-EMU-001 | SYS-MAC-005 |
+| SP-MAC-007 | Les ROMs nationales du 6128 (française, suédoise…) se substituent à la ROM anglaise sans autre changement. | EX-EMU-001 | SYS-MAC-006 |
 | SP-MAC-006 | Le 464+ et le 6128+ démarrent depuis la cartouche système `.cpr` (bancs de 16 Ko). | EX-EMU-002 | SYS-MAC-006 |
 
 ## Synchronisation (SP-TIM)
