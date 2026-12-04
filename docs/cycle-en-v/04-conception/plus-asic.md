@@ -46,3 +46,4 @@ observé de MAME (`cpc6128p`) pour la recette.
 | INT-008 | Rendu : un sprite ×2 placé en (32, 8) apparaît au bon endroit du framebuffer et au-dessus du texte ; un partage d'écran à la ligne 50 affiche une autre zone mémoire ; un retard horizontal de 4 pixels décale l'image de 4 pixels. |
 | SYS-PLS-001 | 6128+ avec la cartouche système : le menu de la cartouche s'affiche ; f1 (après initialisation du menu) donne le BASIC et `Ready` ; `PRINT 7 XOR 5` affiche 2 (la cartouche f4 est française : saisie AZERTY, chiffres avec SHIFT). Ignoré si la cartouche est absente. |
 | SYS-PLS-002 | Même chose sur 464+. |
+| SYS-PLS-003 | 6128+ avec la cartouche anglaise `plus_en.cpr` (v4) : menu, BASIC, `PRINT 9 XOR 11` affiche 2 (saisie QWERTY). |

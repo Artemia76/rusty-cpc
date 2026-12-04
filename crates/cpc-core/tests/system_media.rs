@@ -1,5 +1,5 @@
 //! Tests système des médias (SYS-MED-001 à 003) avec les ROMs réelles de `media/`.
-//! Vérifie : SP-MED-001 (disquette), SP-MED-002 (cassette), SP-MED-003 (snapshots).
+//! Vérifie : SP-MED-001 (disquette, SYS-MED-001 et 004), SP-MED-002 (cassette), SP-MED-003 (snapshots).
 
 mod common;
 
@@ -98,4 +98,30 @@ fn sys_med_002_tape_load() {
         frames,
         screen.join("\n")
     );
+}
+
+/// SYS-MED-004 — Jeux du commerce sur disquette : le chargement quitte le BASIC sans erreur disque.
+#[test]
+fn sys_med_004_commercial_disks() {
+    for (file, cmd) in [
+        ("Sorcery.dsk", "run\"sorcery"),
+        ("Chip's Challenge (1990)(US Gold)(Disk 1 of 2).dsk", "run\"chips"),
+    ] {
+        let Some(d) = media_file("disks", file) else { continue };
+        let Some(mut m) = boot(Model::Cpc6128) else { return };
+        m.insert_disk(0, Disk::parse(&d).unwrap());
+        type_text(&mut m, cmd);
+        type_text(&mut m, "\n");
+        for _ in 0..1200 {
+            m.run_frame();
+        }
+        let screen = m.screen_text();
+        assert!(
+            !screen.iter().any(|l| l == "Ready" || l.contains("Retry, Ignore or Cancel") || l.contains("not found")),
+            "{file} : le jeu n'a pas démarré :\n{}",
+            screen.join("\n")
+        );
+        let colours: std::collections::HashSet<u32> = m.hw.fb.iter().copied().collect();
+        assert!(colours.len() >= 2, "{file} : écran uniforme");
+    }
 }
