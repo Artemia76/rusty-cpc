@@ -1,0 +1,9 @@
+#!/bin/sh
+# Hook git pre-commit optionnel : refuse le commit si les tests unitaires ou clippy échouent.
+# Installation (manuelle) : ln -sf ../../.claude/hooks/pre-commit .git/hooks/pre-commit
+cargo test --workspace -q >/dev/null 2>&1 || { echo "pre-commit : tests unitaires en échec (cargo test)"; exit 1; }
+if cargo clippy --workspace --all-targets -q 2>&1 | grep -q '^warning\|^error'; then
+  echo "pre-commit : avertissements clippy"
+  exit 1
+fi
+exit 0
