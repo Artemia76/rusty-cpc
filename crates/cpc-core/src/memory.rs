@@ -37,6 +37,14 @@ pub struct Memory {
     lower_rom: Rom,
     upper_roms: Vec<Option<Rom>>,
     upper_sel: usize,
+    /// Cartouche des Plus (vide sur les autres modèles). CD-MEM-010.
+    cart: Vec<Rom>,
+    /// Page de cartouche de la ROM basse et page CPU (0-2) où elle apparaît.
+    lower_page: usize,
+    lower_at: usize,
+    /// Page de cartouche de la ROM haute.
+    upper_cart: usize,
+    upper_raw: u8,
     config: u8,
     pub lower_enabled: bool,
     pub upper_enabled: bool,
@@ -55,6 +63,11 @@ impl Memory {
             lower_rom,
             upper_roms,
             upper_sel: 0,
+            cart: Vec::new(),
+            lower_page: 0,
+            lower_at: 0,
+            upper_cart: 1,
+            upper_raw: 0,
             config: 0xC0,
             lower_enabled: true,
             upper_enabled: true,
@@ -71,8 +84,44 @@ impl Memory {
         }
     }
 
-    /// Port &DFxx. CD-MEM-004.
+    /// Insère la cartouche d'un Plus : ROM basse page 0 en &0000, ROM haute page 1. CD-MEM-010.
+    pub fn set_cartridge(&mut self, pages: Vec<Rom>) {
+        self.cart = pages;
+        self.lower_page = 0;
+        self.lower_at = 0;
+        self.select_upper(self.upper_raw);
+    }
+
+    pub fn is_plus(&self) -> bool {
+        !self.cart.is_empty()
+    }
+
+    /// ROM basse des Plus (RMR2) : page de cartouche et page CPU (0, 1 ou 2). CD-MEM-010.
+    pub fn set_lower(&mut self, cart_page: usize, at: usize) {
+        self.lower_page = cart_page;
+        self.lower_at = at.min(2);
+    }
+
+    /// ROM de l'OS (police comprise) : ROM basse, ou page 0 de la cartouche.
+    pub fn os_rom(&self) -> &[u8] {
+        match self.cart.first() {
+            Some(r) => &r[..],
+            None => &self.lower_rom[..],
+        }
+    }
+
+    /// Port &DFxx. CD-MEM-004, CD-MEM-010.
     pub fn select_upper(&mut self, n: u8) {
+        self.upper_raw = n;
+        if self.is_plus() {
+            let page = match n {
+                0x80..=0x9F => (n - 0x80) as usize,
+                7 => 3,
+                _ => 1,
+            };
+            self.upper_cart = page % self.cart.len();
+            return;
+        }
         let n = n as usize;
         self.upper_sel = if n < 16 && self.upper_roms[n].is_some() {
             n
@@ -103,9 +152,16 @@ impl Memory {
         let a = addr as usize;
         let page = a >> 14;
         let off = a & (BLOCK - 1);
-        if page == 0 && self.lower_enabled {
-            self.lower_rom[off]
+        if page == self.lower_at && self.lower_enabled {
+            match self.cart.get(self.lower_page) {
+                Some(r) => r[off],
+                None if self.is_plus() => 0xFF,
+                None => self.lower_rom[off],
+            }
         } else if page == 3 && self.upper_enabled {
+            if self.is_plus() {
+                return self.cart[self.upper_cart][off];
+            }
             match &self.upper_roms[self.upper_sel] {
                 Some(r) => r[off],
                 None => 0xFF,
@@ -147,9 +203,13 @@ impl Memory {
         self.config
     }
 
-    /// ROM haute sélectionnée.
+    /// ROM haute sélectionnée (valeur écrite sur &DFxx pour un Plus).
     pub fn upper_select(&self) -> u8 {
-        self.upper_sel as u8
+        if self.is_plus() {
+            self.upper_raw
+        } else {
+            self.upper_sel as u8
+        }
     }
 }
 
@@ -227,6 +287,32 @@ mod tests {
         assert_eq!(m.read(0xC000), 0xB0);
         m.select_upper(0xFF);
         assert_eq!(m.read(0xC000), 0xB0);
+    }
+
+    /// Vérifie : CD-MEM-010
+    #[test]
+    fn plus_rom_mapping() {
+        let mut m = mem(128);
+        m.set_cartridge((0..8u8).map(|p| rom16(&[0xC0 | p; BLOCK])).collect());
+        assert_eq!(m.read(0x0000), 0xC0, "ROM basse : page 0");
+        assert_eq!(m.read(0xC000), 0xC1, "ROM haute 0 : page 1 (BASIC)");
+        m.select_upper(7);
+        assert_eq!(m.read(0xC000), 0xC3, "ROM 7 : page 3 (AMSDOS)");
+        m.select_upper(5);
+        assert_eq!(m.read(0xC000), 0xC1);
+        m.select_upper(0x86);
+        assert_eq!(m.read(0xC000), 0xC6);
+        m.select_upper(0x9A); // 26 modulo 8 pages
+        assert_eq!(m.read(0xC000), 0xC2);
+        assert_eq!(m.upper_select(), 0x9A);
+        m.write(0x4000, 0x44);
+        m.set_lower(5, 1);
+        assert_eq!(m.read(0x4000), 0xC5, "ROM basse page 5 en &4000");
+        m.write(0x0000, 0x11);
+        assert_eq!(m.read(0x0000), 0x11, "RAM en &0000");
+        m.lower_enabled = false;
+        assert_eq!(m.read(0x4000), 0x44);
+        assert_eq!(m.os_rom()[0], 0xC0);
     }
 
     /// Vérifie : CD-MEM-005

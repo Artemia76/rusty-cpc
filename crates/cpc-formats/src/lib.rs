@@ -3,6 +3,7 @@
 #![no_std]
 extern crate alloc;
 
+pub mod cpr;
 pub mod dsk;
 pub mod sna;
 pub mod tzx;

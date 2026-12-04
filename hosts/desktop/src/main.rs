@@ -27,6 +27,7 @@ struct Options {
     tape: Option<PathBuf>,
     sna: Option<PathBuf>,
     save_sna: Option<PathBuf>,
+    cart: Option<PathBuf>,
 }
 
 /// CD-DSK-001, CD-DSK-006
@@ -41,6 +42,7 @@ fn parse_args() -> Result<Options, String> {
         tape: None,
         sna: None,
         save_sna: None,
+        cart: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -48,6 +50,9 @@ fn parse_args() -> Result<Options, String> {
             "464" => o.model = Model::Cpc464,
             "664" => o.model = Model::Cpc664,
             "6128" => o.model = Model::Cpc6128,
+            "464+" => o.model = Model::Cpc464Plus,
+            "6128+" => o.model = Model::Cpc6128Plus,
+            "--cart" => o.cart = Some(it.next().ok_or("--cart F.cpr")?.into()),
             "--media" => o.media = it.next().ok_or("--media DIR")?.into(),
             "--frames" => {
                 o.frames = Some(it.next().and_then(|v| v.parse().ok()).ok_or("--frames N")?)
@@ -61,7 +66,7 @@ fn parse_args() -> Result<Options, String> {
             "--save-sna" => o.save_sna = Some(it.next().ok_or("--save-sna F.sna")?.into()),
             _ => {
                 return Err(format!(
-                    "argument inconnu : {a}\nusage : cpcrpi-desktop [464|664|6128] [--media DIR] \
+                    "argument inconnu : {a}\nusage : cpcrpi-desktop [464|664|6128|464+|6128+] [--cart F.cpr] [--media DIR] \
                      [--frames N] [--dump F.ppm] [--type TEXTE] [--disk F.dsk] [--disk-b F.dsk] \
                      [--tape F.cdt] [--sna F.sna] [--save-sna F.sna]"
                 ))
@@ -76,6 +81,7 @@ fn rom_name(m: Model) -> &'static str {
         Model::Cpc464 => "cpc464.rom",
         Model::Cpc664 => "cpc664.rom",
         Model::Cpc6128 => "cpc6128.rom",
+        Model::Cpc464Plus | Model::Cpc6128Plus => "",
     }
 }
 
@@ -158,14 +164,17 @@ fn save_media(m: &mut Machine, opt: &Options) -> Result<(), String> {
 
 fn main() -> Result<(), String> {
     let opt = parse_args()?;
-    let rom_path = opt.media.join("roms").join(rom_name(opt.model));
-    let os = std::fs::read(&rom_path).map_err(|e| format!("{} : {e}", rom_path.display()))?;
-    let ams = std::fs::read(opt.media.join("roms/amsdos.rom")).ok();
-    let mut m = Machine::new(
-        opt.model,
-        &Roms { os_basic: &os, amsdos: ams.as_deref() },
-        SAMPLE_RATE,
-    );
+    let mut m = if opt.model.profile().plus {
+        // CD-DSK-009 : cartouche donnée, sinon la cartouche système de media/cartridges/
+        let path = opt.cart.clone().unwrap_or_else(|| opt.media.join("cartridges/AmstradPlus.f4.cpr"));
+        let cart = cpc_formats::cpr::Cartridge::parse(&read(&path)?)
+            .map_err(|e| format!("{} : {e:?}", path.display()))?;
+        Machine::new(opt.model, &Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) }, SAMPLE_RATE)
+    } else {
+        let os = read(&opt.media.join("roms").join(rom_name(opt.model)))?;
+        let ams = std::fs::read(opt.media.join("roms/amsdos.rom")).ok();
+        Machine::new(opt.model, &Roms { os_basic: &os, amsdos: ams.as_deref(), cartridge: None }, SAMPLE_RATE)
+    };
     insert_media(&mut m, &opt)?;
 
     let sdl = sdl2::init()?;

@@ -12,6 +12,9 @@ pub const CLR: (u8, u8) = (2, 0);
 pub const TAB: (u8, u8) = (8, 4);
 pub const CAPS_LOCK: (u8, u8) = (8, 6);
 pub const SPACE: (u8, u8) = (5, 7);
+/// Touches f1 et f2 du pavé numérique (menu de la cartouche des Plus).
+pub const F1: (u8, u8) = (1, 5);
+pub const F2: (u8, u8) = (1, 6);
 pub const CUR_UP: (u8, u8) = (0, 0);
 pub const CUR_RIGHT: (u8, u8) = (0, 1);
 pub const CUR_DOWN: (u8, u8) = (0, 2);

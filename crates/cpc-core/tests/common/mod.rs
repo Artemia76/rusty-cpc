@@ -20,14 +20,23 @@ pub fn rom_file(model: Model) -> &'static str {
         Model::Cpc464 => "cpc464.rom",
         Model::Cpc664 => "cpc664.rom",
         Model::Cpc6128 => "cpc6128.rom",
+        Model::Cpc464Plus | Model::Cpc6128Plus => "",
     }
 }
 
+/// Cartouche système des Plus.
+pub const SYSTEM_CART: &str = "AmstradPlus.f4.cpr";
+
 /// Machine neuve avec les ROMs réelles (sans démarrage).
 pub fn new_machine(model: Model) -> Option<Machine> {
+    if model.profile().plus {
+        let cart = cpc_formats::cpr::Cartridge::parse(&media_file("cartridges", SYSTEM_CART)?).unwrap();
+        let roms = Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) };
+        return Some(Machine::new(model, &roms, 44_100));
+    }
     let os = media_file("roms", rom_file(model))?;
     let ams = media_file("roms", "amsdos.rom");
-    let roms = Roms { os_basic: &os, amsdos: ams.as_deref() };
+    let roms = Roms { os_basic: &os, amsdos: ams.as_deref(), cartridge: None };
     Some(Machine::new(model, &roms, 44_100))
 }
 
@@ -92,4 +101,32 @@ pub fn command(m: &mut Machine, cmd: &str, max: usize) {
 
 pub fn screen_has(m: &Machine, pred: impl Fn(&str) -> bool) -> bool {
     m.screen_text().iter().any(|l| pred(l))
+}
+
+/// Saisie pour un firmware français (AZERTY) : chiffres avec SHIFT, A/Q et Z/W échangés.
+/// Seuls les lettres, chiffres, espace et retour sont pris en charge.
+pub fn type_text_azerty(m: &mut Machine, s: &str) {
+    for c in s.chars() {
+        let qwerty = match c {
+            'a' => 'q',
+            'q' => 'a',
+            'z' => 'w',
+            'w' => 'z',
+            'm' | ',' | ';' | ':' => panic!("touche {c:?} non prise en charge en AZERTY"),
+            c if c.is_ascii_alphanumeric() || c == ' ' || c == '\n' => c,
+            _ => panic!("touche {c:?} non prise en charge en AZERTY"),
+        };
+        let (line, bit, _) = char_to_key(qwerty).unwrap();
+        let shift = c.is_ascii_digit();
+        m.key(SHIFT.0, SHIFT.1, shift);
+        m.key(line, bit, true);
+        for _ in 0..3 {
+            m.run_frame();
+        }
+        m.key(line, bit, false);
+        m.key(SHIFT.0, SHIFT.1, false);
+        for _ in 0..3 {
+            m.run_frame();
+        }
+    }
 }

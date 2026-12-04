@@ -12,7 +12,7 @@ Statut : ⬜ non jouée, ✅ passée, ❌ échouée.
 | REC-EMU-005 | EX-EMU-005 | 6128 avec un disque : `SAVE`, `CAT`, `LOAD` ; puis un jeu du commerce en DSK/EDSK protégé | Fichier relu à l'identique ; le jeu démarre | 🟡 SAVE/CAT/LOAD automatisé (SYS-MED-001) ; jeux protégés à essayer quand des images DSK seront fournies dans `media/disks/` |
 | REC-EMU-006 | EX-EMU-006 | Charger `media/tapes/Sapiens…cdt` et `Krakout…cdt` (`cpcrpi-desktop 464 --tape F`, puis `RUN"`) | Le jeu démarre et est jouable | 🟡 chargement complet des deux jeux vérifié (SYS-MED-002, captures de l'écran titre) ; jouabilité à vérifier par l'utilisateur ; option turbo reportée |
 | REC-EMU-007 | EX-EMU-007 | `--save-sna` puis `--sna` sur un programme BASIC | Le programme est restauré | ✅ phase 3 (SYS-MED-003 + test de fumée) |
-| REC-EMU-002 | EX-EMU-002 | 6128+ avec `AmstradPlus.f4.cpr` | Menu de la cartouche système, puis BASIC | ⬜ phase 4 |
+| REC-EMU-002 | EX-EMU-002 | `cpcrpi-desktop 6128+` (cartouche `AmstradPlus.f4.cpr`) : menu, F1 pour le BASIC, F2 pour Burnin' Rubber | Menu de la cartouche système, puis BASIC ; le jeu s'affiche comme sur la référence | 🟡 menu et BASIC automatisés (SYS-PLS-001/002) ; Burnin' Rubber : écran titre et image en course identiques à MAME `cpc6128p` (sprites, partage d'écran, palette 12 bits) ; son DMA et jouabilité à vérifier par l'utilisateur |
 | REC-HYP-001 | EX-HYP-001 | Appuyer sur F12 en cours de jeu | Pause immédiate, menu affiché, puis reprise à l'identique | ⬜ phase 5 |
 | REC-PLT-001 | EX-PLT-001 | Démarrer le Pi 4 avec l'image SD | Écran BASIC affiché en HDMI | ⬜ phase 6-7 |
 
@@ -22,4 +22,6 @@ _Les autres procédures sont ajoutées au démarrage de la phase qui les concern
 
 - ~~Phase 2 : après `border 6:paper 2:ink 1,24:mode 0`, une partie du texte saisi s'affiche sur fond pen 2.~~ **Clos en phase 3** : la même séquence sous MAME (driver cpc6128, ROMs identiques) donne exactement le même écran (fonds pen 2 de même longueur, bordure et curseur). C'est le comportement du firmware.
 - Phase 3 : le FDC ne simule pas les délais de rotation ni de transfert (CD-FDC-010). Des protections de disques qui mesurent ces délais pourront échouer ; à traiter quand des images DSK protégées seront disponibles.
+- Phase 4 : dans Burnin' Rubber, le chronomètre « LAP » affiché à l'arrêt diffère de MAME 10 s après le départ (0.03.2 contre 0.09.4), puis les deux affichent environ 12 s 10 s plus tard. Ce compteur n'avance pas en temps réel (il tourne voiture arrêtée) ; l'écart n'est pas expliqué. À revoir avec des tests ASIC de référence (interruptions raster et DMA), quand il y en aura dans `media/`.
+- Phase 4 : la cartouche système fournie est la version française (f4) : clavier AZERTY, chiffres avec SHIFT. L'agencement du clavier hôte se réglera dans l'hyperviseur (phase 5).
 - Phase 3 : l'option turbo de chargement cassette (EX-EMU-006) est reportée à la phase 5 (réglage de l'hyperviseur).
