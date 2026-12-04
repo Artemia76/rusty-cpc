@@ -15,3 +15,5 @@ Exigence → spécification → conception → tests. Mise à jour à chaque pha
 | EX-EMU-002 Plus | SP-MAC-006, SP-PLS-001 à 004 | CD-ASIC-001 à 010, CD-MEM-010, CD-PLS-001 à 004, CD-FMT-030/031 | `asic::*` (7 TU), `plus_rom_mapping`, `cpr::*` (2 TU), `model_profiles` | INT-007 ✅, INT-008 ✅, SYS-PLS-001 à 003 ✅ | REC-EMU-002 🟡 | 🟡 son DMA et tests ASIC de référence à faire |
 | EX-HYP-* | (phase 5) | | | | | ⬜ phase 5 |
 | EX-PLT-001 à 005, EX-NET-* | (phases 6 à 9) | | | | | ⬜ |
+| EX-APP-001/002 Application PC | (phase 5-6) | | | | | ⬜ phases 5 et 6 |
+| EX-PLT-007 Pi sous Linux | (phase 7) | | | | | ⬜ phase 7 |
