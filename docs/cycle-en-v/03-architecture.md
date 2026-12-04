@@ -1,0 +1,36 @@
+# 03 — Architecture
+
+## Composants (AR-*)
+
+| ID | Composant | Crate / module | Responsabilité | Interfaces |
+|---|---|---|---|---|
+| AR-API | Contrat de plate-forme | `platform-api` | Traits `Video`, `Audio`, `Input`, `Clock`, `FileSystem`, `Net`, `Platform` | Fourni par le noyau et le frontal desktop |
+| AR-Z80 | CPU Z80 | `cpc-core::z80` | Exécution des instructions, interruptions, wait states | Trait `Bus` |
+| AR-GA | Gate Array | `cpc-core::gate_array` | Palette, mode écran, ROM on/off, interruptions, génération des pixels | Port `0x7Fxx` (A15=0, A14=1) |
+| AR-CRTC | CRTC 6845 | `cpc-core::crtc` | Compteurs, adresses mémoire vidéo, HSYNC, VSYNC, DISPEN | Port `0xBCxx` à `0xBFxx` (A14=0) |
+| AR-PPI | PPI 8255 | `cpc-core::ppi` | Bus PSG, choix de ligne clavier, VSYNC, cassette, liaisons LK | Port `0xF4xx` à `0xF7xx` (A11=0) |
+| AR-PSG | AY-3-8912 | `cpc-core::psg` | Son 3 voies, port A = clavier | Via PPI |
+| AR-MEM | Mémoire | `cpc-core::memory` | RAM 64 à 576 Ko, ROM basse et hautes, banking | Port `0xDFxx` (choix ROM), `0x7Fxx` (banking) |
+| AR-FDC | µPD765 | `cpc-core::fdc` | Contrôleur disquette | Port `0xFB7E/0xFB7F`, moteur `0xFA7E` |
+| AR-ASIC | ASIC Plus | `cpc-core::asic` | Sprites, PRI, DMA son, palette 12 bits | Page `0x4000` à `0x7FFF` déverrouillée |
+| AR-MAC | Machine | `cpc-core::machine` | Assemble les composants, décode les E/S, exécute une trame | Implémente `z80::Bus` ; API `run_frame()` |
+| AR-FMT | Formats | `cpc-formats` | DSK/EDSK, CDT/TZX, SNA, CPR | Parse `&[u8]` vers des structures |
+| AR-HYP | Hyperviseur | `hypervisor` | Menus, configuration, VFS | Dépend de `platform-api` et `cpc-core` |
+| AR-DSK | Frontal desktop | `hosts/desktop` | Implémentation SDL2 de `Platform` | Exécutable PC |
+| AR-KRN | Noyau | `kernel/` | Implémentation bare-metal de `Platform` | `kernel8.img` |
+
+## Règles d'architecture
+
+- **AR-R1** : `cpc-core`, `cpc-formats` et `hypervisor` sont `no_std` + `alloc`. Ils n'appellent jamais le système hôte directement (EX-CTR-003).
+- **AR-R2** : chaque puce est un module autonome, testable seul. Seul `machine` connaît le câblage (décodage d'adresses, signaux entre puces).
+- **AR-R3** : le temps est piloté par le CPU. La machine avance les autres puces de N µs après chaque instruction, et rattrape leur retard (« catch-up ») avant chaque accès E/S daté.
+- **AR-R4** : les ROMs sont injectées par l'appelant, sous forme d'octets. `cpc-core` ne lit aucun fichier.
+
+## Tests d'intégration (INT-*)
+
+| ID | Vérifie | Description |
+|---|---|---|
+| INT-001 | AR-MAC + AR-Z80 + AR-MEM | Une ROM de test minimale écrite à la main s'exécute, et le banking ROM/RAM est conforme. |
+| INT-002 | AR-MAC + AR-GA + AR-CRTC | Avec une configuration CRTC standard, une trame dure 19 968 µs et produit 6 interruptions. |
+| INT-003 | AR-MAC + AR-PPI + AR-PSG | Une touche pressée dans la matrice est lue par le CPU via PPI et PSG. |
+| INT-004 | AR-MAC + AR-GA | Un OUT palette pendant l'affichage change la couleur à partir du bon caractère. |

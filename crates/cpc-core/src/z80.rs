@@ -1399,6 +1399,7 @@ mod tests {
         cpu.t.div_ceil(4)
     }
 
+    /// Vérifie : CD-Z80-009, CD-Z80-010 (SP-TIM-002)
     #[test]
     fn cpc_instruction_timings() {
         let none = |_: &mut Z80| {};
@@ -1466,6 +1467,7 @@ mod tests {
         assert_eq!(nops(&[0xC4, 0, 0], nz), 5, "CALL NZ pris");
     }
 
+    /// Vérifie : CD-Z80-006, CD-Z80-008, CD-Z80-010 (INTA)
     #[test]
     fn interrupt_im1_and_ei_delay() {
         let mut bus = Ram(vec![0; 0x10000]);
@@ -1487,6 +1489,7 @@ mod tests {
         assert_eq!((cpu.t - t0).div_ceil(4), 5, "IM1 = 5 NOP sur CPC");
     }
 
+    /// Vérifie : CD-Z80-007
     #[test]
     fn halt_waits_for_interrupt() {
         let mut bus = Ram(vec![0; 0x10000]);

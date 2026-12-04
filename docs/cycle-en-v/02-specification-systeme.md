@@ -1,0 +1,45 @@
+# 02 — Spécification système
+
+Comportements observables du système, vérifiés par les tests système (SYS-*).
+
+## Machines (SP-MAC)
+
+| ID | Spécification | Exigence | Test |
+|---|---|---|---|
+| SP-MAC-001 | Les ROMs de 32 Ko (`cpc464.rom`, `cpc664.rom`, `cpc6128.rom`) contiennent l'OS en 0-16 Ko (ROM basse) et le BASIC en 16-32 Ko (ROM haute 0). | EX-EMU-001 | SYS-MAC-001 |
+| SP-MAC-002 | Le 664 et le 6128 placent `amsdos.rom` en ROM haute 7. | EX-EMU-001 | SYS-MAC-002 |
+| SP-MAC-003 | Après un reset, chaque modèle affiche son message de démarrage, puis `Ready`, en moins de 2 s émulées. | EX-EMU-001 | SYS-MAC-003 |
+| SP-MAC-004 | Le CRTC est de type 0 ou 1 par défaut sur 464, 664 et 6128 (configurable), et de type 3 sur les Plus. | EX-EMU-004 | SYS-MAC-004 |
+| SP-MAC-005 | Le 6128 gère les configurations de banking C0 à C7 par le port 7Fxx, avec les bits 7-6 à 11. | EX-EMU-001 | SYS-MAC-005 |
+| SP-MAC-006 | Le 464+ et le 6128+ démarrent depuis la cartouche système `.cpr` (bancs de 16 Ko). | EX-EMU-002 | SYS-MAC-006 |
+
+## Synchronisation (SP-TIM)
+
+| ID | Spécification | Exigence | Test |
+|---|---|---|---|
+| SP-TIM-001 | Horloge CPU à 4 MHz ; une trame vidéo dure 19 968 µs (312 lignes de 64 µs). | EX-EMU-004 | SYS-TIM-001 |
+| SP-TIM-002 | Les durées d'instructions suivent la table des NOP du CPC, avec l'alignement /WAIT du Gate Array. | EX-EMU-003, EX-EMU-004 | TU z80 (CD-Z80-010) |
+| SP-TIM-003 | Le Gate Array émet une interruption toutes les 52 lignes HSYNC (6 par trame), resynchronisée par la VSYNC. | EX-EMU-004 | SYS-TIM-003 |
+| SP-TIM-004 | Les écritures E/S sont datées au µs près, et l'effet d'un changement de palette en cours de ligne est visible au caractère près. | EX-EMU-004 | SYS-TIM-004 |
+
+## Vidéo (SP-VID)
+
+| ID | Spécification | Exigence | Test |
+|---|---|---|---|
+| SP-VID-001 | Le framebuffer émulé fait 768 × 288 pixels (bordure comprise), en mode 2 à pleine résolution horizontale, et la sortie est doublée verticalement. | EX-PLT-004 | SYS-VID-001 |
+| SP-VID-002 | Les modes 0, 1 et 2 (160, 320 et 640 pixels utiles) utilisent la palette de 27 couleurs matérielles. | EX-EMU-001 | SYS-VID-002 |
+
+## Audio (SP-AUD)
+
+| ID | Spécification | Exigence | Test |
+|---|---|---|---|
+| SP-AUD-001 | Le PSG est cadencé à 1 MHz et rééchantillonné vers la fréquence de l'hôte, avec un filtre passe-bas. | EX-EMU-008 | SYS-AUD-001 |
+
+## Entrées (SP-INP)
+
+| ID | Spécification | Exigence | Test |
+|---|---|---|---|
+| SP-INP-001 | La matrice clavier fait 10 lignes × 8 bits ; elle est lue par le PSG (port A), et la ligne est choisie par le PPI (port C, bits 0-3). | EX-PLT-006 | SYS-INP-001 |
+| SP-INP-002 | Le joystick 0 est sur la ligne 9 et le joystick 1 sur la ligne 6. | EX-PLT-006 | SYS-INP-002 |
+
+_Les sections hyperviseur, réseau et noyau seront détaillées au démarrage des phases 5 à 9._

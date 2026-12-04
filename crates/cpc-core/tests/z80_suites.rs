@@ -1,4 +1,5 @@
 //! Suites de validation du Z80 : zexdoc/zexall (CP/M) et z80test de Patrik Rak (ZX Spectrum).
+//! Niveau système du cycle en V. Vérifie : CD-Z80-001 à 005, recette REC-EMU-003 (EX-EMU-003).
 //! Les binaires ne sont pas versionnés : les placer dans `tests/roms/` à la racine du dépôt.
 //! Lancement : `cargo test --release -p cpc-core --test z80_suites -- --ignored --nocapture`
 

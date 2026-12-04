@@ -21,6 +21,14 @@ cargo run --release -p cpcrpi-desktop
 cd kernel && cargo build --release   # noyau Pi 4 (cible aarch64-unknown-none)
 ```
 
+## Méthode
+
+Le projet suit un **cycle en V**, documenté dans [docs/cycle-en-v/](docs/cycle-en-v/README.md) :
+exigences, spécification, architecture et conception détaillée, chacune vérifiée par son niveau
+de test (recette, système, intégration, unitaire), avec une matrice de traçabilité.
+Les tests unitaires sont relancés automatiquement après chaque modification de source
+(hook `.claude/hooks/run-unit-tests.sh`).
+
 ## ROMs
 
 Aucun média n'est fourni dans le dépôt. Placez vos ROMs, cartouches, cassettes et
