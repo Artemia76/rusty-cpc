@@ -1,0 +1,569 @@
+//! Clavier : modes positionnel et symbolique, agencements de l'hôte, joystick.
+//! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-KBD).
+
+use crate::config::{KbMode, Layout};
+use crate::keymap::positional;
+use alloc::vec::Vec;
+use cpc_core::keys::SHIFT;
+use platform_api::InputEvent;
+
+/// Début de la table « normale » du firmware, identique dans toutes les langues. CD-KBD-001.
+const TABLE_PREFIX: [u8; 17] =
+    [0xF0, 0xF3, 0xF1, 0x89, 0x86, 0x83, 0x8B, 0x8A, 0xF2, 0xE0, 0x87, 0x88, 0x85, 0x81, 0x82, 0x80, 0x10];
+const KEYS: usize = 80;
+/// Les touches 72 à 79 sont celles du joystick : jamais choisies pour un caractère.
+const TYPING_KEYS: usize = 72;
+
+const HID_LSHIFT: u8 = 0xE1;
+const HID_RSHIFT: u8 = 0xE5;
+const HID_RCTRL: u8 = 0xE4;
+const HID_ALTGR: u8 = 0xE6;
+
+/// Jeu de caractères national de la ROM. CD-KBD-002.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Charset {
+    English,
+    French,
+    Swedish,
+}
+
+/// Tables de traduction du firmware (80 touches, normale et SHIFT). CD-KBD-001.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RomTables {
+    pub normal: [u8; KEYS],
+    pub shift: [u8; KEYS],
+}
+
+impl RomTables {
+    pub fn find(os_rom: &[u8]) -> Option<RomTables> {
+        let at = os_rom.windows(TABLE_PREFIX.len()).position(|w| w == TABLE_PREFIX)?;
+        let t = os_rom.get(at..at + 2 * KEYS)?;
+        Some(RomTables { normal: t[..KEYS].try_into().ok()?, shift: t[KEYS..].try_into().ok()? })
+    }
+
+    pub fn charset(&self) -> Charset {
+        if self.normal[64] == b'&' && self.normal[65] == b'{' {
+            Charset::French
+        } else if self.normal[17] == b'~' {
+            Charset::Swedish
+        } else {
+            Charset::English
+        }
+    }
+
+    /// Touche CPC (numéro, SHIFT) qui produit l'octet `b`. CD-KBD-004.
+    pub fn key_for(&self, b: u8) -> Option<(usize, bool)> {
+        if let Some(k) = self.normal[..TYPING_KEYS].iter().position(|&x| x == b) {
+            return Some((k, false));
+        }
+        self.shift[..TYPING_KEYS].iter().position(|&x| x == b).map(|k| (k, true))
+    }
+}
+
+/// Caractère de l'hôte → octet du CPC selon le jeu national. CD-KBD-002.
+pub fn cpc_byte(c: char, cs: Charset) -> Option<u8> {
+    const FR: [(char, u8); 7] =
+        [('à', b'@'), ('ç', b'\\'), ('é', b'{'), ('ù', b'|'), ('è', b'}'), ('°', b'['), ('§', b']')];
+    const SV: [(char, u8); 10] = [
+        ('Ä', b'['),
+        ('Ö', b'\\'),
+        ('Å', b']'),
+        ('ä', b'{'),
+        ('ö', b'|'),
+        ('å', b'}'),
+        ('é', b'`'),
+        ('ü', b'~'),
+        ('É', b'@'),
+        ('Ü', b'^'),
+    ];
+    let table: &[(char, u8)] = match cs {
+        Charset::English => &[('£', 0xA3)],
+        Charset::French => &FR,
+        Charset::Swedish => &SV,
+    };
+    if let Some(&(_, b)) = table.iter().find(|(x, _)| *x == c) {
+        return Some(b);
+    }
+    // Les codes ASCII remplacés par une lettre nationale ne sont plus disponibles.
+    if c.is_ascii() && !c.is_ascii_control() && !table.iter().any(|&(_, b)| b == c as u8) {
+        return Some(c as u8);
+    }
+    None
+}
+
+fn letter(hid: u8) -> Option<char> {
+    (0x04..=0x1D).contains(&hid).then(|| (b'a' + hid - 0x04) as char)
+}
+
+/// Caractère produit par une touche de l'hôte. CD-KBD-003.
+pub fn host_char(layout: Layout, hid: u8, shift: bool, altgr: bool) -> Option<char> {
+    if hid == 0x2C {
+        return Some(' ');
+    }
+    // (usage, normal, shift, AltGr) ; '\0' = rien
+    type Row = (u8, char, char, char);
+    const US: [Row; 22] = [
+        (0x1E, '1', '!', '\0'),
+        (0x1F, '2', '@', '\0'),
+        (0x20, '3', '#', '\0'),
+        (0x21, '4', '$', '\0'),
+        (0x22, '5', '%', '\0'),
+        (0x23, '6', '^', '\0'),
+        (0x24, '7', '&', '\0'),
+        (0x25, '8', '*', '\0'),
+        (0x26, '9', '(', '\0'),
+        (0x27, '0', ')', '\0'),
+        (0x2D, '-', '_', '\0'),
+        (0x2E, '=', '+', '\0'),
+        (0x2F, '[', '{', '\0'),
+        (0x30, ']', '}', '\0'),
+        (0x31, '\\', '|', '\0'),
+        (0x32, '\\', '|', '\0'),
+        (0x33, ';', ':', '\0'),
+        (0x34, '\'', '"', '\0'),
+        (0x35, '`', '~', '\0'),
+        (0x36, ',', '<', '\0'),
+        (0x37, '.', '>', '\0'),
+        (0x38, '/', '?', '\0'),
+    ];
+    const UK: [Row; 22] = [
+        (0x1E, '1', '!', '\0'),
+        (0x1F, '2', '"', '\0'),
+        (0x20, '3', '£', '\0'),
+        (0x21, '4', '$', '€'),
+        (0x22, '5', '%', '\0'),
+        (0x23, '6', '^', '\0'),
+        (0x24, '7', '&', '\0'),
+        (0x25, '8', '*', '\0'),
+        (0x26, '9', '(', '\0'),
+        (0x27, '0', ')', '\0'),
+        (0x2D, '-', '_', '\0'),
+        (0x2E, '=', '+', '\0'),
+        (0x2F, '[', '{', '\0'),
+        (0x30, ']', '}', '\0'),
+        (0x32, '#', '~', '\0'),
+        (0x33, ';', ':', '\0'),
+        (0x34, '\'', '@', '\0'),
+        (0x35, '`', '¬', '\0'),
+        (0x36, ',', '<', '\0'),
+        (0x37, '.', '>', '\0'),
+        (0x38, '/', '?', '\0'),
+        (0x64, '\\', '|', '\0'),
+    ];
+    const FR: [Row; 23] = [
+        (0x1E, '&', '1', '\0'),
+        (0x1F, 'é', '2', '~'),
+        (0x20, '"', '3', '#'),
+        (0x21, '\'', '4', '{'),
+        (0x22, '(', '5', '['),
+        (0x23, '-', '6', '|'),
+        (0x24, 'è', '7', '`'),
+        (0x25, '_', '8', '\\'),
+        (0x26, 'ç', '9', '^'),
+        (0x27, 'à', '0', '@'),
+        (0x2D, ')', '°', ']'),
+        (0x2E, '=', '+', '}'),
+        (0x2F, '^', '¨', '\0'),
+        (0x30, '$', '£', '¤'),
+        (0x31, '*', 'µ', '\0'),
+        (0x32, '*', 'µ', '\0'),
+        (0x33, 'm', 'M', '\0'),
+        (0x34, 'ù', '%', '\0'),
+        (0x10, ',', '?', '\0'),
+        (0x36, ';', '.', '\0'),
+        (0x37, ':', '/', '\0'),
+        (0x38, '!', '§', '\0'),
+        (0x64, '<', '>', '\0'),
+    ];
+    const DE: [Row; 24] = [
+        (0x1E, '1', '!', '\0'),
+        (0x1F, '2', '"', '²'),
+        (0x20, '3', '§', '³'),
+        (0x21, '4', '$', '\0'),
+        (0x22, '5', '%', '\0'),
+        (0x23, '6', '&', '\0'),
+        (0x24, '7', '/', '{'),
+        (0x25, '8', '(', '['),
+        (0x26, '9', ')', ']'),
+        (0x27, '0', '=', '}'),
+        (0x2D, 'ß', '?', '\\'),
+        (0x2E, '´', '`', '\0'),
+        (0x2F, 'ü', 'Ü', '\0'),
+        (0x30, '+', '*', '~'),
+        (0x32, '#', '\'', '\0'),
+        (0x33, 'ö', 'Ö', '\0'),
+        (0x34, 'ä', 'Ä', '\0'),
+        (0x35, '^', '°', '\0'),
+        (0x36, ',', ';', '\0'),
+        (0x37, '.', ':', '\0'),
+        (0x38, '-', '_', '\0'),
+        (0x64, '<', '>', '|'),
+        (0x14, 'q', 'Q', '@'),
+        (0x08, 'e', 'E', '€'),
+    ];
+    let rows: &[Row] = match layout {
+        Layout::Us => &US,
+        Layout::Uk => &UK,
+        Layout::Fr => &FR,
+        Layout::De => &DE,
+    };
+    if let Some(&(_, n, s, a)) = rows.iter().find(|r| r.0 == hid) {
+        let c = if altgr {
+            a
+        } else if shift {
+            s
+        } else {
+            n
+        };
+        return (c != '\0').then_some(c);
+    }
+    if altgr {
+        return None;
+    }
+    // Lettres, avec les permutations de l'AZERTY et du QWERTZ.
+    let l = letter(hid)?;
+    let l = match (layout, l) {
+        (Layout::Fr, 'a') => 'q',
+        (Layout::Fr, 'q') => 'a',
+        (Layout::Fr, 'w') => 'z',
+        (Layout::Fr, 'z') => 'w',
+        (Layout::De, 'y') => 'z',
+        (Layout::De, 'z') => 'y',
+        (_, l) => l,
+    };
+    Some(if shift { l.to_ascii_uppercase() } else { l })
+}
+
+/// Touche CPC tenue pour une touche de l'hôte.
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    hid: u8,
+    key: (u8, u8),
+    /// SHIFT du CPC imposé tant que la touche est tenue (mode symbolique).
+    shift: Option<bool>,
+}
+
+/// État du clavier et des joysticks du CPC vu depuis l'hôte.
+pub struct Keyboard {
+    pub layout: Layout,
+    pub mode: KbMode,
+    pub joy_keys: bool,
+    tables: Option<RomTables>,
+    held: Vec<Held>,
+    /// Touches relâchées depuis la dernière trame : appuyées une trame. CD-KBD-007.
+    latched: Vec<Held>,
+    host_shift: u8,
+    altgr: bool,
+    /// Lignes 9 (manette 0) et 6 (manette 1).
+    pads: [u8; 2],
+    joy_from_keys: u8,
+}
+
+impl Keyboard {
+    pub fn new(layout: Layout, mode: KbMode, joy_keys: bool) -> Self {
+        Keyboard {
+            layout,
+            mode,
+            joy_keys,
+            tables: None,
+            held: Vec::new(),
+            latched: Vec::new(),
+            host_shift: 0,
+            altgr: false,
+            pads: [0; 2],
+            joy_from_keys: 0,
+        }
+    }
+
+    /// Lit les tables de la ROM de l'OS de la machine courante.
+    pub fn set_rom(&mut self, os_rom: &[u8]) {
+        self.tables = RomTables::find(os_rom);
+    }
+
+    pub fn charset(&self) -> Option<Charset> {
+        self.tables.as_ref().map(RomTables::charset)
+    }
+
+    /// Tout relâcher (pause, changement de machine).
+    pub fn release_all(&mut self) {
+        self.held.clear();
+        self.latched.clear();
+        self.host_shift = 0;
+        self.altgr = false;
+        self.pads = [0; 2];
+        self.joy_from_keys = 0;
+    }
+
+    fn joy_bit(&self, hid: u8) -> Option<u8> {
+        if !self.joy_keys {
+            return None;
+        }
+        Some(match hid {
+            0x52 => 0x01,
+            0x51 => 0x02,
+            0x50 => 0x04,
+            0x4F => 0x08,
+            HID_RCTRL => 0x10,
+            HID_RSHIFT => 0x20,
+            _ => return None,
+        })
+    }
+
+    /// Correspondance symbolique d'une touche de l'hôte. CD-KBD-004.
+    fn symbolic(&self, hid: u8) -> Option<((u8, u8), Option<bool>)> {
+        let shift = self.host_shift != 0;
+        if let Some(c) = host_char(self.layout, hid, shift, self.altgr) {
+            let t = self.tables.as_ref()?;
+            let (k, s) = t.key_for(cpc_byte(c, t.charset())?)?;
+            return Some((((k / 8) as u8, (k % 8) as u8), Some(s)));
+        }
+        positional(hid).map(|k| (k, None))
+    }
+
+    pub fn event(&mut self, ev: InputEvent) {
+        match ev {
+            InputEvent::KeyDown(hid) => {
+                if let Some(b) = self.joy_bit(hid) {
+                    self.joy_from_keys |= b;
+                    return;
+                }
+                if self.held.iter().any(|h| h.hid == hid) {
+                    return;
+                }
+                let mapped = match self.mode {
+                    KbMode::Positional => positional(hid).map(|k| (k, None)),
+                    KbMode::Symbolic => match hid {
+                        HID_LSHIFT | HID_RSHIFT => {
+                            self.host_shift |= 1 << (hid & 7);
+                            return;
+                        }
+                        HID_ALTGR => {
+                            self.altgr = true;
+                            return;
+                        }
+                        _ => self.symbolic(hid),
+                    },
+                };
+                if let Some((key, shift)) = mapped {
+                    self.held.push(Held { hid, key, shift });
+                }
+            }
+            InputEvent::KeyUp(hid) => {
+                if let Some(b) = self.joy_bit(hid) {
+                    self.joy_from_keys &= !b;
+                    return;
+                }
+                match hid {
+                    HID_LSHIFT | HID_RSHIFT => self.host_shift &= !(1 << (hid & 7)),
+                    HID_ALTGR => self.altgr = false,
+                    _ => {}
+                }
+                if let Some(i) = self.held.iter().position(|h| h.hid == hid) {
+                    self.latched.push(self.held.remove(i));
+                }
+            }
+            InputEvent::Joystick { pad, state } => {
+                if let Some(p) = self.pads.get_mut(pad as usize) {
+                    *p = (state & 0x3F) as u8;
+                }
+            }
+            InputEvent::Quit => {}
+        }
+    }
+
+    /// Matrice à appliquer pour la trame (bit à 1 = touche appuyée). CD-KBD-004, 006, 007.
+    pub fn matrix(&mut self) -> [u8; 10] {
+        let mut m = [0u8; 10];
+        let all = || self.held.iter().chain(self.latched.iter());
+        for h in all() {
+            m[h.key.0 as usize] |= 1 << h.key.1;
+        }
+        if self.mode == KbMode::Symbolic {
+            let forced = all().rev().find_map(|h| h.shift);
+            let shift = forced.unwrap_or(self.host_shift != 0);
+            let bit = 1 << SHIFT.1;
+            if shift {
+                m[SHIFT.0 as usize] |= bit;
+            } else {
+                m[SHIFT.0 as usize] &= !bit;
+            }
+        }
+        m[9] |= self.pads[0] | self.joy_from_keys;
+        m[6] |= self.pads[1];
+        // Les touches relâchées ont été vues une trame : on les oublie.
+        self.latched.clear();
+        m
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+    use cpc_core::keys::{char_to_key, CONTROL, RETURN};
+
+    /// ROM factice : tables anglaises (6128) recopiées depuis le firmware à l'adresse &1EEF.
+    pub(crate) fn english_rom() -> Vec<u8> {
+        let mut normal = [0xFFu8; KEYS];
+        let mut shift = [0xFFu8; KEYS];
+        normal[..17].copy_from_slice(&TABLE_PREFIX);
+        shift[..17].copy_from_slice(&TABLE_PREFIX);
+        for c in (0x20u8..0x7F).map(|b| b as char) {
+            if let Some((l, b, s)) = char_to_key(c) {
+                let k = l as usize * 8 + b as usize;
+                if k < TYPING_KEYS {
+                    if s {
+                        shift[k] = c as u8;
+                    } else {
+                        normal[k] = c as u8;
+                    }
+                }
+            }
+        }
+        shift[24] = 0xA3; // £
+        let mut rom = vec![0u8; 0x4000];
+        rom[0x1EEF..0x1EEF + KEYS].copy_from_slice(&normal);
+        rom[0x1EEF + KEYS..0x1EEF + 2 * KEYS].copy_from_slice(&shift);
+        rom
+    }
+
+    fn french_tables() -> RomTables {
+        // Tables du 6128 français (relevées dans cpc6128f.rom), touches 17 à 71.
+        let n = b"*\r#\x84\xff$\xff-)^p|m=:@\\oilk,;!}uyhjn ](rtgfbv'\"ezsdcx&{\xfca\tq\xfdw";
+        let s = b"<\r>\x84\xff@\xff_[|P%M+/09OILK?.87UYHJN 65RTGFBV43EZSDCX12\xfcA\tQ\xfdW";
+        let mut t = RomTables { normal: [0xFF; KEYS], shift: [0xFF; KEYS] };
+        t.normal[..17].copy_from_slice(&TABLE_PREFIX);
+        t.normal[17..72].copy_from_slice(n);
+        t.shift[17..72].copy_from_slice(s);
+        t
+    }
+
+    /// Vérifie : CD-KBD-001
+    #[test]
+    fn rom_tables_found() {
+        let t = RomTables::find(&english_rom()).expect("tables");
+        assert_eq!(t.normal[27], b'p');
+        assert_eq!(t.shift[27], b'P');
+        assert_eq!(t.key_for(b'2'), Some((65, false)));
+        assert_eq!(t.key_for(b'+'), Some((28, true)));
+        assert_eq!(RomTables::find(&[0u8; 0x4000]), None);
+    }
+
+    /// Vérifie : CD-KBD-002
+    #[test]
+    fn national_charsets() {
+        assert_eq!(RomTables::find(&english_rom()).unwrap().charset(), Charset::English);
+        let fr = french_tables();
+        assert_eq!(fr.charset(), Charset::French);
+        let mut sv = RomTables::find(&english_rom()).unwrap();
+        sv.normal[17] = b'~';
+        assert_eq!(sv.charset(), Charset::Swedish);
+        assert_eq!(cpc_byte('é', Charset::French), Some(b'{'));
+        assert_eq!(cpc_byte('{', Charset::French), None, "code occupé par é");
+        assert_eq!(cpc_byte('é', Charset::English), None);
+        assert_eq!(cpc_byte('å', Charset::Swedish), Some(b'}'));
+        assert_eq!(cpc_byte('£', Charset::English), Some(0xA3));
+        assert_eq!(cpc_byte('a', Charset::Swedish), Some(b'a'));
+        // é sur le 6128 français : touche 65 (le « 2 » du clavier AZERTY), sans SHIFT
+        assert_eq!(fr.key_for(b'{'), Some((65, false)));
+        assert_eq!(fr.key_for(b'2'), Some((65, true)));
+    }
+
+    /// Vérifie : CD-KBD-003
+    #[test]
+    fn host_layouts() {
+        assert_eq!(host_char(Layout::Us, 0x1F, true, false), Some('@'));
+        assert_eq!(host_char(Layout::Uk, 0x1F, true, false), Some('"'));
+        assert_eq!(host_char(Layout::Uk, 0x34, true, false), Some('@'));
+        assert_eq!(host_char(Layout::Fr, 0x14, false, false), Some('a'), "touche A de l'AZERTY");
+        assert_eq!(host_char(Layout::Fr, 0x04, true, false), Some('Q'));
+        assert_eq!(host_char(Layout::Fr, 0x33, false, false), Some('m'));
+        assert_eq!(host_char(Layout::Fr, 0x10, false, false), Some(','));
+        assert_eq!(host_char(Layout::Fr, 0x1F, false, false), Some('é'));
+        assert_eq!(host_char(Layout::Fr, 0x1F, true, false), Some('2'));
+        assert_eq!(host_char(Layout::Fr, 0x27, false, true), Some('@'));
+        assert_eq!(host_char(Layout::De, 0x1C, false, false), Some('z'));
+        assert_eq!(host_char(Layout::De, 0x14, false, true), Some('@'));
+        assert_eq!(host_char(Layout::De, 0x30, true, false), Some('*'));
+        assert_eq!(host_char(Layout::Us, 0x2C, false, false), Some(' '));
+        assert_eq!(host_char(Layout::Us, 0x28, false, false), None, "Entrée n'est pas un caractère");
+    }
+
+    fn pressed(m: &[u8; 10], k: (u8, u8)) -> bool {
+        m[k.0 as usize] & (1 << k.1) != 0
+    }
+
+    /// Vérifie : CD-KBD-004
+    #[test]
+    fn symbolic_typing() {
+        let mut kb = Keyboard::new(Layout::Fr, KbMode::Symbolic, false);
+        kb.set_rom(&english_rom());
+        // AZERTY : Maj + touche « = » donne « + », SHIFT du CPC appuyé avec la touche ; du CPC
+        kb.event(InputEvent::KeyDown(HID_LSHIFT));
+        kb.event(InputEvent::KeyDown(0x2E));
+        let m = kb.matrix();
+        let (l, b, s) = char_to_key('+').unwrap();
+        assert!(pressed(&m, (l, b)) && s && pressed(&m, SHIFT));
+        kb.event(InputEvent::KeyUp(0x2E));
+        kb.event(InputEvent::KeyUp(HID_LSHIFT));
+        kb.matrix();
+        // AZERTY : Maj + « & » donne « 1 » : la touche 1 du CPC sans SHIFT
+        kb.event(InputEvent::KeyDown(HID_LSHIFT));
+        kb.event(InputEvent::KeyDown(0x1E));
+        let m = kb.matrix();
+        assert!(pressed(&m, (8, 0)) && !pressed(&m, SHIFT), "SHIFT de l'hôte masqué");
+        kb.event(InputEvent::KeyUp(0x1E));
+        kb.matrix();
+        assert!(pressed(&kb.matrix(), SHIFT), "état réel rétabli");
+        kb.event(InputEvent::KeyUp(HID_LSHIFT));
+        // Touches sans caractère : positionnelles ; caractère absent : rien
+        kb.event(InputEvent::KeyDown(0x28));
+        kb.event(InputEvent::KeyDown(0xE0));
+        kb.event(InputEvent::KeyDown(0x1F)); // é : absent de la ROM anglaise
+        let m = kb.matrix();
+        assert!(pressed(&m, RETURN) && pressed(&m, CONTROL));
+        assert_eq!(m.iter().map(|x| x.count_ones()).sum::<u32>(), 2);
+    }
+
+    /// Vérifie : CD-KBD-005
+    #[test]
+    fn positional_mode() {
+        let mut kb = Keyboard::new(Layout::Fr, KbMode::Positional, false);
+        kb.set_rom(&english_rom());
+        kb.event(InputEvent::KeyDown(HID_LSHIFT));
+        kb.event(InputEvent::KeyDown(0x14)); // touche A de l'AZERTY = Q du CPC
+        let m = kb.matrix();
+        assert!(pressed(&m, (8, 3)) && pressed(&m, SHIFT));
+    }
+
+    /// Vérifie : CD-KBD-006
+    #[test]
+    fn joystick_mapping() {
+        let mut kb = Keyboard::new(Layout::Us, KbMode::Positional, false);
+        kb.event(InputEvent::Joystick { pad: 0, state: 0x11 });
+        kb.event(InputEvent::Joystick { pad: 1, state: 0x08 });
+        let m = kb.matrix();
+        assert_eq!((m[9], m[6]), (0x11, 0x08));
+        kb.event(InputEvent::KeyDown(0x52));
+        assert!(pressed(&kb.matrix(), (0, 0)), "sans l'option : curseur haut");
+        kb.release_all();
+        kb.joy_keys = true;
+        kb.event(InputEvent::KeyDown(0x52));
+        kb.event(InputEvent::KeyDown(HID_RCTRL));
+        let m = kb.matrix();
+        assert_eq!(m[9], 0x11);
+        assert_eq!(m[0] | m[2], 0, "ni curseur ni CONTROL");
+        kb.event(InputEvent::KeyUp(0x52));
+        assert_eq!(kb.matrix()[9], 0x10);
+    }
+
+    /// Vérifie : CD-KBD-007
+    #[test]
+    fn short_press_latched() {
+        let mut kb = Keyboard::new(Layout::Us, KbMode::Positional, false);
+        kb.event(InputEvent::KeyDown(0x04));
+        kb.event(InputEvent::KeyUp(0x04));
+        assert!(pressed(&kb.matrix(), (8, 5)), "vue une trame");
+        assert!(!pressed(&kb.matrix(), (8, 5)), "puis relâchée");
+    }
+}

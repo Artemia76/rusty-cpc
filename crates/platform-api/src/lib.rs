@@ -42,6 +42,8 @@ pub enum InputEvent {
     KeyUp(HidKey),
     /// Manette `pad` : bits 0..3 = haut, bas, gauche, droite ; 4.. = boutons.
     Joystick { pad: u8, state: u16 },
+    /// L'utilisateur ferme l'application (fenêtre du PC). CD-API-001.
+    Quit,
 }
 
 pub trait Input {

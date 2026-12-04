@@ -1,0 +1,243 @@
+//! Configuration persistante (`sd:/cpcrpi/config.ini`).
+//! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-CFG).
+
+use alloc::format;
+use alloc::string::{String, ToString};
+use cpc_core::machine::Model;
+
+pub const CONFIG_PATH: &str = "sd:/cpcrpi/config.ini";
+
+/// Agencement du clavier de l'hôte. CD-KBD-003.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    Us,
+    Uk,
+    Fr,
+    De,
+}
+
+/// Correspondance clavier. CD-KBD-004, CD-KBD-005.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KbMode {
+    Positional,
+    Symbolic,
+}
+
+/// Moniteur émulé. CD-UI-003.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Monitor {
+    Colour,
+    Green,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    pub model: Model,
+    /// ROM OS + BASIC à la place de celle du modèle (chemin VFS).
+    pub rom: Option<String>,
+    /// Cartouche des Plus à la place de la cartouche système (chemin VFS).
+    pub cartridge: Option<String>,
+    pub disk_a: Option<String>,
+    pub disk_b: Option<String>,
+    pub tape: Option<String>,
+    pub layout: Layout,
+    pub kb_mode: KbMode,
+    pub joy_keys: bool,
+    pub monitor: Monitor,
+    pub scanlines: bool,
+    /// 0 à 10.
+    pub volume: u8,
+    pub stereo: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            model: Model::Cpc6128,
+            rom: None,
+            cartridge: None,
+            disk_a: None,
+            disk_b: None,
+            tape: None,
+            layout: Layout::Us,
+            kb_mode: KbMode::Positional,
+            joy_keys: false,
+            monitor: Monitor::Colour,
+            scanlines: false,
+            volume: 8,
+            stereo: true,
+        }
+    }
+}
+
+pub const MODELS: [Model; 5] = [Model::Cpc464, Model::Cpc664, Model::Cpc6128, Model::Cpc464Plus, Model::Cpc6128Plus];
+pub const LAYOUTS: [Layout; 4] = [Layout::Us, Layout::Uk, Layout::Fr, Layout::De];
+
+pub fn model_name(m: Model) -> &'static str {
+    match m {
+        Model::Cpc464 => "464",
+        Model::Cpc664 => "664",
+        Model::Cpc6128 => "6128",
+        Model::Cpc464Plus => "464+",
+        Model::Cpc6128Plus => "6128+",
+    }
+}
+
+pub fn layout_name(l: Layout) -> &'static str {
+    match l {
+        Layout::Us => "us",
+        Layout::Uk => "uk",
+        Layout::Fr => "fr",
+        Layout::De => "de",
+    }
+}
+
+fn on_off(b: bool) -> &'static str {
+    if b {
+        "on"
+    } else {
+        "off"
+    }
+}
+
+fn parse_bool(v: &str) -> Option<bool> {
+    match v {
+        "on" | "yes" | "true" | "1" => Some(true),
+        "off" | "no" | "false" | "0" => Some(false),
+        _ => None,
+    }
+}
+
+fn path(v: &str) -> Option<String> {
+    (!v.is_empty()).then(|| v.to_string())
+}
+
+impl Config {
+    /// Lecture tolérante : clés inconnues ignorées, valeurs invalides → valeur par défaut. CD-CFG-001.
+    pub fn parse(text: &str) -> Config {
+        let mut c = Config::default();
+        let d = Config::default();
+        let mut section = String::new();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
+                continue;
+            }
+            if let Some(s) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                section = s.trim().to_ascii_lowercase();
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else { continue };
+            let (k, v) = (k.trim().to_ascii_lowercase(), v.trim());
+            let lv = v.to_ascii_lowercase();
+            match (section.as_str(), k.as_str()) {
+                ("machine", "model") => {
+                    c.model = MODELS.iter().copied().find(|&m| model_name(m) == lv).unwrap_or(d.model)
+                }
+                ("machine", "rom") => c.rom = path(v),
+                ("machine", "cartridge") => c.cartridge = path(v),
+                ("media", "disk_a") => c.disk_a = path(v),
+                ("media", "disk_b") => c.disk_b = path(v),
+                ("media", "tape") => c.tape = path(v),
+                ("keyboard", "layout") => {
+                    c.layout = LAYOUTS.iter().copied().find(|&l| layout_name(l) == lv).unwrap_or(d.layout)
+                }
+                ("keyboard", "mode") => {
+                    c.kb_mode = match lv.as_str() {
+                        "symbolic" => KbMode::Symbolic,
+                        "positional" => KbMode::Positional,
+                        _ => d.kb_mode,
+                    }
+                }
+                ("keyboard", "joystick_keys") => c.joy_keys = parse_bool(&lv).unwrap_or(d.joy_keys),
+                ("video", "monitor") => {
+                    c.monitor = match lv.as_str() {
+                        "green" => Monitor::Green,
+                        "colour" | "color" => Monitor::Colour,
+                        _ => d.monitor,
+                    }
+                }
+                ("video", "scanlines") => c.scanlines = parse_bool(&lv).unwrap_or(d.scanlines),
+                ("audio", "volume") => c.volume = lv.parse().ok().filter(|&v| v <= 10).unwrap_or(d.volume),
+                ("audio", "stereo") => c.stereo = parse_bool(&lv).unwrap_or(d.stereo),
+                _ => {}
+            }
+        }
+        c
+    }
+
+    /// Texte INI. CD-CFG-001.
+    pub fn to_ini(&self) -> String {
+        let o = |p: &Option<String>| p.clone().unwrap_or_default();
+        format!(
+            "; CPCRPI — configuration\n\
+             [machine]\nmodel = {}\nrom = {}\ncartridge = {}\n\n\
+             [media]\ndisk_a = {}\ndisk_b = {}\ntape = {}\n\n\
+             [keyboard]\nlayout = {}\nmode = {}\njoystick_keys = {}\n\n\
+             [video]\nmonitor = {}\nscanlines = {}\n\n\
+             [audio]\nvolume = {}\nstereo = {}\n",
+            model_name(self.model),
+            o(&self.rom),
+            o(&self.cartridge),
+            o(&self.disk_a),
+            o(&self.disk_b),
+            o(&self.tape),
+            layout_name(self.layout),
+            match self.kb_mode {
+                KbMode::Positional => "positional",
+                KbMode::Symbolic => "symbolic",
+            },
+            on_off(self.joy_keys),
+            match self.monitor {
+                Monitor::Colour => "colour",
+                Monitor::Green => "green",
+            },
+            on_off(self.scanlines),
+            self.volume,
+            on_off(self.stereo),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Vérifie : CD-CFG-001
+    #[test]
+    fn ini_round_trip() {
+        let c = Config {
+            model: Model::Cpc464Plus,
+            rom: Some("sd:/cpcrpi/roms/cpc6128f.rom".into()),
+            cartridge: Some("sd:/cpcrpi/cartridges/plus_en.cpr".into()),
+            disk_a: Some("sd:/cpcrpi/disks/Sorcery.dsk".into()),
+            disk_b: None,
+            tape: Some("file:/tmp/a b.cdt".into()),
+            layout: Layout::Fr,
+            kb_mode: KbMode::Symbolic,
+            joy_keys: true,
+            monitor: Monitor::Green,
+            scanlines: true,
+            volume: 3,
+            stereo: false,
+        };
+        assert_eq!(Config::parse(&c.to_ini()), c);
+        assert_eq!(Config::parse(&Config::default().to_ini()), Config::default());
+    }
+
+    /// Vérifie : CD-CFG-001
+    #[test]
+    fn ini_tolerant() {
+        let c = Config::parse(
+            "# commentaire\n[MACHINE]\n  Model =  664 \n inconnu = 3\n[audio]\nvolume = 42\nstereo=off\n\
+             [keyboard]\nlayout = xx\nmode = symbolic\n[video]\nmonitor = color\nligne sans égal\n",
+        );
+        assert_eq!(c.model, Model::Cpc664);
+        assert_eq!(c.volume, 8, "valeur invalide -> défaut");
+        assert!(!c.stereo);
+        assert_eq!(c.layout, Layout::Us);
+        assert_eq!(c.kb_mode, KbMode::Symbolic);
+        assert_eq!(c.monitor, Monitor::Colour);
+        assert_eq!(Config::parse(""), Config::default());
+    }
+}

@@ -1,5 +1,9 @@
 //! Couche HYPERVISEUR : menus, configuration, correspondance clavier, sources de fichiers.
+//! Conception : docs/cycle-en-v/04-conception/hyperviseur.md.
 #![no_std]
 extern crate alloc;
 
+pub mod config;
+pub mod keyboard;
 pub mod keymap;
+pub mod vfs;
