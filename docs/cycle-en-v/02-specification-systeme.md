@@ -42,6 +42,15 @@ Comportements observables du système, vérifiés par les tests système (SYS-*)
 | SP-INP-001 | La matrice clavier fait 10 lignes × 8 bits ; elle est lue par le PSG (port A), et la ligne est choisie par le PPI (port C, bits 0-3). | EX-PLT-006 | SYS-INP-001 |
 | SP-INP-002 | Le joystick 0 est sur la ligne 9 et le joystick 1 sur la ligne 6. | EX-PLT-006 | SYS-INP-002 |
 
+## Plus (SP-PLS)
+
+| ID | Spécification | Exigence | Test |
+|---|---|---|---|
+| SP-PLS-001 | Le 464+ et le 6128+ prennent toutes leurs ROMs (OS, BASIC, AMSDOS) dans la cartouche CPR insérée ; la cartouche système affiche son menu au démarrage, puis donne accès au BASIC. | EX-EMU-002 | SYS-PLS-001, SYS-PLS-002 |
+| SP-PLS-002 | L'ASIC se déverrouille par la séquence officielle sur le port &BCxx ; ses registres apparaissent alors en &4000-&7FFF via RMR2. | EX-EMU-002 | INT-007 |
+| SP-PLS-003 | Palette de 4096 couleurs, 16 sprites matériels 16 × 16, écran partagé et défilement fin. | EX-EMU-002 | INT-008 |
+| SP-PLS-004 | Interruption raster programmable (vecteur IM2 réglable) et 3 canaux DMA vers le PSG. | EX-EMU-002 | INT-007, TU `dma_program` |
+
 ## Médias (SP-MED)
 
 | ID | Spécification | Exigence | Test |

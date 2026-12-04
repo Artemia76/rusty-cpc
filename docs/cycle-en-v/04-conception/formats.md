@@ -37,3 +37,7 @@ Structure `SnaState` neutre (registres et octets bruts des puces) : c'est `cpc-c
 | CD-FMT-020 | Lecture des versions 1, 2 et 3 : en-tête « MV - SNA » ; registres Z80 (0x11-0x2D) ; Gate Array (pen 0x2E, encres 0x2F-0x3F, RMR 0x40, configuration RAM 0x41) ; CRTC (0x42-0x54) ; ROM haute (0x55) ; PPI (0x56-0x59) ; PSG (0x5A-0x6A) ; taille du dump en Ko (0x6B) ; version 2 : modèle (0x6D) ; mémoire à partir de 0x100. | `parse_v1_v2` |
 | CD-FMT-021 | Version 3 : si la taille du dump est 0, la mémoire est dans des blocs « MEM0 » à « MEM8 », compressés en RLE (&E5 n v ; &E5 00 = &E5 littéral). | `parse_v3_mem_chunks` |
 | CD-FMT-022 | Écriture en version 2 (format sans ambiguïté), avec dump non compressé de 64 ou 128 Ko. | `sna_round_trip` |
+
+## CPR
+
+Voir [plus-asic.md](plus-asic.md) : CD-FMT-030 et CD-FMT-031.
