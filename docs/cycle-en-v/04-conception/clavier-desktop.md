@@ -24,4 +24,6 @@ Les codes de touche de l'hôte sont des **usages HID** (page 0x07). SDL les util
 | CD-DSK-003 | Audio : file SDL en i16 stéréo à 44,1 kHz. Si plus de 150 ms d'audio sont en attente, la file est vidée (pas de dérive). | Recette |
 | CD-DSK-004 | Cadence : une trame CPC toutes les 19,968 ms, mesurée à l'horloge de l'hôte. | Recette |
 | CD-DSK-006 | Options de test : `--frames N` quitte après N trames, `--dump F.ppm` enregistre la dernière image en PPM, `--type TEXTE` tape le texte après le démarrage. Elles servent à une vérification sans affichage (`SDL_VIDEODRIVER=dummy`). | Test de fumée |
+| CD-DSK-007 | Médias en ligne de commande (phase 3) : `--disk F` (ou `--disk-a`) et `--disk-b F` pour les lecteurs A: et B: (DSK ou EDSK), `--tape F` pour une cassette CDT/TZX (insérée en lecture, le moteur reste piloté par le CPC), `--sna F` pour restaurer un snapshot au démarrage. F9 rembobine la cassette. | Test de fumée |
+| CD-DSK-008 | À la sortie, un disque modifié est réécrit en EDSK dans son fichier ; `--save-sna F` enregistre un snapshot v2 de l'état final. | Test de fumée |
 | CD-DSK-005 | En phase 2, provisoirement : F12 met en pause ou relance, F11 fait un reset, la fermeture de la fenêtre quitte. Les menus de l'hyperviseur arriveront en phase 5. | Recette |

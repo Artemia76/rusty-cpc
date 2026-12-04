@@ -8,8 +8,10 @@ Statut : ⬜ non jouée, ✅ passée, ❌ échouée.
 | REC-EMU-003 | EX-EMU-003 | `cargo test --release -p cpc-core --test z80_suites -- --ignored` | zexdoc, zexall et z80test (full, doc, ccf, memptr) : 0 échec | ✅ phase 1 |
 | REC-EMU-001 | EX-EMU-001 | Lancer le frontal desktop sur chaque modèle (464, 664, 6128) | Message de démarrage du modèle, puis `Ready` ; `PRINT 2+2` affiche `4` | 🟡 automatisé (SYS-MAC-003 + test de fumée sans affichage) ; essai à l'écran et au clavier à faire par l'utilisateur |
 | REC-EMU-008a | EX-EMU-008 | `SOUND 1,200,100,15` puis `SOUND 1,100,50,15,1` (enveloppe) | Son audible, hauteur et durée correctes | ⬜ essai d'écoute par l'utilisateur |
-| REC-EMU-004 | EX-EMU-004 | Démos de référence à effets de raster (liste à constituer) | Rendu identique à la capture de référence | ⬜ phase 3 |
-| REC-EMU-006 | EX-EMU-006 | Charger `media/tapes/Sapiens…cdt` et `Krakout…cdt` | Le jeu démarre et est jouable | ⬜ phase 3 |
+| REC-EMU-004 | EX-EMU-004 | Démos de référence à effets de raster (liste à constituer) | Rendu identique à la capture de référence | ⬜ en attente de démos et de suites de test (Arnold, Shaker) dans `media/` |
+| REC-EMU-005 | EX-EMU-005 | 6128 avec un disque : `SAVE`, `CAT`, `LOAD` ; puis un jeu du commerce en DSK/EDSK protégé | Fichier relu à l'identique ; le jeu démarre | 🟡 SAVE/CAT/LOAD automatisé (SYS-MED-001) ; jeux protégés à essayer quand des images DSK seront fournies dans `media/disks/` |
+| REC-EMU-006 | EX-EMU-006 | Charger `media/tapes/Sapiens…cdt` et `Krakout…cdt` (`cpcrpi-desktop 464 --tape F`, puis `RUN"`) | Le jeu démarre et est jouable | 🟡 chargement complet des deux jeux vérifié (SYS-MED-002, captures de l'écran titre) ; jouabilité à vérifier par l'utilisateur ; option turbo reportée |
+| REC-EMU-007 | EX-EMU-007 | `--save-sna` puis `--sna` sur un programme BASIC | Le programme est restauré | ✅ phase 3 (SYS-MED-003 + test de fumée) |
 | REC-EMU-002 | EX-EMU-002 | 6128+ avec `AmstradPlus.f4.cpr` | Menu de la cartouche système, puis BASIC | ⬜ phase 4 |
 | REC-HYP-001 | EX-HYP-001 | Appuyer sur F12 en cours de jeu | Pause immédiate, menu affiché, puis reprise à l'identique | ⬜ phase 5 |
 | REC-PLT-001 | EX-PLT-001 | Démarrer le Pi 4 avec l'image SD | Écran BASIC affiché en HDMI | ⬜ phase 6-7 |
@@ -18,4 +20,6 @@ _Les autres procédures sont ajoutées au démarrage de la phase qui les concern
 
 ## Points ouverts
 
-- Phase 2 : après `border 6:paper 2:ink 1,24:mode 0`, une partie du texte saisi s'affiche sur fond pen 2. C'est probablement le comportement normal du firmware (MODE ne remet pas PAPER à zéro), mais il faut le comparer à un émulateur de référence en phase 3.
+- ~~Phase 2 : après `border 6:paper 2:ink 1,24:mode 0`, une partie du texte saisi s'affiche sur fond pen 2.~~ **Clos en phase 3** : la même séquence sous MAME (driver cpc6128, ROMs identiques) donne exactement le même écran (fonds pen 2 de même longueur, bordure et curseur). C'est le comportement du firmware.
+- Phase 3 : le FDC ne simule pas les délais de rotation ni de transfert (CD-FDC-010). Des protections de disques qui mesurent ces délais pourront échouer ; à traiter quand des images DSK protégées seront disponibles.
+- Phase 3 : l'option turbo de chargement cassette (EX-EMU-006) est reportée à la phase 5 (réglage de l'hyperviseur).
