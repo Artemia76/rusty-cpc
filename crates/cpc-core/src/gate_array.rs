@@ -57,6 +57,8 @@ pub struct GateArray {
     r52: u8,
     int: bool,
     vsync_delay: u8,
+    /// Plus : PRI actif, les interruptions des 52 lignes sont supprimées (CD-ASIC-006).
+    pub suppress_int: bool,
 }
 
 impl Default for GateArray {
@@ -79,6 +81,7 @@ impl GateArray {
             r52: 0,
             int: false,
             vsync_delay: 0,
+            suppress_int: false,
         }
     }
 
@@ -153,13 +156,13 @@ impl GateArray {
         self.r52 += 1;
         if self.r52 == 52 {
             self.r52 = 0;
-            self.int = true;
+            self.int |= !self.suppress_int;
         }
         if self.vsync_delay > 0 {
             self.vsync_delay -= 1;
             if self.vsync_delay == 0 {
                 if self.r52 >= 32 {
-                    self.int = true;
+                    self.int |= !self.suppress_int;
                 }
                 self.r52 = 0;
             }
@@ -170,6 +173,11 @@ impl GateArray {
         if start {
             self.vsync_delay = 2;
         }
+    }
+
+    /// Plus : une interruption raster remet à 0 le bit 5 du compteur R52 (CD-ASIC-006).
+    pub fn pri_reset(&mut self) {
+        self.r52 &= !0x20;
     }
 
     pub fn int_pending(&self) -> bool {

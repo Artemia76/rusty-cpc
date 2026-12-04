@@ -17,7 +17,7 @@ fn roms_with(low: &[(usize, &[u8])]) -> Vec<u8> {
 }
 
 fn machine(model: Model, os: &[u8]) -> Machine {
-    Machine::new(model, &Roms { os_basic: os, amsdos: None }, 44_100)
+    Machine::new(model, &Roms { os_basic: os, amsdos: None, cartridge: None }, 44_100)
 }
 
 fn run_until_halt(m: &mut Machine, max: usize) {

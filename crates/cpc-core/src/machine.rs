@@ -4,10 +4,12 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use cpc_formats::cpr::Cartridge;
 use cpc_formats::dsk::Disk;
 use cpc_formats::sna::SnaState;
 use cpc_formats::tzx::TapeImage;
 
+use crate::asic::{Asic, BORDER};
 use crate::crtc::{video_address, Crtc, CrtcOut};
 use crate::fdc::Fdc;
 use crate::gate_array::{decode_byte, GateArray};
@@ -29,6 +31,8 @@ pub enum Model {
     Cpc464,
     Cpc664,
     Cpc6128,
+    Cpc464Plus,
+    Cpc6128Plus,
 }
 
 /// Profil matériel d'un modèle. CD-MAC-001.
@@ -37,14 +41,18 @@ pub struct Profile {
     pub ram_kb: usize,
     pub crtc_type: u8,
     pub fdc: bool,
+    /// ASIC et cartouche (CD-PLS-001).
+    pub plus: bool,
 }
 
 impl Model {
     pub fn profile(self) -> Profile {
         match self {
-            Model::Cpc464 => Profile { ram_kb: 64, crtc_type: 0, fdc: false },
-            Model::Cpc664 => Profile { ram_kb: 64, crtc_type: 0, fdc: true },
-            Model::Cpc6128 => Profile { ram_kb: 128, crtc_type: 1, fdc: true },
+            Model::Cpc464 => Profile { ram_kb: 64, crtc_type: 0, fdc: false, plus: false },
+            Model::Cpc664 => Profile { ram_kb: 64, crtc_type: 0, fdc: true, plus: false },
+            Model::Cpc6128 => Profile { ram_kb: 128, crtc_type: 1, fdc: true, plus: false },
+            Model::Cpc464Plus => Profile { ram_kb: 64, crtc_type: 3, fdc: false, plus: true },
+            Model::Cpc6128Plus => Profile { ram_kb: 128, crtc_type: 3, fdc: true, plus: true },
         }
     }
 }
@@ -55,6 +63,21 @@ pub struct Roms<'a> {
     pub os_basic: &'a [u8],
     /// AMSDOS, placée en slot 7 sur les modèles à disquette.
     pub amsdos: Option<&'a [u8]>,
+    /// Cartouche des Plus : toutes leurs ROMs (CD-PLS-001).
+    pub cartridge: Option<&'a Cartridge>,
+}
+
+/// État vidéo propre aux Plus : compteur de lignes de l'ASIC, partage d'écran, défilement.
+#[derive(Clone, Debug, Default)]
+struct PlusVideo {
+    /// Lignes depuis la première ligne affichée de la trame (CD-ASIC-005, 006).
+    vpos: i32,
+    de_seen: bool,
+    h_start: u32,
+    split_started: u16,
+    split_base: u16,
+    carry: [u32; 16],
+    first_cell: bool,
 }
 
 /// Tout le matériel sauf le CPU : implémente le bus du Z80.
@@ -67,6 +90,8 @@ pub struct Hardware {
     pub kb: KeyboardMatrix,
     pub fdc: Fdc,
     pub tape: Tape,
+    pub asic: Asic,
+    plus: PlusVideo,
     pub profile: Profile,
     /// Temps (µs) jusqu'auquel les puces ont été avancées.
     pub us: u64,
@@ -92,7 +117,13 @@ impl Hardware {
     fn tick_us(&mut self) {
         let out = self.crtc.tick();
         if out.hsync != self.prev.hsync {
+            if self.profile.plus {
+                self.ga.suppress_int = self.asic.unlocked && self.asic.pri() != 0;
+            }
             self.ga.hsync_edge(out.hsync);
+            if self.profile.plus && !out.hsync {
+                self.plus_hsync_end();
+            }
             if out.hsync {
                 self.hpos = 0;
                 self.vpos += 1;
@@ -106,10 +137,15 @@ impl Hardware {
             self.ga.vsync_edge(out.vsync);
             if out.vsync {
                 self.vpos = 0;
+                self.plus.de_seen = false;
                 self.end_frame();
             }
         }
-        self.render(out);
+        if self.profile.plus {
+            self.render_plus(out);
+        } else {
+            self.render(out);
+        }
         self.hpos += 1;
         self.psg.tick_us();
         self.tape.tick_us(self.ppi.cassette_motor());
@@ -155,6 +191,100 @@ impl Hardware {
         }
     }
 
+    /// Fin de HSYNC d'un Plus : interruption raster, DMA, ligne suivante. CD-ASIC-006, 008.
+    fn plus_hsync_end(&mut self) {
+        let pri = self.asic.pri();
+        if self.asic.unlocked && pri != 0 && pri as i32 == self.plus.vpos {
+            self.asic.raise_raster();
+            self.ga.pri_reset();
+        }
+        for (r, v) in self.asic.dma_line(self.mem.base_ram()).into_iter().flatten() {
+            let sel = self.psg.selected();
+            self.psg.select(r);
+            self.psg.write(v);
+            self.psg.select(sel);
+        }
+        self.plus.vpos += 1;
+    }
+
+    /// Rendu d'un caractère sur Plus. CD-PLS-003, CD-ASIC-005, 009, 010.
+    fn render_plus(&mut self, out: CrtcOut) {
+        let border = self.asic.rgb(BORDER);
+        let mut px = [border; 16];
+        if out.disp {
+            let p = &mut self.plus;
+            if !self.prev.disp {
+                // début de la zone affichée de la ligne
+                if !p.de_seen {
+                    p.de_seen = true;
+                    p.vpos = 0;
+                    p.split_started = 0;
+                    p.split_base = 0;
+                } else if self.asic.unlocked
+                    && self.asic.splt() != 0
+                    && self.asic.splt() as i32 == p.vpos - 1
+                {
+                    p.split_started = out.ma;
+                    p.split_base = self.asic.ssa();
+                }
+                p.h_start = self.hpos;
+                p.carry = [border; 16];
+                p.first_cell = true;
+            }
+            let sscr = if self.asic.unlocked { self.asic.sscr() } else { 0 };
+            let mut ma = out.ma.wrapping_sub(p.split_started).wrapping_add(p.split_base);
+            let ra = out.ra + ((sscr >> 4) & 7);
+            if ra > 7 {
+                ma = ma.wrapping_add(self.crtc.regs[1] as u16);
+            }
+            let addr = video_address(ma & 0x3FFF, ra & 7);
+            let mut cur = [0u32; 16];
+            let mut pens = [0u8; 8];
+            for (i, a) in [addr, addr | 1].into_iter().enumerate() {
+                decode_byte(self.ga.mode(), self.mem.video_read(a), &mut pens);
+                for (j, pen) in pens.iter().enumerate() {
+                    cur[i * 8 + j] = self.asic.rgb(*pen as usize);
+                }
+            }
+            let n = (sscr & 0x0F) as usize;
+            for (i, o) in px.iter_mut().enumerate() {
+                *o = if i < n { p.carry[16 - n + i] } else { cur[i - n] };
+            }
+            p.carry = cur;
+            if sscr & 0x80 != 0 && p.first_cell {
+                px = [border; 16];
+            }
+            p.first_cell = false;
+            let x0 = (self.hpos - p.h_start) as i32 * 16;
+            self.asic.overlay_sprites(x0, p.vpos, &mut px);
+        }
+        if self.hpos < H_OFFSET || self.vpos < V_OFFSET {
+            return;
+        }
+        let x = (self.hpos - H_OFFSET) as usize;
+        let y = (self.vpos - V_OFFSET) as usize;
+        if x >= FB_W / 16 || y >= FB_H {
+            return;
+        }
+        let dst = &mut self.fb[y * FB_W + x * 16..y * FB_W + x * 16 + 16];
+        if out.hsync || out.vsync {
+            dst.fill(0);
+        } else {
+            dst.copy_from_slice(&px);
+        }
+    }
+
+    /// ROM basse des Plus selon l'ASIC (CD-ASIC-002).
+    fn sync_plus_lower(&mut self) {
+        let (page, at) = self.asic.lower_rom();
+        self.mem.set_lower(page, at);
+    }
+
+    #[inline]
+    fn asic_page(&self, addr: u16) -> bool {
+        self.profile.plus && addr & 0xC000 == 0x4000 && self.asic.registers_mapped()
+    }
+
     fn psg_bus(&mut self) {
         match self.ppi.psg_function() {
             PsgFunction::Write => self.psg.write(self.ppi.a),
@@ -172,11 +302,17 @@ impl Hardware {
 impl Bus for Hardware {
     #[inline]
     fn mem_read(&mut self, addr: u16) -> u8 {
+        if self.asic_page(addr) {
+            return self.asic.read(addr - 0x4000);
+        }
         self.mem.read(addr)
     }
 
     #[inline]
     fn mem_write(&mut self, addr: u16, val: u8) {
+        if self.asic_page(addr) {
+            return self.asic.write(addr - 0x4000, val);
+        }
         self.mem.write(addr, val)
     }
 
@@ -221,12 +357,31 @@ impl Bus for Hardware {
             self.mem.set_config(val);
         }
         if port & 0xC000 == 0x4000 && val >> 6 != 3 {
-            self.ga.write(val);
+            if self.profile.plus && val >> 5 == 0b101 && self.asic.unlocked {
+                // RMR2 (CD-ASIC-002)
+                self.asic.rmr2 = val;
+                self.sync_plus_lower();
+            } else {
+                let entry = match self.ga.pen_select() {
+                    0x10 => BORDER,
+                    p => p as usize & 0x0F,
+                };
+                self.ga.write(val);
+                if self.profile.plus && val >> 6 == 1 {
+                    self.asic.ga_ink(entry, val & 0x1F);
+                }
+            }
             self.sync_rom_flags();
         }
         if port & 0x4000 == 0 {
             match (port >> 8) & 3 {
-                0 => self.crtc.select(val),
+                0 => {
+                    self.crtc.select(val);
+                    if self.profile.plus {
+                        self.asic.crtc_select_write(val);
+                        self.sync_plus_lower();
+                    }
+                }
                 1 => self.crtc.write(val),
                 _ => {}
             }
@@ -255,7 +410,11 @@ impl Bus for Hardware {
     /// Acquittement : rattrapage puis acquittement du GA. CD-MAC-007.
     fn int_ack(&mut self, t: u64) -> u8 {
         self.catch_up(t);
+        let ga_int = self.ga.int_pending();
         self.ga.ack();
+        if self.profile.plus {
+            return self.asic.ack(ga_int);
+        }
         0xFF
     }
 }
@@ -270,12 +429,20 @@ impl Machine {
     pub fn new(model: Model, roms: &Roms, sample_rate: u32) -> Self {
         let profile = model.profile();
         let os = roms.os_basic;
-        let mut mem = Memory::new(profile.ram_kb, rom16(&os[..os.len().min(BLOCK)]));
-        if os.len() > BLOCK {
-            mem.set_upper_rom(0, rom16(&os[BLOCK..]));
-        }
-        if let (true, Some(a)) = (profile.fdc, roms.amsdos) {
-            mem.set_upper_rom(7, rom16(a));
+        let mut mem;
+        if profile.plus {
+            let pages: Vec<_> = roms.cartridge.map_or(Vec::new(), |c| c.pages.iter().map(|p| rom16(p)).collect());
+            let pages = if pages.is_empty() { vec![rom16(&[])] } else { pages };
+            mem = Memory::new(profile.ram_kb, rom16(&pages[0][..]));
+            mem.set_cartridge(pages);
+        } else {
+            mem = Memory::new(profile.ram_kb, rom16(&os[..os.len().min(BLOCK)]));
+            if os.len() > BLOCK {
+                mem.set_upper_rom(0, rom16(&os[BLOCK..]));
+            }
+            if let (true, Some(a)) = (profile.fdc, roms.amsdos) {
+                mem.set_upper_rom(7, rom16(a));
+            }
         }
         let crtc = Crtc::new(profile.crtc_type);
         let prev = crtc.output();
@@ -291,6 +458,8 @@ impl Machine {
                 kb: KeyboardMatrix::default(),
                 fdc: Fdc::new(),
                 tape: Tape::default(),
+                asic: Asic::new(),
+                plus: PlusVideo::default(),
                 profile,
                 us: 0,
                 prev,
@@ -314,6 +483,10 @@ impl Machine {
         self.hw.ppi = Ppi::new();
         self.hw.mem.set_config(0xC0);
         self.hw.mem.select_upper(0);
+        self.hw.asic = Asic::new();
+        if self.hw.profile.plus {
+            self.hw.sync_plus_lower();
+        }
         self.hw.sync_rom_flags();
     }
 
@@ -322,7 +495,7 @@ impl Machine {
     pub fn step(&mut self) {
         self.cpu.step(&mut self.hw);
         self.hw.catch_up(self.cpu.t);
-        self.cpu.int_line = self.hw.ga.int_pending();
+        self.cpu.int_line = self.hw.ga.int_pending() || self.hw.asic.int_pending();
     }
 
     /// Exécute jusqu'à la fin de la trame. CD-MAC-006.
@@ -347,12 +520,8 @@ impl Machine {
         let start = ((regs[12] as u16) << 8 | regs[13] as u16) & 0x3FFF;
         let mode = self.hw.ga.mode();
         let font_base = 0x3800usize;
-        // la police est lue directement dans la ROM basse
-        let lower: Vec<u8> = {
-            let mut m = self.hw.mem.clone();
-            m.lower_enabled = true;
-            (0..BLOCK as u16).map(|a| m.read(a)).collect()
-        };
+        // la police est lue directement dans la ROM de l'OS
+        let lower = self.hw.mem.os_rom();
         let (bytes_per_char, mode_ok) = match mode {
             1 => (2u16, true),
             2 => (1u16, true),
@@ -451,6 +620,8 @@ impl Machine {
                 Model::Cpc464 => 0,
                 Model::Cpc664 => 1,
                 Model::Cpc6128 => 2,
+                Model::Cpc6128Plus => 4,
+                Model::Cpc464Plus => 5,
             },
             memory: hw.mem.ram()[..hw.profile.ram_kb.min(128) * 1024].to_vec(),
         }
@@ -523,11 +694,13 @@ mod tests {
     /// Vérifie : CD-MAC-001, CD-MAC-008
     #[test]
     fn model_profiles() {
-        assert_eq!(Model::Cpc464.profile(), Profile { ram_kb: 64, crtc_type: 0, fdc: false });
+        assert_eq!(Model::Cpc464.profile(), Profile { ram_kb: 64, crtc_type: 0, fdc: false, plus: false });
+        assert_eq!(Model::Cpc6128Plus.profile(), Profile { ram_kb: 128, crtc_type: 3, fdc: true, plus: true });
+        assert!(!Model::Cpc464Plus.profile().fdc);
         assert_eq!(Model::Cpc6128.profile().ram_kb, 128);
         let os = dummy_rom();
         let ams = vec![0x77u8; BLOCK];
-        let roms = Roms { os_basic: &os, amsdos: Some(&ams) };
+        let roms = Roms { os_basic: &os, amsdos: Some(&ams), cartridge: None };
         let mut m = Machine::new(Model::Cpc6128, &roms, 44_100);
         m.hw.mem.select_upper(7);
         assert_eq!(m.hw.mem.read(0xC000), 0x77);
@@ -542,7 +715,7 @@ mod tests {
     #[test]
     fn snapshot_round_trip() {
         let os = dummy_rom();
-        let roms = Roms { os_basic: &os, amsdos: None };
+        let roms = Roms { os_basic: &os, amsdos: None, cartridge: None };
         let mut m = Machine::new(Model::Cpc6128, &roms, 44_100);
         m.run_frame();
         m.cpu.a = 0x12;
@@ -578,7 +751,7 @@ mod tests {
     #[test]
     fn frame_geometry() {
         let os = dummy_rom();
-        let roms = Roms { os_basic: &os, amsdos: None };
+        let roms = Roms { os_basic: &os, amsdos: None, cartridge: None };
         let mut m = Machine::new(Model::Cpc464, &roms, 44_100);
         m.hw.ga.ink[16] = 11; // bordure blanche
         m.hw.ga.ink[0] = 20; // papier noir
