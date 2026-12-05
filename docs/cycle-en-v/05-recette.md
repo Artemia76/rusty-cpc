@@ -29,4 +29,4 @@ _Les autres procédures sont ajoutées au démarrage de la phase qui les concern
 - Phase 3 : le FDC ne simule pas les délais de rotation ni de transfert (CD-FDC-010). Des protections de disques qui mesurent ces délais pourront échouer ; à traiter quand des images DSK protégées seront disponibles.
 - Phase 4 : dans Burnin' Rubber, le chronomètre « LAP » affiché à l'arrêt diffère de MAME 10 s après le départ (0.03.2 contre 0.09.4), puis les deux affichent environ 12 s 10 s plus tard. Ce compteur n'avance pas en temps réel (il tourne voiture arrêtée) ; l'écart n'est pas expliqué. À revoir avec des tests ASIC de référence (interruptions raster et DMA), quand il y en aura dans `media/`.
 - Phase 4 : la cartouche système fournie est la version française (f4) : clavier AZERTY, chiffres avec SHIFT. L'agencement du clavier hôte se réglera dans l'hyperviseur (phase 5).
-- Phase 3 : l'option turbo de chargement cassette (EX-EMU-006) est reportée à la phase 5 (réglage de l'hyperviseur).
+- ~~Phase 3 : l'option turbo de chargement cassette (EX-EMU-006) est reportée à la phase 5.~~ **Clos** : écartée par l'utilisateur, le chargement reste en temps réel (fidélité voulue).
