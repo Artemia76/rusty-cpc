@@ -70,7 +70,7 @@ pub enum Origin {
 pub struct Layout {
     /// `config.ini`
     pub config: PathBuf,
-    /// `roms/` (sous macOS, les documents : CD-DSK-013)
+    /// `roms/` (les documents, ou l'ancien dossier de données : CD-DSK-013)
     pub data: PathBuf,
     /// `disks/`, `tapes/`, `cartridges/`, `snapshots/`, `screenshots/`
     pub docs: PathBuf,
@@ -107,9 +107,9 @@ pub fn layout(env: &Env) -> Result<Layout, String> {
     let config = env.config_dir.as_ref().map_or_else(|| data.clone(), |c| c.join(app));
     // Documents inconnu : repli sur le dossier de données
     let docs = env.documents_dir.as_ref().map_or_else(|| data.clone(), |d| d.join("Rusty CPC"));
-    // macOS : ROMs dans les documents, visibles dans le Finder (Application Support est caché),
+    // ROMs dans les documents, où l'utilisateur les trouve (les dossiers de données sont cachés),
     // sauf si l'ancien dossier de la version 0.1.0 en contient déjà
-    let data = if env.os == Os::Mac && !(env.has_roms)(&data.join("roms")) { docs.clone() } else { data };
+    let data = if (env.has_roms)(&data.join("roms")) { data } else { docs.clone() };
     Ok(Layout { config, data, docs, origin: Origin::System })
 }
 
@@ -200,13 +200,22 @@ mod tests {
         let l = layout(&env(Os::Linux, &none)).unwrap();
         assert_eq!(l.origin, Origin::System);
         assert_eq!(l.config, Path::new("/home/u/.config/rusty-cpc"));
-        assert_eq!(l.roms(), Path::new("/home/u/.local/share/rusty-cpc/roms"));
+        assert_eq!(l.roms(), Path::new("/home/u/Documents/Rusty CPC/roms"));
         assert_eq!(l.docs, Path::new("/home/u/Documents/Rusty CPC"));
+        let old = |p: &Path| p == Path::new("/home/u/.local/share/rusty-cpc/roms");
+        let mut e = env(Os::Linux, &none);
+        e.has_roms = &old;
+        assert_eq!(layout(&e).unwrap().roms(), Path::new("/home/u/.local/share/rusty-cpc/roms"));
 
         let l = layout(&env(Os::Windows, &none)).unwrap();
         assert_eq!(l.config, Path::new(r"C:\Users\u\AppData\Roaming").join("Rusty CPC"));
-        assert_eq!(l.data, l.config, "configuration et ROMs dans %APPDATA%\\Rusty CPC");
         assert_eq!(l.docs, Path::new(r"C:\Users\u\Documents").join("Rusty CPC"));
+        assert_eq!(l.data, l.docs, "ROMs dans Documents\\Rusty CPC");
+        let appdata = Path::new(r"C:\Users\u\AppData\Roaming").join("Rusty CPC");
+        let old = |p: &Path| p == appdata.join("roms");
+        let mut e = env(Os::Windows, &none);
+        e.has_roms = &old;
+        assert_eq!(layout(&e).unwrap().data, appdata, "ROMs de la 0.1.0 dans %APPDATA%");
 
         // macOS : ROMs dans les documents, visibles dans le Finder
         let l = layout(&env(Os::Mac, &none)).unwrap();
