@@ -1,4 +1,4 @@
-//! Tests système des médias (SYS-MED-001 à 003) avec les ROMs réelles de `media/`.
+//! Tests système des médias (SYS-MED-001 à 005) avec les ROMs réelles de `media/`.
 //! Vérifie : SP-MED-001 (disquette, SYS-MED-001 et 004), SP-MED-002 (cassette), SP-MED-003 (snapshots).
 
 mod common;
@@ -124,4 +124,35 @@ fn sys_med_004_commercial_disks() {
         let colours: std::collections::HashSet<u32> = m.hw.fb.iter().copied().collect();
         assert!(colours.len() >= 2, "{file} : écran uniforme");
     }
+}
+
+/// SYS-MED-005 — Cassette protégée Speedlock 2 sur 464 : le chargeur rapide lit tous ses blocs.
+#[test]
+fn sys_med_005_speedlock_tape() {
+    let Some(cdt) = media_file("tapes", "Never Ending Story (E) - Side 1A.cdt") else { return };
+    let Some(mut m) = boot(Model::Cpc464) else { return };
+    m.insert_tape(cpc_formats::tzx::parse(&cdt).unwrap());
+    let last = m.hw.tape.block_count() - 1;
+    type_text(&mut m, "run\"\n");
+    for _ in 0..50 {
+        m.run_frame();
+    }
+    type_text(&mut m, " ");
+    // le moteur tourne jusqu'au dernier bloc ; un bloc mal lu coupe le moteur avant
+    let (mut frames, mut off) = (0, 0);
+    while off < 250 && frames < 20_000 {
+        m.run_frame();
+        frames += 1;
+        off = if m.hw.ppi.cassette_motor() { 0 } else { off + 1 };
+    }
+    let screen = m.screen_text();
+    assert_eq!(
+        m.hw.tape.block(),
+        last,
+        "chargement arrêté au bloc {} ({frames} trames, PC {:04X}) :\n{}",
+        m.hw.tape.block(),
+        m.cpu.pc,
+        screen.join("\n")
+    );
+    assert!(!screen.iter().any(|l| l.contains("Ready")), "retour au BASIC :\n{}", screen.join("\n"));
 }

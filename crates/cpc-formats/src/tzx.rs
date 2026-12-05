@@ -77,6 +77,13 @@ impl Gen {
         }
     }
 
+    /// Pause en fin de bloc de données : 0 = aucune pause (le bloc suivant enchaîne). CD-FMT-014.
+    fn pause_after(&mut self, ms: u32) {
+        if ms > 0 {
+            self.pause(ms);
+        }
+    }
+
     fn block_start(&mut self) {
         self.img.blocks.push(self.img.pulses.len());
     }
@@ -138,7 +145,7 @@ pub fn parse(d: &[u8]) -> Result<TapeImage, FormatError> {
                 g.edge(667);
                 g.edge(735);
                 g.data(855, 1710, 8, data);
-                g.pause(pause);
+                g.pause_after(pause);
             }
             0x11 => {
                 let pilot = r.u16()?;
@@ -158,7 +165,7 @@ pub fn parse(d: &[u8]) -> Result<TapeImage, FormatError> {
                 g.edge(sync1);
                 g.edge(sync2);
                 g.data(zero, one, used, data);
-                g.pause(pause);
+                g.pause_after(pause);
             }
             0x12 => {
                 let len = r.u16()?;
@@ -185,7 +192,7 @@ pub fn parse(d: &[u8]) -> Result<TapeImage, FormatError> {
                 let data = r.bytes(len)?;
                 g.block_start();
                 g.data(zero, one, used, data);
-                g.pause(pause);
+                g.pause_after(pause);
             }
             0x15 => {
                 let tps = r.u16()?;
@@ -201,7 +208,7 @@ pub fn parse(d: &[u8]) -> Result<TapeImage, FormatError> {
                     }
                 }
                 g.paused = false;
-                g.pause(pause);
+                g.pause_after(pause);
             }
             0x20 => {
                 let ms = r.u16()?;
@@ -288,17 +295,20 @@ mod tests {
     /// Vérifie : CD-FMT-011
     #[test]
     fn standard_block_pulses() {
-        // bloc 0x10 : pause 0 (arrêt), 1 octet (drapeau 0x00 : en-tête)
+        // bloc 0x10 : pause 0 (aucune pause, la bande continue), 1 octet (drapeau 0x00 : en-tête)
         let img = parse(&tzx(&[0x10, 0, 0, 1, 0, 0x00])).unwrap();
         let p = &img.pulses;
         assert_eq!(img.blocks, vec![0]);
-        assert_eq!(p.len(), 8063 + 2 + 16 + 1);
+        assert_eq!(p.len(), 8063 + 2 + 16);
         assert!(p[..8063].iter().all(|x| x.t == 2168));
         assert_eq!((p[8063].t, p[8064].t), (667, 735));
         assert!(p[8065..8081].iter().all(|x| x.t == 855));
-        assert!(p[8081].stop);
+        assert!(p.iter().all(|x| !x.stop), "une pause nulle de bloc de données n'arrête pas la bande");
         // les niveaux alternent
-        assert!(p[..8081].windows(2).all(|w| w[0].level != w[1].level));
+        assert!(p.windows(2).all(|w| w[0].level != w[1].level));
+        // seul le bloc 0x20 de durée nulle arrête la bande
+        let p = parse(&tzx(&[0x20, 0, 0])).unwrap().pulses;
+        assert!(p[0].stop);
         // drapeau >= 128 : pilote court
         let img = parse(&tzx(&[0x10, 0, 0, 1, 0, 0xFF])).unwrap();
         assert_eq!(img.pulses.iter().filter(|x| x.t == 2168).count(), 3223);
@@ -310,8 +320,8 @@ mod tests {
         #[rustfmt::skip]
         let b = [0x11, 0xE8, 0x03, 100, 0, 200, 0, 50, 0, 150, 0, 10, 0, 4, 0, 0, 2, 0, 0, 0xFF, 0xA0];
         let p = parse(&tzx(&b)).unwrap().pulses;
-        // 10 pilotes de 1000, 2 synchros, 8 bits de 0xFF puis 4 bits de 0xA0 (1010)
-        assert_eq!(p.len(), 10 + 2 + 2 * (8 + 4) + 1);
+        // 10 pilotes de 1000, 2 synchros, 8 bits de 0xFF puis 4 bits de 0xA0 (1010), pas de pause
+        assert_eq!(p.len(), 10 + 2 + 2 * (8 + 4));
         assert_eq!(p[0].t, 1000);
         let data: Vec<u32> = p[12..36].iter().step_by(2).map(|x| x.t).collect();
         assert_eq!(data, [150, 150, 150, 150, 150, 150, 150, 150, 150, 50, 150, 50]);
