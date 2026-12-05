@@ -3,11 +3,12 @@
 
 use crate::config::{model_name, resolve_layout, Config, CONFIG_PATH};
 use crate::keyboard::Keyboard;
-use crate::keymap::HID_MENU_KEY;
-use crate::menu::{Command, Menu, Nav, Status, TapeStatus};
+use crate::keymap::{is_hotkey, HID_MENU_KEY};
+use crate::menu::{Command, Menu, Nav, PageId, Status, TapeStatus};
 use crate::config::KbMode;
+use crate::png;
 use crate::ui::{dim, draw_banner, draw_menu, output, Font, MenuView};
-use crate::vfs::{file_name, join, Kind, Vfs};
+use crate::vfs::{file_name, join, Kind, Vfs, ROOT};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -17,7 +18,7 @@ use cpc_formats::cpr::Cartridge;
 use cpc_formats::dsk::Disk;
 use cpc_formats::sna::SnaState;
 use cpc_formats::tzx;
-use platform_api::{Audio, Input, InputEvent, Platform, Video};
+use platform_api::{Audio, FsError, Input, InputEvent, Platform, Video};
 
 /// Résultat d'une trame. CD-SES-006.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,11 +68,39 @@ pub struct Session {
     saved: Config,
     /// Bandeau affiché en marche et trames restantes. CD-UI-004.
     banner: Option<(String, u32)>,
+    /// Touches Maj de l'hôte enfoncées (bit 0 gauche, bit 1 droite). CD-HOT-001.
+    shift: u8,
+    /// F9 maintenue : accélération. CD-HOT-010.
+    turbo: bool,
 }
 
 /// Bascule du mode clavier. CD-KBD-009.
 pub const HID_MODE_KEY: u8 = 0x44;
 const BANNER_FRAMES: u32 = 100;
+
+/// Raccourcis (usages HID). CD-HOT-003 à 011.
+pub const HID_F1: u8 = 0x3A;
+pub const HID_F2: u8 = 0x3B;
+pub const HID_F3: u8 = 0x3C;
+pub const HID_F4: u8 = 0x3D;
+pub const HID_F5: u8 = 0x3E;
+pub const HID_F6: u8 = 0x3F;
+pub const HID_F7: u8 = 0x40;
+pub const HID_F8: u8 = 0x41;
+pub const HID_F9: u8 = 0x42;
+pub const HID_F10: u8 = 0x43;
+const HID_LSHIFT: u8 = 0xE1;
+const HID_RSHIFT: u8 = 0xE5;
+/// Trames émulées par appel de `frame()` pendant l'accélération. CD-HOT-010.
+pub const TURBO_FRAMES: usize = 5;
+/// Snapshot rapide (F6, F7). CD-HOT-008.
+pub fn quick_snapshot_path() -> String {
+    join(&Kind::Snapshot.home(), "rapide.sna")
+}
+/// Dossier des captures d'écran (F3). CD-HOT-005.
+pub fn screenshot_dir() -> String {
+    join(ROOT, "screenshots")
+}
 
 impl Session {
     /// Configuration enregistrée, ou celle par défaut. CD-CFG-002.
@@ -98,6 +127,8 @@ impl Session {
             autosave: true,
             saved: Config::default(),
             banner: None,
+            shift: 0,
+            turbo: false,
         };
         s.saved = s.config.clone();
         p.video().set_display(s.config.scale, s.config.fullscreen);
@@ -115,10 +146,16 @@ impl Session {
         self.message.as_deref()
     }
 
+    /// Page du menu affichée (None pour le navigateur de fichiers).
+    pub fn menu_page(&self) -> Option<PageId> {
+        self.menu.page()
+    }
+
     /// Gel entre deux trames ; le menu s'ouvre sur sa page principale. CD-SES-002.
     pub fn pause(&mut self) {
         if !self.paused {
             self.paused = true;
+            self.turbo = false;
             self.frozen = self.machine.hw.fb.clone();
             self.keyboard.release_all();
             self.menu.reset();
@@ -321,6 +358,93 @@ impl Session {
         self.banner = Some((format!("Clavier : {name}  (F11)"), BANNER_FRAMES));
     }
 
+    /// Retour d'un raccourci : bandeau en marche, pied du menu en pause. CD-HOT-002.
+    fn notify(&mut self, text: String) {
+        if self.paused {
+            self.message = Some(text);
+        } else {
+            self.banner = Some((text, BANNER_FRAMES));
+        }
+    }
+
+    /// Capture de l'image affichée en PNG. CD-HOT-005.
+    fn screenshot<P: Platform>(&mut self, p: &mut P) {
+        let src = if self.paused && self.frozen.len() == self.machine.hw.fb.len() { &self.frozen } else { &self.machine.hw.fb };
+        let (w, h) = (cpc_core::machine::FB_W, 2 * cpc_core::machine::FB_H);
+        let mut img = alloc::vec![0u32; w * h];
+        output(src, &mut img, (w, h), self.config.monitor, self.config.scanlines);
+        let mut vfs = Vfs { fss: p.filesystems() };
+        let dir = screenshot_dir();
+        let names: Vec<String> = vfs.list(&dir).unwrap_or_default().into_iter().map(|e| e.name).collect();
+        let Some(name) = (0..1000).map(|i| format!("ecran{i:03}.png")).find(|n| !names.contains(n)) else {
+            return self.notify("plus de numero de capture libre".into());
+        };
+        let text = match vfs.write(&join(&dir, &name), &png::encode(&img, w, h)) {
+            Ok(()) => format!("Capture : {name}"),
+            Err(e) => format!("{name} : {e:?}"),
+        };
+        self.notify(text);
+    }
+
+    /// Touches F1 à F10. CD-HOT-003 à 011.
+    fn hotkey<P: Platform>(&mut self, p: &mut P, hid: u8) {
+        let on_off = |b: bool| if b { "oui" } else { "non" };
+        match hid {
+            HID_F1 => {
+                self.pause();
+                self.menu.open(PageId::Help);
+            }
+            HID_F2 => {
+                let c = Config { fullscreen: !self.config.fullscreen, ..self.config.clone() };
+                self.apply(p, Command::Config(c));
+                self.notify(format!("Plein ecran : {}  (F2)", on_off(self.config.fullscreen)));
+            }
+            HID_F3 => self.screenshot(p),
+            HID_F4 => {
+                if self.config.tape.is_none() {
+                    return self.notify("Pas de cassette  (F4)".into());
+                }
+                let cmd = if self.machine.hw.tape.is_playing() { Command::TapeStop } else { Command::TapePlay };
+                self.apply(p, cmd);
+                let state = if self.machine.hw.tape.is_playing() { "enfoncee" } else { "relevee" };
+                self.notify(format!("Touche PLAY : {state}  (F4)"));
+            }
+            HID_F5 if self.shift != 0 => {
+                self.apply(p, Command::Reset);
+                self.notify("Reset  (Maj+F5)".into());
+            }
+            HID_F5 => self.notify("Reset : Maj+F5".into()),
+            HID_F6 => {
+                let r = (Vfs { fss: p.filesystems() }).write(&quick_snapshot_path(), &self.machine.snapshot().to_bytes());
+                self.notify(match r {
+                    Ok(()) => "Snapshot rapide sauve  (F6)".into(),
+                    Err(e) => format!("rapide.sna : {e:?}"),
+                });
+            }
+            HID_F7 => match (Vfs { fss: p.filesystems() }).read(&quick_snapshot_path()) {
+                Err(FsError::NotFound) => self.notify("Pas de snapshot rapide (F6)".into()),
+                _ => {
+                    self.apply(p, Command::LoadSnapshot(quick_snapshot_path()));
+                    if !self.paused {
+                        self.notify("Snapshot rapide charge  (F7)".into());
+                    }
+                }
+            },
+            HID_F8 => {
+                let c = Config { joy_keys: !self.config.joy_keys, ..self.config.clone() };
+                self.apply(p, Command::Config(c));
+                self.keyboard.release_all();
+                self.notify(format!("Joystick au clavier : {}  (F8)", on_off(self.config.joy_keys)));
+            }
+            HID_F9 => self.turbo = !self.paused,
+            HID_F10 => {
+                self.pause();
+                self.menu.open(PageId::Media);
+            }
+            _ => {}
+        }
+    }
+
     /// Enregistre la configuration si elle a changé. CD-CFG-003.
     fn autosave<P: Platform>(&mut self, p: &mut P) {
         if !self.autosave || self.config == self.saved {
@@ -378,6 +502,17 @@ impl Session {
     /// Une trame : entrées, émulation ou menu, son et image. CD-SES-002.
     pub fn frame<P: Platform>(&mut self, p: &mut P) -> Action {
         while let Some(ev) = p.input().poll() {
+            // CD-HOT-001 : état des touches Maj de l'hôte, en marche comme en pause
+            if let InputEvent::KeyDown(h) | InputEvent::KeyUp(h) = ev {
+                if h == HID_LSHIFT || h == HID_RSHIFT {
+                    let bit = if h == HID_LSHIFT { 1 } else { 2 };
+                    if matches!(ev, InputEvent::KeyDown(_)) {
+                        self.shift |= bit;
+                    } else {
+                        self.shift &= !bit;
+                    }
+                }
+            }
             match ev {
                 InputEvent::Quit => {
                     self.shutdown(p);
@@ -390,6 +525,12 @@ impl Session {
                         self.resume();
                     } else {
                         self.pause();
+                    }
+                }
+                InputEvent::KeyDown(h) if is_hotkey(h) => self.hotkey(p, h),
+                InputEvent::KeyUp(h) if is_hotkey(h) => {
+                    if h == HID_F9 {
+                        self.turbo = false;
                     }
                 }
                 _ if self.paused => {
@@ -443,14 +584,25 @@ impl Session {
             draw_menu(&mut img, font, &MenuView { title: &title, items: &items, selected, footer: &footer });
             self.show(p, &img);
         } else {
-            let m = self.keyboard.matrix();
-            for (l, (&k, &x)) in m.iter().zip(self.extra_keys.iter()).enumerate() {
-                for b in 0..8 {
-                    self.machine.key(l as u8, b, (k | x) & (1 << b) != 0);
+            // CD-HOT-010 : plusieurs trames, son coupé, pendant l'accélération
+            let n = if self.turbo { TURBO_FRAMES } else { 1 };
+            for _ in 0..n {
+                let m = self.keyboard.matrix();
+                for (l, (&k, &x)) in m.iter().zip(self.extra_keys.iter()).enumerate() {
+                    for b in 0..8 {
+                        self.machine.key(l as u8, b, (k | x) & (1 << b) != 0);
+                    }
+                }
+                self.machine.run_frame();
+                if self.turbo {
+                    self.machine.take_samples();
+                } else {
+                    self.push_audio(p);
                 }
             }
-            self.machine.run_frame();
-            self.push_audio(p);
+            if self.turbo {
+                self.banner = Some((format!(">> Acceleration x{TURBO_FRAMES}  (F9)"), 1));
+            }
             match self.banner.take() {
                 Some((text, left)) => {
                     let mut img = self.machine.hw.fb.clone();

@@ -209,3 +209,104 @@ fn int_014_tape_sound() {
     frames(&mut s, &mut p, 1);
     assert!(!s.config.tape_sound && !s.machine.hw.tape_sound);
 }
+
+/// Vérifie : INT-015 (CD-HOT-001 à 011)
+#[test]
+fn int_015_function_key_shortcuts() {
+    use hypervisor::menu::PageId;
+    use hypervisor::session::*;
+    use platform_api::InputEvent::{KeyDown, KeyUp};
+    const LSHIFT: u8 = 0xE1;
+    let mut cdt = b"ZXTape!\x1A\x01\x14".to_vec();
+    cdt.extend_from_slice(&[0x12, 0xE8, 0x03, 0x10, 0x00]); // son pur : 16 impulsions de 1000 T
+    let fs = MemFs::new("sd").with("/cpcrpi/roms/cpc6128.rom", &rom()).with("/cpcrpi/tapes/t.cdt", &cdt);
+    let mut p = FakePlatform::new(Box::new(fs));
+    let cfg = Config { tape: Some("sd:/cpcrpi/tapes/t.cdt".into()), ..Config::default() };
+    let mut s = Session::new(&mut p, cfg).unwrap();
+    frames(&mut s, &mut p, 2);
+    let released = |s: &Session| s.machine.hw.kb.0 == [0xFF; 10];
+
+    // F1 : page Raccourcis, en pause ; F12 reprend
+    p.keys(&[HID_F1]);
+    frames(&mut s, &mut p, 1);
+    assert!(s.is_paused());
+    assert_eq!(s.menu_page(), Some(PageId::Help));
+    p.keys(&[F12]);
+    frames(&mut s, &mut p, 1);
+    assert!(!s.is_paused() && released(&s));
+
+    // F2 : plein écran, bandeau
+    p.keys(&[HID_F2]);
+    frames(&mut s, &mut p, 1);
+    assert!(s.config.fullscreen);
+    assert_eq!(p.video.display.last(), Some(&(1, true)));
+    assert!(s.banner().unwrap().contains("Plein ecran : oui"));
+
+    // F3 : capture PNG 768 × 560, numéros successifs
+    p.keys(&[HID_F3, HID_F3]);
+    frames(&mut s, &mut p, 1);
+    let png = p.read("/cpcrpi/screenshots/ecran000.png").expect("capture écrite");
+    assert_eq!(&png[1..4], b"PNG");
+    assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 768);
+    assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), 560);
+    assert!(p.read("/cpcrpi/screenshots/ecran001.png").is_some());
+    assert_eq!(s.banner(), Some("Capture : ecran001.png"));
+
+    // F4 : touche PLAY relevée puis enfoncée
+    assert!(s.machine.hw.tape.is_playing(), "enfoncée à l'insertion");
+    p.keys(&[HID_F4]);
+    frames(&mut s, &mut p, 1);
+    assert!(!s.machine.hw.tape.is_playing());
+    assert!(s.banner().unwrap().contains("relevee"));
+    p.keys(&[HID_F4]);
+    frames(&mut s, &mut p, 1);
+    assert!(s.machine.hw.tape.is_playing());
+
+    // F5 seule : rien ; Maj+F5 : reset (la ROM boucle en 0000)
+    s.machine.cpu.pc = 0x4000; // NOP en RAM : le PC avance
+    p.keys(&[HID_F5]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.banner(), Some("Reset : Maj+F5"));
+    assert!(s.machine.cpu.pc > 0x4000, "pas de reset sans Maj");
+    p.input.0.extend([KeyDown(LSHIFT), KeyDown(HID_F5), KeyUp(HID_F5), KeyUp(LSHIFT)]);
+    frames(&mut s, &mut p, 1);
+    assert!(s.machine.cpu.pc < 2, "reset : PC = {:04X}", s.machine.cpu.pc);
+
+    // F6 puis F7 : la RAM est restaurée ; sans fichier, un bandeau
+    p.keys(&[HID_F7]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.banner(), Some("Pas de snapshot rapide (F6)"));
+    s.machine.hw.mem.ram_mut()[0x8000] = 0x42;
+    p.keys(&[HID_F6]);
+    frames(&mut s, &mut p, 1);
+    assert!(p.read("/cpcrpi/snapshots/rapide.sna").is_some());
+    s.machine.hw.mem.ram_mut()[0x8000] = 0;
+    p.keys(&[HID_F7]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.machine.hw.mem.ram()[0x8000], 0x42);
+    assert!(!s.is_paused());
+
+    // F8 : joystick au clavier, enregistré
+    p.keys(&[HID_F8]);
+    frames(&mut s, &mut p, 1);
+    assert!(s.config.joy_keys);
+    assert!(Session::load_config(&mut p).joy_keys);
+
+    // F9 maintenue : 5 trames par appel, sans son ; relâchée : 1
+    let (f0, pushed) = (s.machine.hw.frames, p.audio.pushed);
+    p.input.0.push_back(KeyDown(HID_F9));
+    frames(&mut s, &mut p, 2);
+    assert_eq!(s.machine.hw.frames, f0 + 2 * TURBO_FRAMES as u64);
+    assert_eq!(p.audio.pushed, pushed, "son coupé");
+    p.input.0.push_back(KeyUp(HID_F9));
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.machine.hw.frames, f0 + 2 * TURBO_FRAMES as u64 + 1);
+
+    // F10 : page Médias ; F2 en pause : message au pied du menu
+    p.keys(&[HID_F10, HID_F2]);
+    frames(&mut s, &mut p, 1);
+    assert!(s.is_paused());
+    assert_eq!(s.menu_page(), Some(PageId::Media));
+    assert_eq!(s.message(), Some("Plein ecran : non  (F2)"));
+    assert!(released(&s), "aucune touche F n'atteint le CPC");
+}

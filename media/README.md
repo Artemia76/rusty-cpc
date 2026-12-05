@@ -10,7 +10,8 @@ Aucun fichier média n'est versionné (droits d'auteur) : seule la structure l'e
 | `cartridges/` | Cartouches 464+/6128+/GX4000, dont la cartouche système | `.cpr` |
 | `tapes/` | Cassettes | `.cdt`, `.tzx`, `.voc`, `.wav` |
 | `disks/` | Disquettes 3" | `.dsk` (standard ou étendu) |
-| `snapshots/` | Sauvegardes d'état | `.sna` |
+| `snapshots/` | Sauvegardes d'état (`rapide.sna` : snapshot rapide F6/F7) | `.sna` |
+| `screenshots/` | Captures d'écran (F3) | `.png` |
 
 ## ROMs attendues par modèle
 
