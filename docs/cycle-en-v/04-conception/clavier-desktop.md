@@ -1,6 +1,6 @@
 # CD-KMP / CD-DSK — Clavier hôte et frontal desktop
 
-Architecture : AR-HYP (correspondance clavier), AR-DSK. Exigences : EX-HYP-004 (en partie), EX-CTR-003.
+Architecture : AR-HYP (correspondance clavier), AR-DSK. Exigences : EX-HYP-004 (en partie), EX-CTR-003, EX-APP-002 à 004.
 
 ## Correspondance clavier positionnelle (`crates/hypervisor/src/keymap.rs`)
 
@@ -19,7 +19,7 @@ Les codes de touche de l'hôte sont des **usages HID** (page 0x07). SDL les util
 
 | ID | Élément | Vérification |
 |---|---|---|
-| CD-DSK-001 | Ligne de commande : `rusty-cpc [464|664|6128] [--media DIR]`. Les ROMs sont lues dans `DIR/roms/` (`cpc<modèle>.rom`, `amsdos.rom`). Une archive `.zip` passée à `--disk`, `--disk-b`, `--tape`, `--sna`, `--cart` ou `--rom` est remplacée par sa première entrée du type (CD-VFS-005). | Recette REC-EMU-001 |
+| CD-DSK-001 | Ligne de commande : `rusty-cpc [464|664|6128] [--media DIR] [FICHIER]`. Les ROMs sont lues dans `roms/` (dossier choisi par CD-DSK-013) (`cpc<modèle>.rom`, `amsdos.rom`). Une archive `.zip` passée à `--disk`, `--disk-b`, `--tape`, `--sna`, `--cart` ou `--rom` est remplacée par sa première entrée du type (CD-VFS-005). | Recette REC-EMU-001 |
 | CD-DSK-002 | Fenêtre SDL2 avec une texture 768 × 560 (image doublée par la session, CD-UI-003), mise à l'échelle avec bandes noires. | Recette |
 | CD-DSK-003 | Audio : file SDL en i16 stéréo à 44,1 kHz, tampon de 1024 échantillons ; réserve et compensation de dérive par la session (CD-SES-009). | SYS-AUD-002 |
 | CD-DSK-004 | Cadence : une trame CPC toutes les 19,968 ms, mesurée à l'horloge de l'hôte ; si `Session::audio_low()`, la trame suivante est émulée sans attendre (5 au plus d'affilée) et l'échéance est recalée. | SYS-AUD-002 |
@@ -28,6 +28,14 @@ Les codes de touche de l'hôte sont des **usages HID** (page 0x07). SDL les util
 | CD-DSK-008 | À la sortie, un disque modifié est réécrit en EDSK dans son fichier ; `--save-sna F` enregistre un snapshot v2 de l'état final. | Test de fumée |
 | CD-DSK-009 | Plus (phase 4) : modèles `464+` et `6128+` ; `--cart F.cpr` choisit la cartouche, par défaut `DIR/cartridges/AmstradPlus.f4.cpr`. Les touches f1-f9 du CPC (menu de la cartouche) sont sur le pavé numérique du PC, Verr Num allumé (CD-KBD-008) ; les touches F du PC sont des raccourcis (CD-HOT). | Test de fumée |
 | CD-DSK-010 | `--rom F.rom` : ROM OS + BASIC de 32 Ko à la place de `DIR/roms/cpc<modèle>.rom` (versions nationales). | Test de fumée |
+| CD-DSK-013 | Emplacements (`paths.rs`) : `layout(os, env, opts) -> Layout { config, data, docs }`, fonction pure. `Env` donne HOME, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_DOCUMENTS_DIR` (lu dans `~/.config/user-dirs.dirs` s'il n'est pas dans l'environnement), APPDATA, le dossier Documents, `RUSTY_CPC_MEDIA`, le dossier de l'exécutable et le dossier courant, avec un indicateur d'existence des dossiers. Ordre : `--media`, `RUSTY_CPC_MEDIA`, `media/` à côté de l'exécutable, `./media/roms`, puis les dossiers de l'OS (SP-APP-001). Une racine unique donne `config = data = docs`. | `paths::*` |
+| CD-DSK-014 | `SdFs { layout }` : sous `sd:/rusty-cpc/`, `config.ini` va dans `config`, `roms/` dans `data`, tout le reste dans `docs`. `list("/rusty-cpc")` fusionne les entrées des racines (sans doublon, `config.ini` compris). Les chemins avec `..` sont refusés. | `desktop_fs`, `sd_routing` |
+| CD-DSK-015 | Premier lancement : création de `roms/`, `disks/`, `tapes/`, `cartridges/`, `snapshots/` et `screenshots/` ; écriture de `roms/LISEZMOI.txt` (ROMs attendues par modèle) s'il est absent. En racine unique (dépôt, portable), rien n'est créé hors de la racine. | `first_run` |
+| CD-DSK-016 | Erreur au démarrage : le message de `Session::new` (ou de la ligne de commande) est affiché par `sdl2::messagebox`, suivi, pour une ROM manquante, du dossier réel des ROMs et du contenu de `LISEZMOI.txt` ; il est aussi écrit sur la sortie d'erreur. | Recette REC-APP-003 |
+| CD-DSK-017 | Fichier sans option (`media_kind(nom)`) : `.dsk` → disquette A:, `.cdt`/`.tzx` → cassette, `.sna` → snapshot, `.cpr` → cartouche (modèle 6128+ si le modèle n'est pas un Plus), `.zip` → premier type trouvé dans l'archive (disquette, cassette, snapshot, cartouche, par `Vfs::resolve`) ; autre extension → erreur. Un seul fichier positionnel. | `media_kind` |
+| CD-DSK-018 | `Event::DropFile` : le fichier déposé suit CD-DSK-017 et passe par `Session::apply` (`InsertDisk(0)`, `InsertTape`, `LoadSnapshot`, `Config` avec la cartouche puis `PowerOn`). Sous macOS, l'ouverture depuis le Finder arrive aussi en `DropFile`. | Recette REC-APP-004 |
+| CD-DSK-019 | Écran d'accueil : `assets/logo/splash.png`, embarqué et décodé par la crate `png`, centré sur fond du logo dans l'image de sortie, pendant 1,5 s ou jusqu'à une touche ; omis avec `--frames` (tests). Icône de fenêtre : `assets/icons/rusty-cpc-64.png` (`Window::set_icon`). | Test de fumée |
+| CD-DSK-020 | Compilation : feature `static-sdl` (SDL2 compilé et lié statiquement : Windows, macOS) ; feature `gui` (Windows : pas de console, `windows_subsystem = "windows"`) ; profil `dist` (hérite de `release`, sans informations de débogage, binaire épuré) ; `build.rs` intègre `assets/icons/rusty-cpc.ico` et la version dans l'exécutable Windows (`winresource`). | CI (CD-PKG-001) |
 | CD-DSK-005 | En phase 2, provisoirement : F12 met en pause ou relance, F11 fait un reset, la fermeture de la fenêtre quitte. Les menus de l'hyperviseur arriveront en phase 5. | Recette |
 
 ## Tests système du frontal
