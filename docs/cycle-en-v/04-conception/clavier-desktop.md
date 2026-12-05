@@ -19,7 +19,7 @@ Les codes de touche de l'hôte sont des **usages HID** (page 0x07). SDL les util
 
 | ID | Élément | Vérification |
 |---|---|---|
-| CD-DSK-001 | Ligne de commande : `rusty-cpc [464|664|6128] [--media DIR]`. Les ROMs sont lues dans `DIR/roms/` (`cpc<modèle>.rom`, `amsdos.rom`). | Recette REC-EMU-001 |
+| CD-DSK-001 | Ligne de commande : `rusty-cpc [464|664|6128] [--media DIR]`. Les ROMs sont lues dans `DIR/roms/` (`cpc<modèle>.rom`, `amsdos.rom`). Une archive `.zip` passée à `--disk`, `--disk-b`, `--tape`, `--sna`, `--cart` ou `--rom` est remplacée par sa première entrée du type (CD-VFS-005). | Recette REC-EMU-001 |
 | CD-DSK-002 | Fenêtre SDL2 avec une texture 768 × 560 (image doublée par la session, CD-UI-003), mise à l'échelle avec bandes noires. | Recette |
 | CD-DSK-003 | Audio : file SDL en i16 stéréo à 44,1 kHz. Si plus de 150 ms d'audio sont en attente, la file est vidée (pas de dérive). | Recette |
 | CD-DSK-004 | Cadence : une trame CPC toutes les 19,968 ms, mesurée à l'horloge de l'hôte. | Recette |
