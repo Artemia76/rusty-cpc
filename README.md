@@ -1,5 +1,7 @@
 # Rusty CPC : Amstrad CPC sur Raspberry Pi 4
 
+<p align="center"><img src="assets/logo/rusty-cpc-logo.png" alt="Logo de Rusty CPC" width="320"></p>
+
 Un OS bare-metal pour Raspberry Pi 4 (AArch64) qui démarre directement sur une émulation
 exacte des Amstrad CPC464, CPC664, CPC6128, 464+ et 6128+.
 
