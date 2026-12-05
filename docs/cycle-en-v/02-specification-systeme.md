@@ -22,6 +22,7 @@ Comportements observables du système, vérifiés par les tests système (SYS-*)
 | SP-TIM-002 | Les durées d'instructions suivent la table des NOP du CPC, avec l'alignement /WAIT du Gate Array. | EX-EMU-003, EX-EMU-004 | TU z80 (CD-Z80-010) |
 | SP-TIM-003 | Le Gate Array émet une interruption toutes les 52 lignes HSYNC (6 par trame), resynchronisée par la VSYNC. | EX-EMU-004 | SYS-TIM-003 |
 | SP-TIM-004 | Les écritures E/S sont datées au µs près, et l'effet d'un changement de palette en cours de ligne est visible au caractère près. | EX-EMU-004 | SYS-TIM-004 |
+| SP-TIM-005 | Le moniteur suit la synchronisation horizontale comme un vrai moniteur, avec inertie : un déplacement de la HSYNC décale l'image progressivement, ce qui rend les modes entrelacés horizontalement (« Mode R » de la démo Batman Forever). | EX-EMU-004 | SYS-VID-001 |
 
 ## Vidéo (SP-VID)
 
