@@ -1,12 +1,53 @@
 [package]
 name = "rusty-cpc"
+description = "Émulateur Amstrad CPC 464, 664, 6128, 464+ et 6128+"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+repository = "https://github.com/Artemia76/rusty-cpc"
+build = "build.rs"
 
 [dependencies]
 cpc-core = { path = "../../crates/cpc-core" }
 cpc-formats = { path = "../../crates/cpc-formats" }
 platform-api = { path = "../../crates/platform-api" }
 hypervisor = { path = "../../crates/hypervisor" }
-sdl2 = "0.37"
+sdl2 = "0.38"
+dirs = "6"
+png = "0.17"
+
+[features]
+# CD-DSK-020 : SDL2 compilé depuis ses sources et lié dans l'exécutable (Windows, macOS)
+static-sdl = ["sdl2/bundled", "sdl2/static-link"]
+# CD-DSK-020 : Windows, application sans fenêtre console
+gui = []
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+# CD-PKG-003 : paquet .deb (cargo deb -p rusty-cpc --profile dist)
+[package.metadata.deb]
+maintainer = "Artemia76 <47210597+Artemia76@users.noreply.github.com>"
+copyright = "Rusty CPC contributors"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Accurate Amstrad CPC 464, 664, 6128, 464+ and 6128+ emulator written in Rust. \
+The CPC system ROMs are not included: copy them into the folder shown at first launch."""
+section = "games"
+priority = "optional"
+depends = "$auto"
+assets = [
+    ["target/release/rusty-cpc", "usr/bin/", "755"],
+    ["../../packaging/linux/io.github.artemia76.RustyCPC.desktop", "usr/share/applications/", "644"],
+    ["../../packaging/linux/io.github.artemia76.RustyCPC.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["../../packaging/linux/rusty-cpc.xml", "usr/share/mime/packages/", "644"],
+    ["../../assets/icons/rusty-cpc-16.png", "usr/share/icons/hicolor/16x16/apps/io.github.artemia76.RustyCPC.png", "644"],
+    ["../../assets/icons/rusty-cpc-24.png", "usr/share/icons/hicolor/24x24/apps/io.github.artemia76.RustyCPC.png", "644"],
+    ["../../assets/icons/rusty-cpc-32.png", "usr/share/icons/hicolor/32x32/apps/io.github.artemia76.RustyCPC.png", "644"],
+    ["../../assets/icons/rusty-cpc-48.png", "usr/share/icons/hicolor/48x48/apps/io.github.artemia76.RustyCPC.png", "644"],
+    ["../../assets/icons/rusty-cpc-64.png", "usr/share/icons/hicolor/64x64/apps/io.github.artemia76.RustyCPC.png", "644"],
+    ["../../assets/icons/rusty-cpc-128.png", "usr/share/icons/hicolor/128x128/apps/io.github.artemia76.RustyCPC.png", "644"],
+    ["../../assets/icons/rusty-cpc-256.png", "usr/share/icons/hicolor/256x256/apps/io.github.artemia76.RustyCPC.png", "644"],
+    ["../../assets/icons/rusty-cpc-512.png", "usr/share/icons/hicolor/512x512/apps/io.github.artemia76.RustyCPC.png", "644"],
+    ["../../packaging/THIRD-PARTY.md", "usr/share/doc/rusty-cpc/", "644"],
+]

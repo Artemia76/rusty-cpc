@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.artemia76.RustyCPC</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Rusty CPC</name>
+  <summary>Amstrad CPC 464, 664, 6128, 464+ and 6128+ emulator</summary>
+  <summary xml:lang="fr">Émulateur Amstrad CPC 464, 664, 6128, 464+ et 6128+</summary>
+  <developer id="io.github.artemia76">
+    <name>Artemia76</name>
+  </developer>
+  <description>
+    <p>
+      Rusty CPC is an accurate emulator of the Amstrad CPC range, written in Rust: Z80 timed to the
+      microsecond, CRTC, Gate Array, AY sound chip, floppy disk controller, tape, and the ASIC of the
+      Plus models. A pause menu (F12) handles machines, media, keyboard, video and sound.
+    </p>
+    <p xml:lang="fr">
+      Rusty CPC est un émulateur exact de la gamme Amstrad CPC, écrit en Rust : Z80 réglé à la
+      microseconde, CRTC, Gate Array, puce son AY, contrôleur de disquettes, cassette et ASIC des
+      modèles Plus. Un menu de pause (F12) règle la machine, les médias, le clavier, l'image et le son.
+    </p>
+    <p>
+      The CPC system ROMs are not included: copy them into the folder shown at first launch.
+    </p>
+    <p xml:lang="fr">
+      Les ROMs système du CPC ne sont pas fournies : copiez-les dans le dossier indiqué au premier lancement.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.artemia76.RustyCPC.desktop</launchable>
+  <url type="homepage">https://github.com/Artemia76/rusty-cpc</url>
+  <url type="bugtracker">https://github.com/Artemia76/rusty-cpc/issues</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Game</category>
+    <category>Emulator</category>
+  </categories>
+  <provides>
+    <binary>rusty-cpc</binary>
+    <mediatype>application/x-amstrad-dsk</mediatype>
+    <mediatype>application/x-amstrad-cdt</mediatype>
+    <mediatype>application/x-amstrad-sna</mediatype>
+    <mediatype>application/x-amstrad-cpr</mediatype>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-05"/>
+  </releases>
+</component>

@@ -1,0 +1,70 @@
+# CD-PKG-008 : mise à jour des paquets AUR rusty-cpc et rusty-cpc-bin quand une version est publiée.
+# Sauté tant que le secret AUR_SSH_KEY (clé privée du compte AUR) n'existe pas.
+name: AUR
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag de la version publiée (ex. v0.1.0)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  aur:
+    name: Paquets AUR
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    env:
+      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      URL: https://github.com/${{ github.repository }}
+    steps:
+      - name: Clé AUR absente
+        if: env.AUR_SSH_KEY == ''
+        run: echo "::notice::secret AUR_SSH_KEY absent, paquets AUR non mis à jour"
+      - uses: actions/checkout@v5
+        if: env.AUR_SSH_KEY != ''
+      - name: Outils
+        if: env.AUR_SSH_KEY != ''
+        run: |
+          pacman -Syu --noconfirm --needed git openssh
+          useradd -m builder
+      - name: PKGBUILD à la version publiée
+        if: env.AUR_SSH_KEY != ''
+        run: |
+          v=${TAG#v}
+          sum() { curl -fsSL "$1" | sha256sum | cut -d' ' -f1; }
+          src=$(sum "$URL/archive/refs/tags/$TAG.tar.gz")
+          x64=$(sum "$URL/releases/download/$TAG/rusty-cpc-$v-linux-x86_64.tar.gz")
+          a64=$(sum "$URL/releases/download/$TAG/rusty-cpc-$v-linux-aarch64.tar.gz")
+          for p in rusty-cpc rusty-cpc-bin; do
+            f=packaging/aur/$p/PKGBUILD
+            sed -i -e "s/^pkgver=.*/pkgver=$v/" -e "s/^pkgrel=.*/pkgrel=1/" \
+              -e "s/^sha256sums=.*/sha256sums=('$src')/" \
+              -e "s/^sha256sums_x86_64=.*/sha256sums_x86_64=('$x64')/" \
+              -e "s/^sha256sums_aarch64=.*/sha256sums_aarch64=('$a64')/" "$f"
+          done
+          chown -R builder packaging/aur
+      - name: Envoi vers aur.archlinux.org
+        if: env.AUR_SSH_KEY != ''
+        run: |
+          install -dm700 ~/.ssh
+          printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
+          ssh-keyscan -t ed25519,rsa aur.archlinux.org >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          git config --global user.name "Artemia76"
+          git config --global user.email "47210597+Artemia76@users.noreply.github.com"
+          for p in rusty-cpc rusty-cpc-bin; do
+            git clone "ssh://aur@aur.archlinux.org/$p.git" "/tmp/$p"
+            cp "packaging/aur/$p/PKGBUILD" "/tmp/$p/"
+            (cd "packaging/aur/$p" && su builder -c "makepkg --printsrcinfo") > "/tmp/$p/.SRCINFO"
+            cd "/tmp/$p"
+            git add PKGBUILD .SRCINFO
+            if git diff --cached --quiet; then echo "$p : déjà à jour"; else git commit -m "Version ${TAG#v}" && git push origin HEAD:master; fi
+            cd "$GITHUB_WORKSPACE"
+          done

@@ -1,7 +1,53 @@
-# Rusty CPC : Amstrad CPC sur Raspberry Pi 4
+# Rusty CPC : émulateur Amstrad CPC pour PC et Raspberry Pi 4
 
-Un OS bare-metal pour Raspberry Pi 4 (AArch64) qui démarre directement sur une émulation
-exacte des Amstrad CPC464, CPC664, CPC6128, 464+ et 6128+.
+<p align="center"><img src="assets/logo/rusty-cpc-logo.png" alt="Logo de Rusty CPC" width="320"></p>
+
+Une émulation exacte des Amstrad CPC464, CPC664, CPC6128, 464+ et 6128+, en application pour
+Windows, macOS et Linux, et à terme en OS bare-metal pour Raspberry Pi 4 (AArch64) qui démarre
+directement sur le CPC.
+
+## Installation
+
+Les paquets de chaque version sont sur la page
+[Releases](https://github.com/Artemia76/rusty-cpc/releases) :
+
+| Système | Paquet |
+|---|---|
+| Windows 10/11 (64 bits) | `Rusty-CPC-<version>-setup.exe` (installation), ou `…-windows-portable.zip` (version portable) |
+| macOS 11 et suivants (Intel et Apple Silicon) | `Rusty-CPC-<version>-macos.dmg` : glisser Rusty CPC dans Applications |
+| Debian, Ubuntu, Raspberry Pi OS | `rusty-cpc_<version>-1_amd64.deb` ou `_arm64.deb` : `sudo apt install ./rusty-cpc_….deb` |
+| Autres Linux | `rusty-cpc-<version>-x86_64.AppImage` ou `-aarch64.AppImage` : rendre exécutable et lancer |
+| Arch Linux | AUR : `rusty-cpc` (compilé) ou `rusty-cpc-bin` (binaire), par ex. `yay -S rusty-cpc-bin` |
+
+Les paquets ne sont pas encore signés :
+- **Windows** : SmartScreen affiche « Windows a protégé votre ordinateur » : « Informations
+  complémentaires », puis « Exécuter quand même ».
+- **macOS** : au premier lancement, Gatekeeper refuse d'ouvrir l'application : Réglages Système →
+  Confidentialité et sécurité → « Ouvrir quand même » (ou, dans un terminal :
+  `xattr -dr com.apple.quarantine "/Applications/Rusty CPC.app"`).
+
+### Où sont les fichiers
+
+Les ROMs système du CPC ne sont pas fournies (droits d'auteur). Au premier lancement, Rusty CPC crée
+ses dossiers et indique où déposer les ROMs (liste dans `roms/LISEZMOI.txt`).
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Configuration (`config.ini`) | `~/.config/rusty-cpc` | `%APPDATA%\Rusty CPC` | `~/Library/Application Support/Rusty CPC` |
+| ROMs (`roms/`) | `~/.local/share/rusty-cpc/roms` | `%APPDATA%\Rusty CPC\roms` | `~/Library/Application Support/Rusty CPC/roms` |
+| Disquettes, cassettes, cartouches, snapshots, captures | `~/Documents/Rusty CPC` | `Documents\Rusty CPC` | `~/Documents/Rusty CPC` |
+
+Version portable : un dossier `media/` à côté de l'exécutable contient tout. `--media DIR` (ou la
+variable `RUSTY_CPC_MEDIA`) impose un dossier unique, organisé comme le dossier `rusty-cpc/` de la
+carte SD du Pi.
+
+### Utilisation
+
+- Ouvrir un jeu : double-clic sur un `.dsk`, `.cdt`, `.tzx`, `.sna`, `.cpr` ou `.zip`, glisser le
+  fichier sur la fenêtre, ou `rusty-cpc jeu.dsk`.
+- **F12** ouvre le menu (machine, médias, clavier, vidéo, son), **F1** l'aide des raccourcis,
+  **F10** le menu Médias, **Maj+F10** retourne la disquette.
+- Options de ligne de commande : `rusty-cpc --help`.
 
 ## Couches
 
@@ -16,10 +62,13 @@ exacte des Amstrad CPC464, CPC664, CPC6128, 464+ et 6128+.
 ## Construction
 
 ```sh
-cargo test                 # émulateur et hyperviseur, sur PC
+cargo test                 # émulateur et hyperviseur, sur PC (SDL2 du système requis)
 cargo run --release -p rusty-cpc
 cd kernel && cargo build --release   # noyau Pi 4 (cible aarch64-unknown-none)
 ```
+
+Lancé depuis le dépôt, Rusty CPC utilise le dossier `media/` du dépôt. Les paquets sont produits par
+GitHub Actions à chaque tag `v*` : voir [packaging/README.md](packaging/README.md).
 
 ## Méthode
 
@@ -31,9 +80,9 @@ Les tests unitaires sont relancés automatiquement après chaque modification de
 
 ## ROMs
 
-Aucun média n'est fourni dans le dépôt. Placez vos ROMs, cartouches, cassettes et
-disquettes dans `media/` (sur PC), qui est l'image du dossier `rusty-cpc/` de la carte SD.
-Voir [media/README.md](media/README.md).
+Aucun média n'est fourni dans le dépôt ni dans les paquets. En développement, placez vos ROMs,
+cartouches, cassettes et disquettes dans `media/`, qui est l'image du dossier `rusty-cpc/` de la
+carte SD. Voir [media/README.md](media/README.md).
 
 ## Licence
 

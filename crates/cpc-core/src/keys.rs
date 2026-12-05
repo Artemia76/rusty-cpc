@@ -21,6 +21,8 @@ pub const CUR_DOWN: (u8, u8) = (0, 2);
 pub const CUR_LEFT: (u8, u8) = (1, 0);
 
 /// Caractère non décalé de chaque position (ligne, bit), \0 si non imprimable.
+/// Grille caractère par caractère, alignée sur la matrice du clavier.
+#[allow(clippy::byte_char_slices)]
 const UNSHIFTED: [[u8; 8]; 10] = [
     [0, 0, 0, 0, 0, 0, 0, 0],
     [0, 0, 0, 0, 0, 0, 0, 0],
@@ -35,6 +37,7 @@ const UNSHIFTED: [[u8; 8]; 10] = [
 ];
 
 /// Caractère obtenu avec Shift.
+#[allow(clippy::byte_char_slices)]
 const SHIFTED: [[u8; 8]; 10] = [
     [0, 0, 0, 0, 0, 0, 0, 0],
     [0, 0, 0, 0, 0, 0, 0, 0],

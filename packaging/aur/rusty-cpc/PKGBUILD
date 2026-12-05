@@ -1,0 +1,47 @@
+# Maintainer: Artemia76 <47210597+Artemia76@users.noreply.github.com>
+# CD-PKG-008 : pkgver et sha256sums sont mis à jour par .github/workflows/aur.yml.
+pkgname=rusty-cpc
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Accurate Amstrad CPC 464, 664, 6128, 464+ and 6128+ emulator (system ROMs not included)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Artemia76/rusty-cpc"
+license=('GPL-3.0-or-later')
+depends=('sdl2' 'gcc-libs' 'glibc')
+makedepends=('cargo')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --profile dist -p rusty-cpc
+}
+
+check() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo test --frozen --workspace
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    local id=io.github.artemia76.RustyCPC
+    install -Dm755 target/dist/rusty-cpc "$pkgdir/usr/bin/rusty-cpc"
+    install -Dm644 "packaging/linux/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
+    install -Dm644 "packaging/linux/$id.metainfo.xml" "$pkgdir/usr/share/metainfo/$id.metainfo.xml"
+    install -Dm644 packaging/linux/rusty-cpc.xml "$pkgdir/usr/share/mime/packages/rusty-cpc.xml"
+    for s in 16 24 32 48 64 128 256 512; do
+        install -Dm644 "assets/icons/rusty-cpc-$s.png" "$pkgdir/usr/share/icons/hicolor/${s}x$s/apps/$id.png"
+    done
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 packaging/THIRD-PARTY.md "$pkgdir/usr/share/doc/$pkgname/THIRD-PARTY.md"
+}

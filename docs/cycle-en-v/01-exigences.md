@@ -18,8 +18,11 @@ Priorité : **M** (obligatoire), **S** (souhaitable), **C** (confort).
 
 | ID | Exigence | Prio | Recette |
 |---|---|---|---|
-| EX-APP-001 | L'émulateur est livré comme application PC simple pour Linux et Windows (macOS si possible), avec les mêmes menus et la même configuration que sur le Pi. | M | REC-APP-001 |
+| EX-APP-001 | L'émulateur est livré comme application PC simple pour Linux, Windows et macOS, avec les mêmes menus et la même configuration que sur le Pi. Chaque système a son installateur : programme d'installation sous Windows, image disque sous macOS, paquet `.deb` et AppImage sous Linux, paquets AUR sous Arch Linux. | M | REC-APP-001 |
 | EX-APP-002 | L'application s'installe sans compilation (binaire ou paquet) et trouve ses médias dans un dossier configurable. | M | REC-APP-002 |
+| EX-APP-003 | Une fois installée, l'application range ses fichiers aux emplacements prévus par chaque système (configuration, données, documents de l'utilisateur) ; les médias de l'utilisateur sont dans un dossier visible de ses Documents. Une version portable garde tout à côté de l'exécutable. | M | REC-APP-003 |
+| EX-APP-004 | Un média (disquette, cassette, snapshot, cartouche, archive ZIP) s'ouvre par double-clic dans le gestionnaire de fichiers ou par glisser-déposer sur la fenêtre. | S | REC-APP-004 |
+| EX-APP-005 | Les installateurs de chaque version sont produits automatiquement, à partir du dépôt, sans intervention manuelle. | S | REC-APP-005 |
 
 ## Émulation (EX-EMU)
 

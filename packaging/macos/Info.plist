@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- CD-PKG-006 : @VERSION@ est remplacé par package.sh -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Rusty CPC</string>
+    <key>CFBundleDisplayName</key>
+    <string>Rusty CPC</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.artemia76.rusty-cpc</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleExecutable</key>
+    <string>rusty-cpc</string>
+    <key>CFBundleIconFile</key>
+    <string>rusty-cpc</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>fr</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.games</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>GPL-3.0-or-later</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Amstrad CPC disk image</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>CFBundleTypeExtensions</key>
+            <array><string>dsk</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Amstrad CPC tape image</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>CFBundleTypeExtensions</key>
+            <array><string>cdt</string><string>tzx</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Amstrad CPC snapshot</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>CFBundleTypeExtensions</key>
+            <array><string>sna</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Amstrad Plus cartridge</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>CFBundleTypeExtensions</key>
+            <array><string>cpr</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>ZIP archive</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array><string>public.zip-archive</string></array>
+        </dict>
+    </array>
+</dict>
+</plist>

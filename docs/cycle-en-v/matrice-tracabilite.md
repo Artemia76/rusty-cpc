@@ -19,5 +19,8 @@ Exigence → spécification → conception → tests. Mise à jour à chaque pha
 | EX-HYP-008 Médias en ZIP | SP-HYP-008 | CD-FMT-050 à 053, CD-VFS-004, CD-VFS-005 | `zip::*`, `vfs_zip_*` | INT-018 | REC-HYP-008 ⬜ | 🟡 codé et testé ; essai interactif à faire |
 | EX-HYP-003/007 Retourner la disquette | SP-HYP-003, SP-HYP-007 | CD-VFS-006, CD-SES-008, CD-HOT-013 | `disk_sides` | INT-019 | REC-HYP-009 ⬜ | 🟡 codé et testé ; essai interactif à faire |
 | EX-PLT-001 à 005, EX-NET-* | (phases 6 à 9) | | | | | ⬜ |
-| EX-APP-001/002 Application PC | SP-HYP-* | CD-DSK-011/012 | `desktop_fs` | tests de fumée | | 🟡 frontal sur `platform-api` ; paquets en phase 6 |
+| EX-APP-001/002 Application PC | SP-HYP-*, SP-APP-005 | CD-DSK-011/012, CD-DSK-019/020, CD-PKG-001 à 009 | `desktop_fs` | tests de fumée, CI | REC-APP-001/002 ⬜ | 🟡 phase 6 en cours |
+| EX-APP-003 Emplacements par OS | SP-APP-001 à 003 | CD-DSK-013 à 016, CD-VFS-003 | `paths::*`, `sd_routing`, `first_run` | | REC-APP-003 ⬜ | 🟡 phase 6 en cours |
+| EX-APP-004 Ouverture de fichiers | SP-APP-004 | CD-DSK-017/018, CD-PKG-004 | `media_kind` | | REC-APP-004 ⬜ | 🟡 phase 6 en cours |
+| EX-APP-005 Paquets automatiques | SP-APP-006 | CD-PKG-001/002/008 | | CI | REC-APP-005 ⬜ | 🟡 phase 6 en cours |
 | EX-PLT-007 Pi sous Linux | (phase 7) | | | | | ⬜ phase 7 |

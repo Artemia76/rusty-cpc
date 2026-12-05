@@ -24,7 +24,12 @@ Statut : ⬜ non jouée, ✅ passée, ❌ échouée.
 | REC-HYP-007 | EX-HYP-007 | En jeu : F1 (aide), F2, F3, F4, F5 puis Maj+F5, F6 puis F7, F8, F9 maintenue, F10 | Chaque action se fait et s'affiche dans un bandeau ; la capture est dans `media/screenshots/` | 🟡 automatisé (INT-015) ; essai interactif à faire |
 | REC-HYP-008 | EX-HYP-008 | Placer un jeu en `.zip` (disquette et cassette) dans `media/disks` et `media/tapes` ; l'insérer par le menu Médias ; lancer aussi `rusty-cpc --disk jeu.zip` ; sauvegarder dans le jeu puis éjecter | Le jeu se charge dans les deux cas ; la sauvegarde est retrouvée dans l'archive | ⬜ essai interactif |
 | REC-HYP-009 | EX-HYP-003, EX-HYP-007 | Jeu sur deux faces (archive « Le Passager Du Temps », faces A et B) : quand le jeu demande l'autre face, Maj+F10 ; recommencer pour revenir à la face A | Le jeu continue sur l'autre face ; le bandeau donne le nom de la face insérée | ⬜ essai interactif |
-| REC-PLT-001 | EX-PLT-001 | Démarrer le Pi 4 avec l'image SD | Écran BASIC affiché en HDMI | ⬜ phase 6-7 |
+| REC-APP-001 | EX-APP-001 | Installer chaque paquet de la version : programme d'installation Windows, `.dmg` macOS, `.deb` (Debian/Ubuntu), AppImage, `rusty-cpc` et `rusty-cpc-bin` (AUR) ; lancer depuis le menu des applications ; désinstaller | L'application démarre (écran d'accueil, puis CPC) ; l'icône et le nom apparaissent dans le menu ; la désinstallation ne laisse que les fichiers de l'utilisateur | ⬜ |
+| REC-APP-002 | EX-APP-002 | Version portable Windows : décompresser l'archive sur une clé USB, y déposer les ROMs dans `media/roms`, lancer | Tout est lu et écrit dans `media/` à côté de l'exécutable | ⬜ |
+| REC-APP-003 | EX-APP-003 | Premier lancement sur un compte neuf, sans ROM | Fenêtre de message donnant le dossier des ROMs et les fichiers attendus ; dossiers créés aux emplacements de SP-APP-001 ; après dépôt des ROMs, le CPC démarre ; `config.ini` est dans le dossier de configuration | ⬜ |
+| REC-APP-004 | EX-APP-004 | Double-clic sur un `.dsk`, un `.cdt` et un `.zip` dans le gestionnaire de fichiers ; glisser un `.sna` sur la fenêtre | Le média est inséré (ou le snapshot restauré) et le bandeau l'indique | ⬜ |
+| REC-APP-005 | EX-APP-005 | Pousser un tag `v<version>` | Version brouillon créée sur GitHub avec tous les paquets et `SHA256SUMS` ; paquets AUR à jour (si la clé est configurée) | ⬜ |
+| REC-PLT-001 | EX-PLT-001 | Démarrer le Pi 4 avec l'image SD | Écran BASIC affiché en HDMI | ⬜ phase 9 et suivantes |
 
 _Les autres procédures sont ajoutées au démarrage de la phase qui les concerne._
 

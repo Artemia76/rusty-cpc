@@ -426,7 +426,9 @@ impl Fdc {
                     }
                 }
                 let sectors = data
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|id| Sector {
                         c: id[0],
                         h: id[1],
