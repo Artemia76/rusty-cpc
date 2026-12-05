@@ -538,6 +538,15 @@ impl Machine {
         mf.io_write(0xDF00, hw.mem.upper_written());
     }
 
+    /// Débranche le Multiface ; faux s'il est en cours d'usage (bouton STOP enfoncé). CD-MF2-007.
+    pub fn detach_multiface(&mut self) -> bool {
+        if self.hw.mf2.as_ref().is_some_and(|m| m.stop) {
+            return false;
+        }
+        self.hw.mf2 = None;
+        true
+    }
+
     /// Bouton STOP du Multiface : NMI. Faux sans boîtier ou s'il est déjà enfoncé. CD-MF2-005.
     pub fn multiface_stop(&mut self) -> bool {
         let pressed = self.hw.mf2.as_mut().is_some_and(|m| m.press_stop());
@@ -807,6 +816,11 @@ mod tests {
         // Plus : refusé
         let mut p = Machine::new(Model::Cpc6128Plus, &Roms { os_basic: &[], amsdos: None, cartridge: None }, 44_100);
         assert!(!p.attach_multiface(&mf_rom()));
+        // débranchement : refusé pendant l'usage, accepté ensuite
+        assert!(m.multiface_stop());
+        assert!(!m.detach_multiface(), "STOP enfoncé : reste branché");
+        m.hw.mf2.as_mut().unwrap().stop = false;
+        assert!(m.detach_multiface() && m.hw.mf2.is_none());
     }
 
     /// Vérifie : CD-MF2-008
