@@ -555,3 +555,46 @@ fn int_019_flip_disk() {
     assert_eq!(s.banner(), Some("Pas d'autre face pour Solo.dsk"));
     assert_eq!(mark(&s), Some(0x55));
 }
+
+/// Vérifie : INT-020 (CD-SES-009)
+#[test]
+fn int_020_audio_reserve() {
+    let (mut p, _) = platform();
+    p.audio.queue = Some(0);
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+    let ms = |q: usize| q as f64 * 1000.0 / 44_100.0;
+    assert!(s.audio_low(&mut p), "file vide : rattrapage demandé");
+
+    // 1 minute : à chaque période de l'hôte (19,968 ms), une trame, plus les trames de rattrapage
+    // (5 au plus) ; la carte son consomme 0,3 % moins vite que l'horloge de l'hôte.
+    let per_period = 44_100.0 * 0.019_968 * 0.997;
+    let (mut consumed, mut debt) = (0usize, 0.0f64);
+    let (mut lo, mut hi) = (f64::MAX, 0.0f64);
+    for period in 0..3000 {
+        frames(&mut s, &mut p, 1);
+        let mut k = 0;
+        while s.audio_low(&mut p) && k < 5 {
+            frames(&mut s, &mut p, 1);
+            k += 1;
+        }
+        debt += per_period;
+        let take = (debt as usize).min(p.audio.queue.unwrap());
+        debt -= take as f64;
+        consumed += take;
+        *p.audio.queue.as_mut().unwrap() -= take;
+        if period > 500 {
+            // régime établi (après 10 s : la réserve est remontée de 30 à 60 ms)
+            let q = ms(p.audio.queue.unwrap());
+            lo = lo.min(q);
+            hi = hi.max(q);
+        }
+    }
+    assert!(lo > 30.0 && hi < 120.0, "file entre {lo:.1} et {hi:.1} ms");
+    assert_eq!(p.audio.pushed, consumed + p.audio.queue.unwrap(), "aucun son jeté");
+
+    // En pause : pas de rattrapage, même file vide
+    p.audio.queue = Some(0);
+    p.keys(&[F12]);
+    frames(&mut s, &mut p, 1);
+    assert!(s.is_paused() && !s.audio_low(&mut p));
+}

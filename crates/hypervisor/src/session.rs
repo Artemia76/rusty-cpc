@@ -105,7 +105,59 @@ pub struct Session {
     shift: u8,
     /// F9 maintenue : accélération. CD-HOT-010.
     turbo: bool,
+    /// Rééchantillonnage du son. CD-SES-009.
+    resampler: Resampler,
 }
+
+/// Rééchantillonnage linéaire continu d'une trame à l'autre. CD-SES-009.
+#[derive(Clone, Debug)]
+pub struct Resampler {
+    /// Position (16.16) relative au dernier échantillon de la trame précédente (-1.0 à 0).
+    pos: i64,
+    prev: [i16; 2],
+}
+
+impl Default for Resampler {
+    fn default() -> Self {
+        Resampler { pos: -0x1_0000, prev: [0; 2] }
+    }
+}
+
+impl Resampler {
+    /// Rééchantillonne au pas `step` (16.16 : échantillons d'entrée par échantillon produit).
+    pub fn run(&mut self, input: &[[i16; 2]], step: i64) -> Vec<[i16; 2]> {
+        let n = input.len() as i64;
+        let prev = self.prev;
+        let at = |i: i64| if i < 0 { prev } else { input[i as usize] };
+        let mut out = Vec::with_capacity(input.len() + 8);
+        let mut pos = self.pos;
+        while pos < (n - 1) << 16 {
+            let i = pos >> 16;
+            let f = (pos & 0xFFFF) as i32;
+            let (a, b) = (at(i), at(i + 1));
+            let mix = |x: i16, y: i16| (x as i32 + (((y as i32 - x as i32) * f) >> 16)) as i16;
+            out.push([mix(a[0], b[0]), mix(a[1], b[1])]);
+            pos += step;
+        }
+        if let Some(&last) = input.last() {
+            self.pos = pos - (n << 16);
+            self.prev = last;
+        }
+        out
+    }
+
+    /// Trame jetée : la suivante repart de son dernier échantillon.
+    pub fn skip(&mut self, input: &[[i16; 2]]) {
+        if let Some(&last) = input.last() {
+            self.prev = last;
+        }
+    }
+}
+
+/// Réserve de son visée dans la file de la plate-forme. CD-SES-009.
+pub const AUDIO_TARGET_MS: usize = 60;
+/// Écart de débit maximal du rééchantillonnage : 0,5 % (en 1/65536).
+const RATE_SPAN: i64 = 328;
 
 /// Bascule du mode clavier. CD-KBD-009.
 pub const HID_MODE_KEY: u8 = 0x44;
@@ -162,6 +214,7 @@ impl Session {
             banner: None,
             shift: 0,
             turbo: false,
+            resampler: Resampler::default(),
         };
         s.saved = s.config.clone();
         p.video().set_display(s.config.scale, s.config.fullscreen);
@@ -724,13 +777,25 @@ impl Session {
         output(img, p.video().back_buffer(), size, self.config.monitor, self.config.scanlines);
     }
 
-    /// Son de la trame : volume, mono ou stéréo ; rien si la sortie a déjà 150 ms d'avance.
+    /// Le son manque : l'hôte doit émuler la trame suivante sans attendre. CD-SES-009.
+    pub fn audio_low<P: Platform>(&self, p: &mut P) -> bool {
+        !self.paused && !self.turbo && p.audio().queued() < self.rate as usize * AUDIO_TARGET_MS / 2000
+    }
+
+    /// Son de la trame : réserve de 60 ms tenue par un léger rééchantillonnage (±0,5 %),
+    /// volume, mono ou stéréo ; jeté au-delà de 4 fois la réserve. CD-SES-009.
     fn push_audio<P: Platform>(&mut self, p: &mut P) {
         let samples = self.machine.take_samples();
-        let a = p.audio();
-        if a.queued() > self.rate as usize * 150 / 1000 {
+        let target = (self.rate as usize * AUDIO_TARGET_MS / 1000) as i64;
+        let queued = p.audio().queued() as i64;
+        if queued > 4 * target {
+            self.resampler.skip(&samples);
             return;
         }
+        // file basse → pas plus court → plus d'échantillons
+        let err = (target - queued).clamp(-target, target);
+        let step = 0x1_0000 - RATE_SPAN * err / target;
+        let samples = self.resampler.run(&samples, step);
         let vol = self.config.volume as i32;
         let out: Vec<[i16; 2]> = samples
             .iter()
@@ -744,6 +809,50 @@ impl Session {
                 }
             })
             .collect();
-        a.push(&out);
+        p.audio().push(&out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Vérifie : CD-SES-009
+    #[test]
+    fn audio_rate_control() {
+        // pas unité : même son, retardé d'un échantillon, continu d'une trame à l'autre
+        let ramp: Vec<[i16; 2]> = (0..882).map(|i| [i as i16, -(i as i16)]).collect();
+        let mut r = Resampler::default();
+        let a = r.run(&ramp, 0x1_0000);
+        assert_eq!(a.len(), 882);
+        assert_eq!((a[0], a[1], a[881]), ([0, 0], [0, 0], [880, -880]));
+        let next: Vec<[i16; 2]> = (882..1764).map(|i| [i as i16, -(i as i16)]).collect();
+        let b = r.run(&next, 0x1_0000);
+        assert_eq!((b[0], b[881]), ([881, -881], [1762, -1762]), "pas de saut entre trames");
+
+        // ±0,5 % : sur 100 trames, environ 440 échantillons de plus ou de moins, sans cassure de la rampe
+        for step in [0x1_0000 - RATE_SPAN, 0x1_0000 + RATE_SPAN] {
+            let expected = 88_200 * 0x1_0000 / step; // 88 644 ou 87 760 : ±0,5 %
+            let mut r = Resampler::default();
+            let mut total = 0usize;
+            let mut last = None::<i32>;
+            for f in 0..100 {
+                let input: Vec<[i16; 2]> = (0..882).map(|i| [((f * 882 + i) / 4) as i16; 2]).collect();
+                for s in r.run(&input, step) {
+                    let v = s[0] as i32;
+                    if let Some(l) = last {
+                        assert!((0..=1).contains(&(v - l)), "rampe continue : {l} → {v}");
+                    }
+                    last = Some(v);
+                    total += 1;
+                }
+            }
+            assert!((total as i64 - expected).abs() <= 2, "pas {step:#X} : {total} échantillons");
+        }
+
+        // trame jetée : la suivante repart de son dernier échantillon
+        let mut r = Resampler::default();
+        r.skip(&[[5, 5], [7, 7]]);
+        assert_eq!(r.run(&[[9, 9]], 0x1_0000)[0], [7, 7]);
     }
 }
