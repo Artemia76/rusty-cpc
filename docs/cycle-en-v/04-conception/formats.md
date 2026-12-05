@@ -41,3 +41,9 @@ Structure `SnaState` neutre (registres et octets bruts des puces) : c'est `cpc-c
 ## CPR
 
 Voir [plus-asic.md](plus-asic.md) : CD-FMT-030 et CD-FMT-031.
+
+## ROM (`rom.rs`)
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-FMT-040 | En-tête AMSDOS : beaucoup de ROMs circulent sous la forme d'un fichier copié depuis une disquette, précédé de l'en-tête AMSDOS de 128 octets (ex. `maxam.rom` : 16 512 octets). L'en-tête est reconnu à sa somme de contrôle (octets 67-68 = somme des octets 0 à 66, sur 16 bits) et retiré ; sinon le fichier est pris tel quel. S'applique à toutes les ROMs lues par l'hyperviseur (OS, AMSDOS, slots d'extension). | `amsdos_header` |
