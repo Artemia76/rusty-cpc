@@ -32,17 +32,6 @@ name = "cpc-formats"
 version = "0.1.0"
 
 [[package]]
-name = "cpcrpi-desktop"
-version = "0.1.0"
-dependencies = [
- "cpc-core",
- "cpc-formats",
- "hypervisor",
- "platform-api",
- "sdl2",
-]
-
-[[package]]
 name = "hypervisor"
 version = "0.1.0"
 dependencies = [
@@ -76,6 +65,17 @@ dependencies = [
 [[package]]
 name = "platform-api"
 version = "0.1.0"
+
+[[package]]
+name = "rusty-cpc"
+version = "0.1.0"
+dependencies = [
+ "cpc-core",
+ "cpc-formats",
+ "hypervisor",
+ "platform-api",
+ "sdl2",
+]
 
 [[package]]
 name = "sdl2"

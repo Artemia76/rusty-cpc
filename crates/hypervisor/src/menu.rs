@@ -244,7 +244,7 @@ impl Menu {
         let retour = || item("Retour", Act::Back);
         match page {
             Page::Fixed(PageId::Main) => (
-                "CPCRPI".into(),
+                "Rusty CPC".into(),
                 vec![
                     item("Reprendre", Act::Cmd(Command::Resume)),
                     item("Machine", Act::Open(PageId::Machine)),
@@ -524,10 +524,10 @@ mod tests {
     fn fss() -> Vec<Box<dyn FileSystem>> {
         vec![Box::new(
             MemFs::new("sd")
-                .with("/cpcrpi/disks/b.dsk", &[0])
-                .with("/cpcrpi/disks/jeux/a.dsk", &[0])
-                .with("/cpcrpi/disks/lisez.txt", &[0])
-                .with("/cpcrpi/roms/cpc6128f.rom", &[0]),
+                .with("/rusty-cpc/disks/b.dsk", &[0])
+                .with("/rusty-cpc/disks/jeux/a.dsk", &[0])
+                .with("/rusty-cpc/disks/lisez.txt", &[0])
+                .with("/rusty-cpc/roms/cpc6128f.rom", &[0]),
         )]
     }
 
@@ -599,9 +599,9 @@ mod tests {
         let mut m = Menu::new();
         press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Enter, Nav::Enter]);
         assert_eq!(labels(&m, &cfg), ["..", "[jeux]", "b.dsk"], "dossiers d'abord, .txt filtré");
-        assert_eq!(m.view(&Status { config: &cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us }).0, "sd:/cpcrpi/disks");
+        assert_eq!(m.view(&Status { config: &cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us }).0, "sd:/rusty-cpc/disks");
         let c = press(&mut m, &cfg, &[Nav::Down, Nav::Enter, Nav::Down, Nav::Enter]);
-        assert_eq!(c, Some(Command::InsertDisk(0, "sd:/cpcrpi/disks/jeux/a.dsk".into())));
+        assert_eq!(c, Some(Command::InsertDisk(0, "sd:/rusty-cpc/disks/jeux/a.dsk".into())));
         assert_eq!(m.page(), Some(PageId::Media), "retour à la page Médias");
         // « .. » remonte, Échap referme le navigateur
         press(&mut m, &cfg, &[Nav::Enter, Nav::Enter]);
@@ -611,7 +611,7 @@ mod tests {
         // ROM : la commande porte la nouvelle configuration
         m.reset();
         let c = press(&mut m, &cfg, &[Nav::Down, Nav::Enter, Nav::Down, Nav::Enter, Nav::Down, Nav::Enter]);
-        assert_eq!(c, Some(Command::Config(Box::new(Config { rom: Some("sd:/cpcrpi/roms/cpc6128f.rom".into()), ..cfg }))));
+        assert_eq!(c, Some(Command::Config(Box::new(Config { rom: Some("sd:/rusty-cpc/roms/cpc6128f.rom".into()), ..cfg }))));
     }
 
     /// Vérifie : CD-MNU-005
@@ -631,7 +631,7 @@ mod tests {
         let c = press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Enter]).unwrap();
         assert_eq!(m.page(), Some(PageId::Roms), "retour à la page des slots");
         let Command::Config(c) = c else { panic!("{c:?}") };
-        assert_eq!(c.ext_roms[5].as_deref(), Some("sd:/cpcrpi/roms/cpc6128f.rom"));
+        assert_eq!(c.ext_roms[5].as_deref(), Some("sd:/rusty-cpc/roms/cpc6128f.rom"));
         assert_eq!(labels(&m, &c)[5], "Slot  5 : cpc6128f.rom");
         // Vider : défaut rendu
         let Some(Command::Config(c2)) = press(&mut m, &c, &[Nav::Enter, Nav::Enter]) else { panic!() };
@@ -656,7 +656,7 @@ mod tests {
         assert_eq!(labels(&m, &cfg), ["(retirer le Multiface)", "..", "cpc6128f.rom"]);
         let Some(Command::Config(c)) = press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Enter]) else { panic!() };
         assert_eq!(m.page(), Some(PageId::Machine), "retour à la page Machine");
-        assert_eq!(c.multiface.as_deref(), Some("sd:/cpcrpi/roms/cpc6128f.rom"));
+        assert_eq!(c.multiface.as_deref(), Some("sd:/rusty-cpc/roms/cpc6128f.rom"));
         assert_eq!(labels(&m, &c)[4], "Multiface II : cpc6128f.rom");
         let Some(Command::Config(c2)) = press(&mut m, &c, &[Nav::Enter, Nav::Enter]) else { panic!() };
         assert_eq!(c2.multiface, None, "retiré");
@@ -695,7 +695,7 @@ mod tests {
         }
         assert_eq!(m.view(&st).1[5], "Touche PLAY : enfoncee");
         assert_eq!(m.view(&st).1[6], "Moteur : -", "pas de cassette");
-        let cfg_t = Config { tape: Some("sd:/cpcrpi/tapes/a.cdt".into()), ..cfg.clone() };
+        let cfg_t = Config { tape: Some("sd:/rusty-cpc/tapes/a.cdt".into()), ..cfg.clone() };
         let st_t = Status { config: &cfg_t, ..st };
         assert_eq!(m.view(&st_t).1[6], "Moteur : en marche, bloc 2/3");
         let st = Status { config: &cfg, tape: st_t.tape, message: st_t.message, layout: st_t.layout };

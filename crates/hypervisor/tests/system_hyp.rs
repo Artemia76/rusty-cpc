@@ -86,7 +86,7 @@ fn sys_hyp_002_symbolic_keyboard() {
         return;
     }
     let cfg = Config {
-        rom: Some("sd:/cpcrpi/roms/cpc6128f.rom".into()),
+        rom: Some("sd:/rusty-cpc/roms/cpc6128f.rom".into()),
         layout: Layout::Us,
         kb_mode: KbMode::Symbolic,
         ..Config::default()

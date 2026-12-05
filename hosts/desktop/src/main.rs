@@ -1,4 +1,4 @@
-//! Frontal PC de CPCRPI (SDL2) : implémente `platform-api` et fait tourner la session commune de
+//! Frontal PC de Rusty CPC (SDL2) : implémente `platform-api` et fait tourner la session commune de
 //! l'hyperviseur. Conception : docs/cycle-en-v/04-conception/clavier-desktop.md (CD-DSK) et
 //! hyperviseur.md (CD-DSK-011, CD-DSK-012).
 
@@ -75,7 +75,7 @@ fn parse_args() -> Result<Options, String> {
             "--save-sna" => o.save_sna = Some(it.next().ok_or("--save-sna F.sna")?.into()),
             _ => {
                 return Err(format!(
-                    "argument inconnu : {a}\nusage : cpcrpi-desktop [464|664|6128|464+|6128+] [--cart F.cpr] [--rom F.rom] [--media DIR] \
+                    "argument inconnu : {a}\nusage : rusty-cpc [464|664|6128|464+|6128+] [--cart F.cpr] [--rom F.rom] [--media DIR] \
                      [--frames N] [--dump F.ppm] [--type TEXTE] [--disk F.dsk] [--disk-b F.dsk] \
                      [--tape F.cdt] [--sna F.sna] [--save-sna F.sna]"
                 ))
@@ -309,7 +309,7 @@ fn main() -> Result<(), String> {
     }
 
     // CD-DSK-002
-    let title = format!("CPCRPI — {}   [F1 : aide, F12 : menu]", model_name(s.machine.model));
+    let title = format!("Rusty CPC — {}   [F1 : aide, F12 : menu]", model_name(s.machine.model));
     let window = video
         .window(&title, OUT_W as u32, OUT_H as u32)
         .position_centered()

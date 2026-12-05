@@ -1,7 +1,7 @@
 # Médias de l'émulateur
 
-Cette arborescence est l'image exacte du dossier `cpcrpi/` de la carte SD du Raspberry Pi.
-Sur PC, le frontal de dev monte `media/` comme `sd:/cpcrpi/`.
+Cette arborescence est l'image exacte du dossier `rusty-cpc/` de la carte SD du Raspberry Pi.
+Sur PC, le frontal de dev monte `media/` comme `sd:/rusty-cpc/`.
 Aucun fichier média n'est versionné (droits d'auteur) : seule la structure l'est.
 
 | Dossier | Contenu | Formats |

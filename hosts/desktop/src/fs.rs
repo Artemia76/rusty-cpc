@@ -1,4 +1,4 @@
-//! Systèmes de fichiers du PC : `sd:` = dossier `media/` monté en `/cpcrpi`, `file:` = chemins
+//! Systèmes de fichiers du PC : `sd:` = dossier `media/` monté en `/rusty-cpc`, `file:` = chemins
 //! absolus de l'hôte. CD-VFS-003.
 
 use platform_api::{DirEntry, FileSystem, FsError};
@@ -30,14 +30,14 @@ fn write_file(p: &Path, data: &[u8]) -> Result<(), FsError> {
     std::fs::write(p, data).map_err(io)
 }
 
-/// `sd:/cpcrpi/…` → `<media>/…` ; la racine `sd:/` ne contient que `cpcrpi`.
+/// `sd:/rusty-cpc/…` → `<media>/…` ; la racine `sd:/` ne contient que `rusty-cpc`.
 pub struct SdFs {
     pub media: PathBuf,
 }
 
 impl SdFs {
     fn host(&self, path: &str) -> Result<PathBuf, FsError> {
-        let rest = path.strip_prefix("/cpcrpi").ok_or(FsError::NotFound)?;
+        let rest = path.strip_prefix("/rusty-cpc").ok_or(FsError::NotFound)?;
         if !(rest.is_empty() || rest.starts_with('/')) || rest.split('/').any(|c| c == "..") {
             return Err(FsError::NotFound);
         }
@@ -51,7 +51,7 @@ impl FileSystem for SdFs {
     }
     fn list(&mut self, path: &str) -> Result<Vec<DirEntry>, FsError> {
         if path.trim_end_matches('/').is_empty() {
-            return Ok(vec![DirEntry { name: "cpcrpi".into(), is_dir: true, size: 0 }]);
+            return Ok(vec![DirEntry { name: "rusty-cpc".into(), is_dir: true, size: 0 }]);
         }
         list_dir(&self.host(path)?)
     }
@@ -94,17 +94,17 @@ mod tests {
     /// Vérifie : CD-VFS-003
     #[test]
     fn desktop_fs() {
-        let root = std::env::temp_dir().join(format!("cpcrpi-fs-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rusty-cpc-fs-{}", std::process::id()));
         let mut sd = SdFs { media: root.clone() };
-        sd.write("/cpcrpi/snapshots/s.sna", b"abc").unwrap();
+        sd.write("/rusty-cpc/snapshots/s.sna", b"abc").unwrap();
         assert_eq!(std::fs::read(root.join("snapshots/s.sna")).unwrap(), b"abc");
-        assert_eq!(sd.read("/cpcrpi/snapshots/s.sna").unwrap(), b"abc");
-        let l = sd.list("/cpcrpi").unwrap();
+        assert_eq!(sd.read("/rusty-cpc/snapshots/s.sna").unwrap(), b"abc");
+        let l = sd.list("/rusty-cpc").unwrap();
         assert!(l.iter().any(|e| e.name == "snapshots" && e.is_dir));
-        assert_eq!(sd.list("/").unwrap()[0].name, "cpcrpi");
+        assert_eq!(sd.list("/").unwrap()[0].name, "rusty-cpc");
         assert_eq!(sd.read("/ailleurs/x"), Err(FsError::NotFound));
-        assert_eq!(sd.read("/cpcrpi/../x"), Err(FsError::NotFound), "pas de sortie de media/");
-        assert_eq!(sd.read("/cpcrpix"), Err(FsError::NotFound));
+        assert_eq!(sd.read("/rusty-cpc/../x"), Err(FsError::NotFound), "pas de sortie de media/");
+        assert_eq!(sd.read("/rusty-cpcx"), Err(FsError::NotFound));
         let url = file_url(&root.join("snapshots/s.sna"));
         assert!(url.starts_with("file:/"));
         assert_eq!(HostFs.read(url.strip_prefix("file:").unwrap()).unwrap(), b"abc");
