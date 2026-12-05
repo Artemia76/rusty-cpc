@@ -1,7 +1,7 @@
 //! Session : la machine émulée sous le contrôle de l'hyperviseur, une trame à la fois.
 //! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-SES).
 
-use crate::config::{model_name, resolve_layout, Config, CONFIG_PATH};
+use crate::config::{model_name, resolve_layout, rom_slots, Config, CONFIG_PATH};
 use crate::keyboard::Keyboard;
 use crate::keymap::{is_hotkey, HID_MENU_KEY};
 use crate::menu::{Command, Menu, Nav, PageId, Status, TapeStatus};
@@ -9,10 +9,12 @@ use crate::config::KbMode;
 use crate::png;
 use crate::ui::{dim, draw_banner, draw_menu, output, Font, MenuView};
 use crate::vfs::{file_name, join, Kind, Vfs, ROOT};
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use cpc_core::machine::{Machine, Model, Roms};
+use cpc_core::memory::rom16;
 use cpc_core::tape::Tape;
 use cpc_formats::cpr::Cartridge;
 use cpc_formats::dsk::Disk;
@@ -35,18 +37,28 @@ pub fn rom_path(m: Model) -> String {
     join(&Kind::Rom.home(), &format!("cpc{}.rom", model_name(m)))
 }
 
-/// Construction de la machine depuis la configuration. CD-SES-001.
-pub fn build_machine(vfs: &mut Vfs, cfg: &Config, rate: u32) -> Result<Machine, String> {
+/// Construction de la machine depuis la configuration. CD-SES-001, CD-SES-007.
+/// Renvoie la machine et les messages des ROMs d'extension illisibles (non bloquants).
+pub fn build_machine(vfs: &mut Vfs, cfg: &Config, rate: u32) -> Result<(Machine, Vec<String>), String> {
     let read = |vfs: &mut Vfs, p: &str| vfs.read(p).map_err(|e| format!("{p} : {e:?}"));
     if cfg.model.profile().plus {
         let path = cfg.cartridge.clone().unwrap_or_else(|| join(&Kind::Cartridge.home(), SYSTEM_CART));
         let cart = Cartridge::parse(&read(vfs, &path)?).map_err(|e| format!("{path} : {e:?}"))?;
-        Ok(Machine::new(cfg.model, &Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) }, rate))
+        Ok((Machine::new(cfg.model, &Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) }, rate), Vec::new()))
     } else {
         let path = cfg.rom.clone().unwrap_or_else(|| rom_path(cfg.model));
         let os = read(vfs, &path)?;
         let ams = vfs.read(&join(&Kind::Rom.home(), "amsdos.rom")).ok();
-        Ok(Machine::new(cfg.model, &Roms { os_basic: &os, amsdos: ams.as_deref(), cartridge: None }, rate))
+        let mut m = Machine::new(cfg.model, &Roms { os_basic: &os, amsdos: ams.as_deref(), cartridge: None }, rate);
+        let mut warnings = Vec::new();
+        for (n, slot) in cfg.ext_roms.iter().enumerate().take(rom_slots(cfg.model)) {
+            let Some(p) = slot else { continue };
+            match vfs.read(p) {
+                Ok(d) => m.hw.mem.set_upper_rom(n, rom16(&d)),
+                Err(e) => warnings.push(format!("slot {n} : {} : {e:?}", file_name(p))),
+            }
+        }
+        Ok((m, warnings))
     }
 }
 
@@ -112,7 +124,7 @@ impl Session {
     /// CD-SES-001 : une ROM manquante est une erreur ; un média manquant ouvre le menu.
     pub fn new<P: Platform>(p: &mut P, config: Config) -> Result<Session, String> {
         let rate = p.audio().sample_rate();
-        let machine = build_machine(&mut Vfs { fss: p.filesystems() }, &config, rate)?;
+        let (machine, warnings) = build_machine(&mut Vfs { fss: p.filesystems() }, &config, rate)?;
         let mut s = Session {
             machine,
             keyboard: Keyboard::new(resolve_layout(config.layout, p.input().host_layout()), config.kb_mode, config.joy_keys),
@@ -135,6 +147,9 @@ impl Session {
         s.keyboard.set_rom(s.machine.hw.mem.os_rom());
         s.machine.hw.tape_sound &= s.config.tape_sound;
         s.insert_config_media(p);
+        if !warnings.is_empty() {
+            s.fail(warnings.join(" ; "));
+        }
         Ok(s)
     }
 
@@ -262,7 +277,7 @@ impl Session {
                 if (c.scale, c.fullscreen) != (self.config.scale, self.config.fullscreen) {
                     p.video().set_display(c.scale, c.fullscreen);
                 }
-                self.config = c;
+                self.config = *c;
             }
             Command::Reset => {
                 self.machine.reset();
@@ -272,12 +287,15 @@ impl Session {
                 self.save_disk(p, 0);
                 self.save_disk(p, 1);
                 match build_machine(&mut Vfs { fss: p.filesystems() }, &self.config, self.rate) {
-                    Ok(m) => {
+                    Ok((m, warnings)) => {
                         self.machine = m;
                         self.keyboard.set_rom(self.machine.hw.mem.os_rom());
                         self.machine.hw.tape_sound &= self.config.tape_sound;
                         self.resume();
                         self.insert_config_media(p);
+                        if !warnings.is_empty() {
+                            self.fail(warnings.join(" ; "));
+                        }
                     }
                     Err(e) => self.fail(e),
                 }
@@ -396,7 +414,7 @@ impl Session {
             }
             HID_F2 => {
                 let c = Config { fullscreen: !self.config.fullscreen, ..self.config.clone() };
-                self.apply(p, Command::Config(c));
+                self.apply(p, Command::Config(Box::new(c)));
                 self.notify(format!("Plein ecran : {}  (F2)", on_off(self.config.fullscreen)));
             }
             HID_F3 => self.screenshot(p),
@@ -432,7 +450,7 @@ impl Session {
             },
             HID_F8 => {
                 let c = Config { joy_keys: !self.config.joy_keys, ..self.config.clone() };
-                self.apply(p, Command::Config(c));
+                self.apply(p, Command::Config(Box::new(c)));
                 self.keyboard.release_all();
                 self.notify(format!("Joystick au clavier : {}  (F8)", on_off(self.config.joy_keys)));
             }
