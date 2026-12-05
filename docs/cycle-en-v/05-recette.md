@@ -28,7 +28,7 @@ Statut : ⬜ non jouée, ✅ passée, ❌ échouée.
 | REC-APP-002 | EX-APP-002 | Version portable Windows : décompresser l'archive sur une clé USB, y déposer les ROMs dans `media/roms`, lancer | Tout est lu et écrit dans `media/` à côté de l'exécutable | ⬜ |
 | REC-APP-003 | EX-APP-003 | Premier lancement sur un compte neuf, sans ROM | Fenêtre de message donnant le dossier des ROMs et les fichiers attendus ; dossiers créés aux emplacements de SP-APP-001 ; après dépôt des ROMs, le CPC démarre ; `config.ini` est dans le dossier de configuration | ⬜ |
 | REC-APP-004 | EX-APP-004 | Double-clic sur un `.dsk`, un `.cdt` et un `.zip` dans le gestionnaire de fichiers ; glisser un `.sna` sur la fenêtre | Le média est inséré (ou le snapshot restauré) et le bandeau l'indique | ⬜ |
-| REC-APP-005 | EX-APP-005 | Pousser un tag `v<version>` | Version brouillon créée sur GitHub avec tous les paquets et `SHA256SUMS` ; paquets AUR à jour (si la clé est configurée) | ⬜ |
+| REC-APP-005 | EX-APP-005 | Pousser un tag `v<version>` | Version brouillon créée sur GitHub avec tous les paquets et `SHA256SUMS` ; paquets AUR à jour (si la clé est configurée) | ✅ phase 6 (v0.1.0, v0.1.1, v0.1.2 ; AUR sauté faute de compte) |
 | REC-PLT-001 | EX-PLT-001 | Démarrer le Pi 4 avec l'image SD | Écran BASIC affiché en HDMI | ⬜ phase 9 et suivantes |
 
 _Les autres procédures sont ajoutées au démarrage de la phase qui les concerne._
