@@ -128,7 +128,8 @@ mod tests {
         assert_eq!(sd.read("/rusty-cpc/../x"), Err(FsError::NotFound), "pas de sortie de media/");
         assert_eq!(sd.read("/rusty-cpcx"), Err(FsError::NotFound));
         let url = file_url(&root.join("snapshots/s.sna"));
-        assert!(url.starts_with("file:/"));
+        // chemin absolu de l'hôte : file:/… sous Unix, file:C:\… sous Windows
+        assert!(std::path::Path::new(url.strip_prefix("file:").unwrap()).is_absolute(), "{url}");
         assert_eq!(HostFs.read(url.strip_prefix("file:").unwrap()).unwrap(), b"abc");
         std::fs::remove_dir_all(&root).unwrap();
     }
