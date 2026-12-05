@@ -122,10 +122,28 @@ impl Audio for DesktopAudio {
 }
 
 #[derive(Default)]
-struct DesktopInput(VecDeque<InputEvent>);
+struct DesktopInput(VecDeque<InputEvent>, Option<&'static str>);
 impl Input for DesktopInput {
     fn poll(&mut self) -> Option<InputEvent> {
         self.0.pop_front()
+    }
+    fn host_layout(&self) -> Option<&'static str> {
+        self.1
+    }
+}
+
+/// Agencement du clavier du système, lu dans la table de SDL (vidéo initialisée). CD-API-003.
+fn detect_layout() -> &'static str {
+    use sdl2::keyboard::{Keycode, Scancode};
+    let key = Keycode::from_scancode;
+    if key(Scancode::Q) == Some(Keycode::A) {
+        "fr"
+    } else if key(Scancode::Y) == Some(Keycode::Z) {
+        "de"
+    } else if key(Scancode::NonUsHash) == Some(Keycode::HASH) {
+        "uk"
+    } else {
+        "us"
     }
 }
 
@@ -226,10 +244,13 @@ fn main() -> Result<(), String> {
         &AudioSpecDesired { freq: Some(SAMPLE_RATE as i32), channels: Some(2), samples: Some(1024) },
     )?;
     queue.resume();
+    let video = sdl.video()?;
+    let layout = detect_layout();
+    eprintln!("clavier du système : {layout}");
     let mut p = Desktop {
         video: DesktopVideo { buf: vec![0; OUT_W * OUT_H] },
         audio: DesktopAudio { queue },
-        input: DesktopInput::default(),
+        input: DesktopInput(VecDeque::new(), Some(layout)),
         clock: DesktopClock(Instant::now()),
         fss: vec![Box::new(fs::SdFs { media: opt.media.clone() }), Box::new(fs::HostFs)],
     };
@@ -266,7 +287,6 @@ fn main() -> Result<(), String> {
     }
 
     // CD-DSK-002
-    let video = sdl.video()?;
     let title = format!("CPCRPI — {}   [F12 : menu]", model_name(s.machine.model));
     let window = video
         .window(&title, OUT_W as u32, OUT_H as u32)

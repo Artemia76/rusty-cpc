@@ -1,7 +1,7 @@
 //! Session : la machine émulée sous le contrôle de l'hyperviseur, une trame à la fois.
 //! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-SES).
 
-use crate::config::{model_name, Config, CONFIG_PATH};
+use crate::config::{model_name, resolve_layout, Config, CONFIG_PATH};
 use crate::keyboard::Keyboard;
 use crate::keymap::HID_MENU_KEY;
 use crate::menu::{Command, Menu, Nav, Status};
@@ -75,7 +75,7 @@ impl Session {
         let machine = build_machine(&mut Vfs { fss: p.filesystems() }, &config, rate)?;
         let mut s = Session {
             machine,
-            keyboard: Keyboard::new(config.layout, config.kb_mode, config.joy_keys),
+            keyboard: Keyboard::new(resolve_layout(config.layout, p.input().host_layout()), config.kb_mode, config.joy_keys),
             config,
             menu: Menu::new(),
             paused: false,
@@ -200,7 +200,7 @@ impl Session {
         match cmd {
             Command::Resume => self.resume(),
             Command::Config(c) => {
-                self.keyboard.layout = c.layout;
+                self.keyboard.layout = resolve_layout(c.layout, p.input().host_layout());
                 self.keyboard.mode = c.kb_mode;
                 self.keyboard.joy_keys = c.joy_keys;
                 self.config = c;
@@ -325,6 +325,7 @@ impl Session {
                         config: &self.config,
                         tape_playing: self.machine.hw.tape.is_playing(),
                         message: self.message.as_deref(),
+                        layout: self.keyboard.layout,
                     };
                     let cmd = self.menu.handle(nav, &st, &mut Vfs { fss: p.filesystems() });
                     if let Some(cmd) = cmd {
@@ -354,6 +355,7 @@ impl Session {
                 config: &self.config,
                 tape_playing: self.machine.hw.tape.is_playing(),
                 message: self.message.as_deref(),
+                layout: self.keyboard.layout,
             };
             let (title, items, selected, footer) = self.menu.view(&st);
             let font = Font::from_os_rom(self.machine.hw.mem.os_rom());

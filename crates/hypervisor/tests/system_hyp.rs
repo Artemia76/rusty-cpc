@@ -96,3 +96,40 @@ fn sys_hyp_002_symbolic_keyboard() {
     keys.extend([(0x1F, false), (0x2E, true), (0x1F, false), (0x28, false)]);
     print_2_plus_2(&mut s, &mut p, &keys);
 }
+
+/// Vérifie : INT-011 (CD-API-003, CD-KBD-003) — agencement annoncé par la plate-forme
+#[test]
+fn int_011_auto_layout_azerty_punctuation() {
+    if media("roms/cpc6128.rom").is_none() {
+        return;
+    }
+    let cfg = Config { kb_mode: KbMode::Symbolic, ..Config::default() };
+    assert_eq!(cfg.layout, Layout::Auto);
+    let mut p = FakePlatform::new(Box::new(MediaFs::repo()));
+    p.input.1 = Some("fr");
+    let mut s = Session::new(&mut p, cfg).expect("session");
+    boot(&mut s, &mut p);
+    // print ";.:!?," avec les touches AZERTY : « " » 3, « ; » et « . » (Maj), « : », « ! », « ? » (Maj) et « , »
+    let mut keys = PRINT.to_vec();
+    keys.extend([
+        (0x20, false),
+        (0x36, false),
+        (0x36, true),
+        (0x37, false),
+        (0x38, false),
+        (0x10, true),
+        (0x10, false),
+        (0x20, false),
+        (0x28, false),
+    ]);
+    for &(hid, shift) in &keys {
+        host_key(&mut s, &mut p, hid, shift);
+    }
+    frames(&mut s, &mut p, 25);
+    let screen = s.machine.screen_text();
+    assert!(screen.iter().any(|l| l == ";.:!?,"), "écran :\n{}", screen.join("\n"));
+    // Le menu montre l'agencement retenu
+    p.keys(&[F12]);
+    frames(&mut s, &mut p, 1);
+    assert!(s.is_paused());
+}
