@@ -41,6 +41,7 @@ name = "hypervisor"
 version = "0.1.0"
 dependencies = [
  "cpc-core",
+ "cpc-formats",
  "platform-api",
 ]
 

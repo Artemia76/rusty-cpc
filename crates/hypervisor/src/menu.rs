@@ -1,0 +1,504 @@
+//! Menus de l'hyperviseur : machine à états qui produit des commandes.
+//! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-MNU).
+
+use crate::config::{layout_name, model_name, Config, KbMode, Monitor, LAYOUTS, MODELS};
+use crate::vfs::{file_name, join, parent, Kind, Vfs};
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use platform_api::DirEntry;
+
+/// Touches de navigation. CD-MNU-002.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nav {
+    Up,
+    Down,
+    Left,
+    Right,
+    Enter,
+    Back,
+}
+
+/// Ce que le menu demande à la session. CD-MNU-004.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    Resume,
+    /// Nouvelle configuration (réglages, ROM, cartouche, modèle).
+    Config(Config),
+    Reset,
+    PowerOn,
+    InsertDisk(usize, String),
+    EjectDisk(usize),
+    InsertTape(String),
+    EjectTape,
+    TapePlay,
+    TapeStop,
+    TapeRewind,
+    LoadSnapshot(String),
+    SaveSnapshot,
+    SaveConfig,
+    Quit,
+}
+
+/// État de la session montré par le menu.
+pub struct Status<'a> {
+    pub config: &'a Config,
+    pub tape_playing: bool,
+    pub message: Option<&'a str>,
+}
+
+/// Destination d'un fichier choisi.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Disk(usize),
+    Tape,
+    Snapshot,
+    Rom,
+    Cartridge,
+}
+
+impl Target {
+    fn kind(self) -> Kind {
+        match self {
+            Target::Disk(_) => Kind::Disk,
+            Target::Tape => Kind::Tape,
+            Target::Snapshot => Kind::Snapshot,
+            Target::Rom => Kind::Rom,
+            Target::Cartridge => Kind::Cartridge,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Field {
+    Model,
+    Layout,
+    KbMode,
+    JoyKeys,
+    Monitor,
+    Scanlines,
+    Volume,
+    Stereo,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageId {
+    Main,
+    Machine,
+    Media,
+    Keyboard,
+    Video,
+    Audio,
+    System,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Page {
+    Fixed(PageId),
+    Picker { target: Target, dir: String, entries: Vec<DirEntry> },
+}
+
+enum Act {
+    Open(PageId),
+    Cmd(Command),
+    Choice(Field),
+    Pick(Target),
+    Back,
+    /// Entrée du navigateur : `..` ou un nom.
+    Up,
+    Entry(DirEntry),
+}
+
+struct Item {
+    label: String,
+    act: Act,
+}
+
+fn item(label: impl Into<String>, act: Act) -> Item {
+    Item { label: label.into(), act }
+}
+
+fn on_off(b: bool) -> &'static str {
+    if b {
+        "oui"
+    } else {
+        "non"
+    }
+}
+
+fn media(p: &Option<String>) -> &str {
+    p.as_deref().map_or("(vide)", file_name)
+}
+
+/// Valeur suivante (ou précédente) d'un réglage. CD-MNU-002.
+fn cycle(cfg: &Config, f: Field, fwd: bool) -> Config {
+    fn next<T: Copy + PartialEq>(all: &[T], v: T, fwd: bool) -> T {
+        let i = all.iter().position(|&x| x == v).unwrap_or(0);
+        let n = all.len();
+        all[if fwd { (i + 1) % n } else { (i + n - 1) % n }]
+    }
+    let mut c = cfg.clone();
+    match f {
+        Field::Model => c.model = next(&MODELS, c.model, fwd),
+        Field::Layout => c.layout = next(&LAYOUTS, c.layout, fwd),
+        Field::KbMode => c.kb_mode = next(&[KbMode::Positional, KbMode::Symbolic], c.kb_mode, fwd),
+        Field::JoyKeys => c.joy_keys = !c.joy_keys,
+        Field::Monitor => c.monitor = next(&[Monitor::Colour, Monitor::Green], c.monitor, fwd),
+        Field::Scanlines => c.scanlines = !c.scanlines,
+        Field::Volume => c.volume = if fwd { (c.volume + 1).min(10) } else { c.volume.saturating_sub(1) },
+        Field::Stereo => c.stereo = !c.stereo,
+    }
+    c
+}
+
+/// Le menu : une pile de pages, chacune avec son entrée choisie.
+pub struct Menu {
+    stack: Vec<(Page, usize)>,
+    note: Option<String>,
+}
+
+impl Default for Menu {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Menu {
+    pub fn new() -> Self {
+        Menu { stack: vec![(Page::Fixed(PageId::Main), 0)], note: None }
+    }
+
+    /// Revient à la page principale (à chaque ouverture).
+    pub fn reset(&mut self) {
+        *self = Menu::new();
+    }
+
+    pub fn page(&self) -> Option<PageId> {
+        match &self.stack.last()?.0 {
+            Page::Fixed(p) => Some(*p),
+            Page::Picker { .. } => None,
+        }
+    }
+
+    fn items(&self, st: &Status) -> (String, Vec<Item>) {
+        let c = st.config;
+        let (page, _) = self.stack.last().expect("pile non vide");
+        let retour = || item("Retour", Act::Back);
+        match page {
+            Page::Fixed(PageId::Main) => (
+                "CPCRPI".into(),
+                vec![
+                    item("Reprendre", Act::Cmd(Command::Resume)),
+                    item("Machine", Act::Open(PageId::Machine)),
+                    item("Medias", Act::Open(PageId::Media)),
+                    item("Clavier", Act::Open(PageId::Keyboard)),
+                    item("Video", Act::Open(PageId::Video)),
+                    item("Audio", Act::Open(PageId::Audio)),
+                    item("Systeme", Act::Open(PageId::System)),
+                ],
+            ),
+            Page::Fixed(PageId::Machine) => (
+                "Machine".into(),
+                vec![
+                    item(format!("Modele : {}", model_name(c.model)), Act::Choice(Field::Model)),
+                    item(format!("ROM : {}", c.rom.as_deref().map_or("(du modele)", file_name)), Act::Pick(Target::Rom)),
+                    item("ROM du modele", Act::Cmd(Command::Config(Config { rom: None, ..c.clone() }))),
+                    item(
+                        format!("Cartouche : {}", c.cartridge.as_deref().map_or("(systeme)", file_name)),
+                        Act::Pick(Target::Cartridge),
+                    ),
+                    item("Cartouche systeme", Act::Cmd(Command::Config(Config { cartridge: None, ..c.clone() }))),
+                    item("Mise sous tension", Act::Cmd(Command::PowerOn)),
+                    item("Reset", Act::Cmd(Command::Reset)),
+                    retour(),
+                ],
+            ),
+            Page::Fixed(PageId::Media) => (
+                "Medias".into(),
+                vec![
+                    item(format!("Disque A : {}", media(&c.disk_a)), Act::Pick(Target::Disk(0))),
+                    item("Ejecter A", Act::Cmd(Command::EjectDisk(0))),
+                    item(format!("Disque B : {}", media(&c.disk_b)), Act::Pick(Target::Disk(1))),
+                    item("Ejecter B", Act::Cmd(Command::EjectDisk(1))),
+                    item(format!("Cassette : {}", media(&c.tape)), Act::Pick(Target::Tape)),
+                    if st.tape_playing {
+                        item("Cassette : arret", Act::Cmd(Command::TapeStop))
+                    } else {
+                        item("Cassette : lecture", Act::Cmd(Command::TapePlay))
+                    },
+                    item("Rembobiner", Act::Cmd(Command::TapeRewind)),
+                    item("Ejecter la cassette", Act::Cmd(Command::EjectTape)),
+                    item("Charger un snapshot", Act::Pick(Target::Snapshot)),
+                    item("Sauver un snapshot", Act::Cmd(Command::SaveSnapshot)),
+                    retour(),
+                ],
+            ),
+            Page::Fixed(PageId::Keyboard) => (
+                "Clavier".into(),
+                vec![
+                    item(format!("Agencement : {}", layout_name(c.layout)), Act::Choice(Field::Layout)),
+                    item(
+                        format!(
+                            "Mode : {}",
+                            if c.kb_mode == KbMode::Symbolic { "symbolique" } else { "positionnel" }
+                        ),
+                        Act::Choice(Field::KbMode),
+                    ),
+                    item(format!("Joystick au clavier : {}", on_off(c.joy_keys)), Act::Choice(Field::JoyKeys)),
+                    retour(),
+                ],
+            ),
+            Page::Fixed(PageId::Video) => (
+                "Video".into(),
+                vec![
+                    item(
+                        format!("Moniteur : {}", if c.monitor == Monitor::Green { "vert" } else { "couleur" }),
+                        Act::Choice(Field::Monitor),
+                    ),
+                    item(format!("Scanlines : {}", on_off(c.scanlines)), Act::Choice(Field::Scanlines)),
+                    retour(),
+                ],
+            ),
+            Page::Fixed(PageId::Audio) => (
+                "Audio".into(),
+                vec![
+                    item(format!("Volume : {}", c.volume), Act::Choice(Field::Volume)),
+                    item(format!("Stereo : {}", on_off(c.stereo)), Act::Choice(Field::Stereo)),
+                    retour(),
+                ],
+            ),
+            Page::Fixed(PageId::System) => (
+                "Systeme".into(),
+                vec![
+                    item("Sauver la configuration", Act::Cmd(Command::SaveConfig)),
+                    item("Quitter", Act::Cmd(Command::Quit)),
+                    retour(),
+                ],
+            ),
+            Page::Picker { dir, entries, .. } => {
+                let mut v = vec![item("..", Act::Up)];
+                v.extend(entries.iter().map(|e| {
+                    let label = if e.is_dir { format!("[{}]", e.name) } else { e.name.clone() };
+                    item(label, Act::Entry(e.clone()))
+                }));
+                (dir.clone(), v)
+            }
+        }
+    }
+
+    /// Titre, libellés, entrée choisie et pied de page pour l'affichage.
+    pub fn view(&self, st: &Status) -> (String, Vec<String>, usize, String) {
+        let (title, items) = self.items(st);
+        let sel = self.stack.last().map_or(0, |s| s.1).min(items.len().saturating_sub(1));
+        let footer = self.note.clone().or(st.message.map(String::from)).unwrap_or_else(|| "F12 : reprendre".into());
+        (title, items.into_iter().map(|i| i.label).collect(), sel, footer)
+    }
+
+    fn open_dir(&mut self, vfs: &mut Vfs, target: Target, dir: String, replace: bool) {
+        match vfs.browse(&dir, target.kind()) {
+            Ok(entries) => {
+                let page = (Page::Picker { target, dir, entries }, 0);
+                if replace {
+                    *self.stack.last_mut().expect("pile non vide") = page;
+                } else {
+                    self.stack.push(page);
+                }
+            }
+            Err(e) => self.note = Some(format!("{dir} : {e:?}")),
+        }
+    }
+
+    /// Traite une touche ; renvoie la commande produite. CD-MNU-002, CD-MNU-003.
+    pub fn handle(&mut self, nav: Nav, st: &Status, vfs: &mut Vfs) -> Option<Command> {
+        let (_, items) = self.items(st);
+        let n = items.len();
+        let top = self.stack.last_mut().expect("pile non vide");
+        top.1 = top.1.min(n.saturating_sub(1));
+        let sel = top.1;
+        match nav {
+            Nav::Up => {
+                top.1 = (sel + n - 1) % n;
+                return None;
+            }
+            Nav::Down => {
+                top.1 = (sel + 1) % n;
+                return None;
+            }
+            _ => {}
+        }
+        self.note = None;
+        let act = &items[sel].act;
+        if let Act::Choice(f) = act {
+            if matches!(nav, Nav::Enter | Nav::Right | Nav::Left) {
+                return Some(Command::Config(cycle(st.config, *f, nav != Nav::Left)));
+            }
+        }
+        if matches!(nav, Nav::Back | Nav::Left) {
+            return self.back();
+        }
+        match act {
+            Act::Open(p) => self.stack.push((Page::Fixed(*p), 0)),
+            Act::Cmd(c) => return Some(c.clone()),
+            Act::Back => return self.back(),
+            Act::Pick(t) => self.open_dir(vfs, *t, t.kind().home(), false),
+            Act::Up => {
+                if let Some((Page::Picker { target, dir, .. }, _)) = self.stack.last() {
+                    let (t, up) = (*target, parent(dir));
+                    self.open_dir(vfs, t, up, true);
+                }
+            }
+            Act::Entry(e) => {
+                let Some((Page::Picker { target, dir, .. }, _)) = self.stack.last() else { return None };
+                let (t, path) = (*target, join(dir, &e.name));
+                if e.is_dir {
+                    self.open_dir(vfs, t, path, true);
+                } else {
+                    self.stack.pop();
+                    return Some(match t {
+                        Target::Disk(d) => Command::InsertDisk(d, path),
+                        Target::Tape => Command::InsertTape(path),
+                        Target::Snapshot => Command::LoadSnapshot(path),
+                        Target::Rom => Command::Config(Config { rom: Some(path), ..st.config.clone() }),
+                        Target::Cartridge => Command::Config(Config { cartridge: Some(path), ..st.config.clone() }),
+                    });
+                }
+            }
+            Act::Choice(_) => {}
+        }
+        None
+    }
+
+    fn back(&mut self) -> Option<Command> {
+        if self.stack.len() > 1 {
+            self.stack.pop();
+            None
+        } else {
+            Some(Command::Resume)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vfs::MemFs;
+    use alloc::boxed::Box;
+    use cpc_core::machine::Model;
+    use platform_api::FileSystem;
+
+    fn fss() -> Vec<Box<dyn FileSystem>> {
+        vec![Box::new(
+            MemFs::new("sd")
+                .with("/cpcrpi/disks/b.dsk", &[0])
+                .with("/cpcrpi/disks/jeux/a.dsk", &[0])
+                .with("/cpcrpi/disks/lisez.txt", &[0])
+                .with("/cpcrpi/roms/cpc6128f.rom", &[0]),
+        )]
+    }
+
+    fn press(m: &mut Menu, cfg: &Config, keys: &[Nav]) -> Option<Command> {
+        let mut fs = fss();
+        let mut out = None;
+        for &k in keys {
+            let st = Status { config: cfg, tape_playing: false, message: None };
+            out = m.handle(k, &st, &mut Vfs { fss: &mut fs });
+        }
+        out
+    }
+
+    fn labels(m: &Menu, cfg: &Config) -> Vec<String> {
+        m.view(&Status { config: cfg, tape_playing: false, message: None }).1
+    }
+
+    /// Vérifie : CD-MNU-001
+    #[test]
+    fn menu_tree() {
+        let cfg = Config::default();
+        let mut m = Menu::new();
+        assert_eq!(labels(&m, &cfg), ["Reprendre", "Machine", "Medias", "Clavier", "Video", "Audio", "Systeme"]);
+        for (i, page) in
+            [PageId::Machine, PageId::Media, PageId::Keyboard, PageId::Video, PageId::Audio, PageId::System]
+                .into_iter()
+                .enumerate()
+        {
+            m.reset();
+            let mut keys = vec![Nav::Down; i + 1];
+            keys.push(Nav::Enter);
+            press(&mut m, &cfg, &keys);
+            assert_eq!(m.page(), Some(page));
+            assert_eq!(labels(&m, &cfg).last().map(String::as_str), Some("Retour"));
+        }
+        m.reset();
+        press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Enter]);
+        assert!(labels(&m, &cfg)[0].starts_with("Disque A : (vide)"));
+    }
+
+    /// Vérifie : CD-MNU-002
+    #[test]
+    fn navigation() {
+        let cfg = Config::default();
+        let mut m = Menu::new();
+        assert_eq!(press(&mut m, &cfg, &[Nav::Enter]), Some(Command::Resume));
+        assert_eq!(press(&mut m, &cfg, &[Nav::Up, Nav::Enter]), None, "haut boucle sur Systeme");
+        assert_eq!(m.page(), Some(PageId::System));
+        assert_eq!(press(&mut m, &cfg, &[Nav::Down, Nav::Enter]), Some(Command::Quit));
+        assert_eq!(press(&mut m, &cfg, &[Nav::Back]), None);
+        assert_eq!(m.page(), Some(PageId::Main));
+        assert_eq!(press(&mut m, &cfg, &[Nav::Back]), Some(Command::Resume), "Échap sur l'accueil : reprendre");
+        // Choix : droite et Entrée avancent, gauche recule
+        m.reset();
+        let c = press(&mut m, &cfg, &[Nav::Down, Nav::Right, Nav::Right]);
+        assert_eq!(m.page(), Some(PageId::Machine));
+        assert_eq!(c, Some(Command::Config(Config { model: Model::Cpc464Plus, ..cfg.clone() })));
+        let c = press(&mut m, &cfg, &[Nav::Left]);
+        assert_eq!(c, Some(Command::Config(Config { model: Model::Cpc664, ..cfg.clone() })));
+        m.reset();
+        let c = press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Down, Nav::Down, Nav::Down, Nav::Enter, Nav::Left]);
+        assert_eq!(c, Some(Command::Config(Config { volume: 7, ..cfg.clone() })));
+    }
+
+    /// Vérifie : CD-MNU-003
+    #[test]
+    fn file_picker() {
+        let cfg = Config::default();
+        let mut m = Menu::new();
+        press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Enter, Nav::Enter]);
+        assert_eq!(labels(&m, &cfg), ["..", "[jeux]", "b.dsk"], "dossiers d'abord, .txt filtré");
+        assert_eq!(m.view(&Status { config: &cfg, tape_playing: false, message: None }).0, "sd:/cpcrpi/disks");
+        let c = press(&mut m, &cfg, &[Nav::Down, Nav::Enter, Nav::Down, Nav::Enter]);
+        assert_eq!(c, Some(Command::InsertDisk(0, "sd:/cpcrpi/disks/jeux/a.dsk".into())));
+        assert_eq!(m.page(), Some(PageId::Media), "retour à la page Médias");
+        // « .. » remonte, Échap referme le navigateur
+        press(&mut m, &cfg, &[Nav::Enter, Nav::Enter]);
+        assert_eq!(labels(&m, &cfg), ["..", "[disks]", "[roms]"]);
+        press(&mut m, &cfg, &[Nav::Back]);
+        assert_eq!(m.page(), Some(PageId::Media));
+        // ROM : la commande porte la nouvelle configuration
+        m.reset();
+        let c = press(&mut m, &cfg, &[Nav::Down, Nav::Enter, Nav::Down, Nav::Enter, Nav::Down, Nav::Enter]);
+        assert_eq!(c, Some(Command::Config(Config { rom: Some("sd:/cpcrpi/roms/cpc6128f.rom".into()), ..cfg })));
+    }
+
+    /// Vérifie : CD-MNU-004
+    #[test]
+    fn commands_only() {
+        let cfg = Config::default();
+        let mut m = Menu::new();
+        // Dossier absent : une note, pas de navigateur
+        let mut empty: Vec<Box<dyn FileSystem>> = vec![Box::new(MemFs::new("sd"))];
+        let st = Status { config: &cfg, tape_playing: true, message: Some("ROM absente") };
+        for k in [Nav::Down, Nav::Down, Nav::Enter] {
+            m.handle(k, &st, &mut Vfs { fss: &mut empty });
+        }
+        assert_eq!(m.view(&st).1[5], "Cassette : arret");
+        assert_eq!(m.view(&st).3, "ROM absente");
+        m.handle(Nav::Enter, &st, &mut Vfs { fss: &mut empty });
+        assert_eq!(m.page(), Some(PageId::Media));
+        assert!(m.view(&st).3.contains("NotFound"));
+        for _ in 0..5 {
+            m.handle(Nav::Down, &st, &mut Vfs { fss: &mut empty });
+        }
+        assert_eq!(m.handle(Nav::Enter, &st, &mut Vfs { fss: &mut empty }), Some(Command::TapeStop));
+    }
+}

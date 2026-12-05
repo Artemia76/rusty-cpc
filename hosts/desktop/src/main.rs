@@ -1,24 +1,30 @@
-//! Frontal PC de CPCRPI (SDL2). Conception : docs/cycle-en-v/04-conception/clavier-desktop.md.
+//! Frontal PC de CPCRPI (SDL2) : implémente `platform-api` et fait tourner la session commune de
+//! l'hyperviseur. Conception : docs/cycle-en-v/04-conception/clavier-desktop.md (CD-DSK) et
+//! hyperviseur.md (CD-DSK-011, CD-DSK-012).
 
+mod fs;
+
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use cpc_core::keys::{char_to_key, SHIFT};
-use cpc_core::machine::{Machine, Model, Roms, FB_H, FB_W};
-use hypervisor::keymap::{positional, HID_MENU_KEY};
-use sdl2::audio::AudioSpecDesired;
+use cpc_core::machine::{Model, FB_H, FB_W};
+use hypervisor::config::model_name;
+use hypervisor::menu::Command;
+use hypervisor::session::{Action, Session};
+use platform_api::{Audio, Clock, FileSystem, Input, InputEvent, Platform, Video};
+use sdl2::audio::{AudioQueue, AudioSpecDesired};
 use sdl2::event::Event;
 use sdl2::pixels::PixelFormatEnum;
 
 const SAMPLE_RATE: u32 = 44_100;
 const FRAME: Duration = Duration::from_micros(19_968);
-const HID_F11: u8 = 0x44;
-const HID_F9: u8 = 0x42;
-/// Au-delà de 150 ms d'audio en attente, la file est vidée. CD-DSK-003.
-const MAX_QUEUED_BYTES: u32 = SAMPLE_RATE * 4 * 150 / 1000;
+const OUT_W: usize = FB_W;
+const OUT_H: usize = FB_H * 2;
 
 struct Options {
-    model: Model,
+    model: Option<Model>,
     media: PathBuf,
     frames: Option<u64>,
     dump: Option<PathBuf>,
@@ -31,10 +37,10 @@ struct Options {
     rom: Option<PathBuf>,
 }
 
-/// CD-DSK-001, CD-DSK-006
+/// CD-DSK-001, CD-DSK-006, CD-DSK-007, CD-DSK-009, CD-DSK-010
 fn parse_args() -> Result<Options, String> {
     let mut o = Options {
-        model: Model::Cpc6128,
+        model: None,
         media: PathBuf::from("media"),
         frames: None,
         dump: None,
@@ -49,11 +55,11 @@ fn parse_args() -> Result<Options, String> {
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
-            "464" => o.model = Model::Cpc464,
-            "664" => o.model = Model::Cpc664,
-            "6128" => o.model = Model::Cpc6128,
-            "464+" => o.model = Model::Cpc464Plus,
-            "6128+" => o.model = Model::Cpc6128Plus,
+            "464" => o.model = Some(Model::Cpc464),
+            "664" => o.model = Some(Model::Cpc664),
+            "6128" => o.model = Some(Model::Cpc6128),
+            "464+" => o.model = Some(Model::Cpc464Plus),
+            "6128+" => o.model = Some(Model::Cpc6128Plus),
             "--cart" => o.cart = Some(it.next().ok_or("--cart F.cpr")?.into()),
             "--rom" => o.rom = Some(it.next().ok_or("--rom F.rom")?.into()),
             "--media" => o.media = it.next().ok_or("--media DIR")?.into(),
@@ -79,14 +85,97 @@ fn parse_args() -> Result<Options, String> {
     Ok(o)
 }
 
-fn rom_name(m: Model) -> &'static str {
-    match m {
-        Model::Cpc464 => "cpc464.rom",
-        Model::Cpc664 => "cpc664.rom",
-        Model::Cpc6128 => "cpc6128.rom",
-        Model::Cpc464Plus | Model::Cpc6128Plus => "",
+// ---------------------------------------------------------------- plate-forme (CD-DSK-011)
+
+struct DesktopVideo {
+    buf: Vec<u32>,
+}
+impl Video for DesktopVideo {
+    fn size(&self) -> (usize, usize) {
+        (OUT_W, OUT_H)
+    }
+    fn back_buffer(&mut self) -> &mut [u32] {
+        &mut self.buf
+    }
+    /// L'image est envoyée à SDL par la boucle principale.
+    fn present(&mut self) {}
+}
+
+/// File audio SDL en i16 stéréo. CD-DSK-003.
+struct DesktopAudio {
+    queue: AudioQueue<i16>,
+}
+impl Audio for DesktopAudio {
+    fn sample_rate(&self) -> u32 {
+        SAMPLE_RATE
+    }
+    fn push(&mut self, frames: &[[i16; 2]]) -> usize {
+        let flat: Vec<i16> = frames.iter().flatten().copied().collect();
+        match self.queue.queue_audio(&flat) {
+            Ok(()) => frames.len(),
+            Err(_) => 0,
+        }
+    }
+    fn queued(&self) -> usize {
+        self.queue.size() as usize / 4
     }
 }
+
+#[derive(Default)]
+struct DesktopInput(VecDeque<InputEvent>);
+impl Input for DesktopInput {
+    fn poll(&mut self) -> Option<InputEvent> {
+        self.0.pop_front()
+    }
+}
+
+struct DesktopClock(Instant);
+impl Clock for DesktopClock {
+    fn micros(&self) -> u64 {
+        self.0.elapsed().as_micros() as u64
+    }
+    fn sleep_until(&mut self, us: u64) {
+        let now = self.micros();
+        if us > now {
+            std::thread::sleep(Duration::from_micros(us - now));
+        }
+    }
+}
+
+struct Desktop {
+    video: DesktopVideo,
+    audio: DesktopAudio,
+    input: DesktopInput,
+    clock: DesktopClock,
+    fss: Vec<Box<dyn FileSystem>>,
+}
+
+impl Platform for Desktop {
+    type V = DesktopVideo;
+    type A = DesktopAudio;
+    type I = DesktopInput;
+    type C = DesktopClock;
+    fn video(&mut self) -> &mut DesktopVideo {
+        &mut self.video
+    }
+    fn audio(&mut self) -> &mut DesktopAudio {
+        &mut self.audio
+    }
+    fn input(&mut self) -> &mut DesktopInput {
+        &mut self.input
+    }
+    fn clock(&mut self) -> &mut DesktopClock {
+        &mut self.clock
+    }
+    fn filesystems(&mut self) -> &mut Vec<Box<dyn FileSystem>> {
+        &mut self.fss
+    }
+    fn reboot(&mut self) -> ! {
+        std::process::exit(0)
+    }
+}
+
+// ---------------------------------------------------------------- outils de test (CD-DSK-006)
 
 /// Saisie automatique : une touche par séquence de 6 trames (3 appuyée, 3 relâchée).
 struct Typist {
@@ -94,22 +183,25 @@ struct Typist {
 }
 
 impl Typist {
-    /// Appelé à chaque trame à partir de `start` (2,5 s après le démarrage).
-    fn tick(&mut self, m: &mut Machine, frame: u64) {
+    /// Appelé à chaque trame émulée, à partir de la 125e (2,5 s après le démarrage).
+    fn tick(&mut self, keys: &mut [u8; 10], frame: u64) {
         const START: u64 = 125;
+        *keys = [0; 10];
         if frame < START || self.chars.is_empty() {
             return;
         }
         let idx = ((frame - START) / 6) as usize;
-        let phase = (frame - START) % 6;
         let Some(&c) = self.chars.get(idx) else {
             self.chars.clear();
             return;
         };
         if let Some((l, b, shift)) = char_to_key(c) {
-            let down = phase < 3;
-            m.key(l, b, down);
-            m.key(SHIFT.0, SHIFT.1, down && shift);
+            if (frame - START) % 6 < 3 {
+                keys[l as usize] |= 1 << b;
+                if shift {
+                    keys[SHIFT.0 as usize] |= 1 << SHIFT.1;
+                }
+            }
         }
     }
 }
@@ -124,154 +216,105 @@ fn write_ppm(path: &PathBuf, fb: &[u32]) -> std::io::Result<()> {
     std::fs::write(path, out)
 }
 
-fn read(path: &PathBuf) -> Result<Vec<u8>, String> {
-    std::fs::read(path).map_err(|e| format!("{} : {e}", path.display()))
-}
-
-/// Médias de la ligne de commande. CD-DSK-007.
-fn insert_media(m: &mut Machine, opt: &Options) -> Result<(), String> {
-    use cpc_formats::{dsk::Disk, sna::SnaState, tzx};
-    for (drive, path) in opt.disks.iter().enumerate() {
-        if let Some(p) = path {
-            let d = Disk::parse(&read(p)?).map_err(|e| format!("{} : {e:?}", p.display()))?;
-            m.insert_disk(drive, d);
-        }
-    }
-    if let Some(p) = &opt.tape {
-        let t = tzx::parse(&read(p)?).map_err(|e| format!("{} : {e:?}", p.display()))?;
-        m.insert_tape(t);
-    }
-    if let Some(p) = &opt.sna {
-        let s = SnaState::parse(&read(p)?).map_err(|e| format!("{} : {e:?}", p.display()))?;
-        m.restore(&s);
-    }
-    Ok(())
-}
-
-/// Sortie : disques modifiés réécrits en EDSK, snapshot demandé. CD-DSK-008.
-fn save_media(m: &mut Machine, opt: &Options) -> Result<(), String> {
-    for (drive, path) in opt.disks.iter().enumerate() {
-        if let (Some(p), Some(d)) = (path, m.eject_disk(drive)) {
-            if d.modified {
-                std::fs::write(p, d.to_edsk()).map_err(|e| format!("{} : {e}", p.display()))?;
-                println!("disque enregistré : {}", p.display());
-            }
-        }
-    }
-    if let Some(p) = &opt.save_sna {
-        std::fs::write(p, m.snapshot().to_bytes()).map_err(|e| format!("{} : {e}", p.display()))?;
-        println!("snapshot enregistré : {}", p.display());
-    }
-    Ok(())
-}
-
 fn main() -> Result<(), String> {
     let opt = parse_args()?;
-    let mut m = if opt.model.profile().plus {
-        // CD-DSK-009 : cartouche donnée, sinon la cartouche système de media/cartridges/
-        let path = opt.cart.clone().unwrap_or_else(|| opt.media.join("cartridges/AmstradPlus.f4.cpr"));
-        let cart = cpc_formats::cpr::Cartridge::parse(&read(&path)?)
-            .map_err(|e| format!("{} : {e:?}", path.display()))?;
-        Machine::new(opt.model, &Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) }, SAMPLE_RATE)
-    } else {
-        // CD-DSK-010 : ROM OS + BASIC donnée (version française, espagnole…), sinon celle du modèle
-        let rom = opt.rom.clone().unwrap_or_else(|| opt.media.join("roms").join(rom_name(opt.model)));
-        let os = read(&rom)?;
-        let ams = std::fs::read(opt.media.join("roms/amsdos.rom")).ok();
-        Machine::new(opt.model, &Roms { os_basic: &os, amsdos: ams.as_deref(), cartridge: None }, SAMPLE_RATE)
-    };
-    insert_media(&mut m, &opt)?;
-
     let sdl = sdl2::init()?;
-    let video = sdl.video()?;
     let audio = sdl.audio()?;
-    let title = |paused: bool| {
-        format!(
-            "CPCRPI — {:?}{}   [F9 rembobiner, F11 reset, F12 pause]",
-            opt.model,
-            if paused { " (pause)" } else { "" }
-        )
-    };
-    // CD-DSK-002
-    let window = video
-        .window(&title(false), FB_W as u32, FB_H as u32 * 2)
-        .position_centered()
-        .resizable()
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut canvas = window.into_canvas().build().map_err(|e| e.to_string())?;
-    canvas
-        .set_logical_size(FB_W as u32, FB_H as u32 * 2)
-        .map_err(|e| e.to_string())?;
-    let tc = canvas.texture_creator();
-    let mut tex = tc
-        .create_texture_streaming(PixelFormatEnum::ARGB8888, FB_W as u32, FB_H as u32)
-        .map_err(|e| e.to_string())?;
     // CD-DSK-003
     let queue = audio.open_queue::<i16, _>(
         None,
         &AudioSpecDesired { freq: Some(SAMPLE_RATE as i32), channels: Some(2), samples: Some(1024) },
     )?;
     queue.resume();
+    let mut p = Desktop {
+        video: DesktopVideo { buf: vec![0; OUT_W * OUT_H] },
+        audio: DesktopAudio { queue },
+        input: DesktopInput::default(),
+        clock: DesktopClock(Instant::now()),
+        fss: vec![Box::new(fs::SdFs { media: opt.media.clone() }), Box::new(fs::HostFs)],
+    };
+
+    // CD-DSK-012 : la ligne de commande remplace la configuration enregistrée
+    let mut cfg = Session::load_config(&mut p);
+    if let Some(m) = opt.model {
+        cfg.model = m;
+    }
+    if let Some(r) = &opt.rom {
+        cfg.rom = Some(fs::file_url(r));
+    }
+    if let Some(c) = &opt.cart {
+        cfg.cartridge = Some(fs::file_url(c));
+    }
+    if let Some(d) = &opt.disks[0] {
+        cfg.disk_a = Some(fs::file_url(d));
+    }
+    if let Some(d) = &opt.disks[1] {
+        cfg.disk_b = Some(fs::file_url(d));
+    }
+    if let Some(t) = &opt.tape {
+        cfg.tape = Some(fs::file_url(t));
+    }
+    let mut s = Session::new(&mut p, cfg)?;
+    if let Some(m) = s.message() {
+        eprintln!("{m}");
+    }
+    if let Some(f) = &opt.sna {
+        s.apply(&mut p, Command::LoadSnapshot(fs::file_url(f)));
+        if let Some(m) = s.message() {
+            return Err(m.into());
+        }
+    }
+
+    // CD-DSK-002
+    let video = sdl.video()?;
+    let title = format!("CPCRPI — {}   [F12 : menu]", model_name(s.machine.model));
+    let window = video
+        .window(&title, OUT_W as u32, OUT_H as u32)
+        .position_centered()
+        .resizable()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut canvas = window.into_canvas().build().map_err(|e| e.to_string())?;
+    canvas.set_logical_size(OUT_W as u32, OUT_H as u32).map_err(|e| e.to_string())?;
+    let tc = canvas.texture_creator();
+    let mut tex = tc
+        .create_texture_streaming(PixelFormatEnum::ARGB8888, OUT_W as u32, OUT_H as u32)
+        .map_err(|e| e.to_string())?;
 
     let mut events = sdl.event_pump()?;
-    let mut pixels = vec![0u8; FB_W * FB_H * 4];
-    let mut paused = false;
-    let mut frame: u64 = 0;
+    let mut pixels = vec![0u8; OUT_W * OUT_H * 4];
     let mut typist = Typist { chars: opt.type_text.clone().unwrap_or_default().chars().collect() };
     let headless = opt.frames.is_some();
+    let mut frame: u64 = 0;
     let mut next = Instant::now();
 
-    'main: loop {
+    loop {
         for e in events.poll_iter() {
-            match e {
-                Event::Quit { .. } => break 'main,
-                Event::KeyDown { scancode: Some(sc), repeat: false, .. } => {
-                    let hid = sc as i32 as u8;
-                    if hid == HID_MENU_KEY {
-                        paused = !paused;
-                        canvas.window_mut().set_title(&title(paused)).ok();
-                    } else if hid == HID_F11 {
-                        m.reset();
-                    } else if hid == HID_F9 {
-                        m.hw.tape.rewind(0);
-                        m.hw.tape.play();
-                    } else if let Some((l, b)) = positional(hid) {
-                        m.key(l, b, true);
-                    }
+            let ev = match e {
+                Event::Quit { .. } => Some(InputEvent::Quit),
+                Event::KeyDown { scancode: Some(sc), repeat: false, .. } if (sc as i32) < 256 => {
+                    Some(InputEvent::KeyDown(sc as i32 as u8))
                 }
-                Event::KeyUp { scancode: Some(sc), .. } => {
-                    if let Some((l, b)) = positional(sc as i32 as u8) {
-                        m.key(l, b, false);
-                    }
-                }
-                _ => {}
-            }
+                Event::KeyUp { scancode: Some(sc), .. } if (sc as i32) < 256 => Some(InputEvent::KeyUp(sc as i32 as u8)),
+                _ => None,
+            };
+            p.input.0.extend(ev);
         }
-
-        if !paused {
-            typist.tick(&mut m, frame);
-            m.run_frame();
-            frame += 1;
-            let samples = m.take_samples();
-            if queue.size() > MAX_QUEUED_BYTES {
-                queue.clear();
-            }
-            let flat: Vec<i16> = samples.iter().flatten().copied().collect();
-            queue.queue_audio(&flat)?;
-            for (i, p) in m.hw.fb.iter().enumerate() {
-                pixels[i * 4..i * 4 + 4].copy_from_slice(&p.to_le_bytes());
-            }
-            tex.update(None, &pixels, FB_W * 4).map_err(|e| e.to_string())?;
+        typist.tick(&mut s.extra_keys, s.machine.hw.frames);
+        if s.frame(&mut p) == Action::Quit {
+            break;
         }
+        frame += 1;
+        for (i, px) in p.video.buf.iter().enumerate() {
+            pixels[i * 4..i * 4 + 4].copy_from_slice(&px.to_le_bytes());
+        }
+        tex.update(None, &pixels, OUT_W * 4).map_err(|e| e.to_string())?;
         canvas.clear();
         canvas.copy(&tex, None, None)?;
         canvas.present();
 
-        if let Some(n) = opt.frames {
-            if frame >= n {
-                break;
-            }
+        if opt.frames.is_some_and(|n| frame >= n) {
+            break;
         }
         // CD-DSK-004 : cadence de 50 Hz à l'horloge de l'hôte
         if !headless {
@@ -284,9 +327,19 @@ fn main() -> Result<(), String> {
             }
         }
     }
-    if let Some(p) = &opt.dump {
-        write_ppm(p, &m.hw.fb).map_err(|e| format!("{} : {e}", p.display()))?;
-        println!("image enregistrée : {}", p.display());
+
+    if let Some(path) = &opt.dump {
+        write_ppm(path, &s.machine.hw.fb).map_err(|e| format!("{} : {e}", path.display()))?;
+        println!("image enregistrée : {}", path.display());
     }
-    save_media(&mut m, &opt)
+    if let Some(path) = &opt.save_sna {
+        std::fs::write(path, s.machine.snapshot().to_bytes()).map_err(|e| format!("{} : {e}", path.display()))?;
+        println!("snapshot enregistré : {}", path.display());
+    }
+    // CD-DSK-008 / CD-SES-004 : disques modifiés réécrits
+    s.shutdown(&mut p);
+    if let Some(m) = s.message() {
+        eprintln!("{m}");
+    }
+    Ok(())
 }

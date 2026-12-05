@@ -1,0 +1,180 @@
+//! Plate-forme factice pour les tests de l'hyperviseur : entrées scriptées, fichiers en mémoire
+//! ou dossier `media/` réel.
+#![allow(dead_code)]
+
+use hypervisor::session::{Action, Session};
+use platform_api::{Audio, Clock, DirEntry, FileSystem, FsError, Input, InputEvent, Platform, Video};
+use std::collections::VecDeque;
+use std::path::PathBuf;
+
+pub const W: usize = 768;
+pub const H: usize = 560;
+pub const F12: u8 = 0x45;
+pub const UP: u8 = 0x52;
+pub const DOWN: u8 = 0x51;
+pub const ENTER: u8 = 0x28;
+pub const ESC: u8 = 0x29;
+
+pub struct FakeVideo {
+    pub buf: Vec<u32>,
+    pub presented: u64,
+}
+impl Video for FakeVideo {
+    fn size(&self) -> (usize, usize) {
+        (W, H)
+    }
+    fn back_buffer(&mut self) -> &mut [u32] {
+        &mut self.buf
+    }
+    fn present(&mut self) {
+        self.presented += 1;
+    }
+}
+
+#[derive(Default)]
+pub struct FakeAudio {
+    pub pushed: usize,
+}
+impl Audio for FakeAudio {
+    fn sample_rate(&self) -> u32 {
+        44_100
+    }
+    fn push(&mut self, frames: &[[i16; 2]]) -> usize {
+        self.pushed += frames.len();
+        frames.len()
+    }
+    fn queued(&self) -> usize {
+        0
+    }
+}
+
+#[derive(Default)]
+pub struct FakeInput(pub VecDeque<InputEvent>);
+impl Input for FakeInput {
+    fn poll(&mut self) -> Option<InputEvent> {
+        self.0.pop_front()
+    }
+}
+
+#[derive(Default)]
+pub struct FakeClock(u64);
+impl Clock for FakeClock {
+    fn micros(&self) -> u64 {
+        self.0
+    }
+    fn sleep_until(&mut self, us: u64) {
+        self.0 = us;
+    }
+}
+
+/// Le dossier `media/` du dépôt monté comme `sd:/cpcrpi/` (comme le frontal PC).
+pub struct MediaFs(pub PathBuf);
+impl MediaFs {
+    pub fn repo() -> Self {
+        MediaFs(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../media"))
+    }
+    fn host(&self, path: &str) -> Result<PathBuf, FsError> {
+        let rest = path.strip_prefix("/cpcrpi").ok_or(FsError::NotFound)?;
+        Ok(self.0.join(rest.trim_start_matches('/')))
+    }
+}
+impl FileSystem for MediaFs {
+    fn scheme(&self) -> &str {
+        "sd"
+    }
+    fn list(&mut self, path: &str) -> Result<Vec<DirEntry>, FsError> {
+        let rd = std::fs::read_dir(self.host(path)?).map_err(|_| FsError::NotFound)?;
+        Ok(rd
+            .flatten()
+            .map(|e| DirEntry {
+                name: e.file_name().to_string_lossy().into(),
+                is_dir: e.path().is_dir(),
+                size: e.metadata().map(|m| m.len()).unwrap_or(0),
+            })
+            .collect())
+    }
+    fn read(&mut self, path: &str) -> Result<Vec<u8>, FsError> {
+        std::fs::read(self.host(path)?).map_err(|_| FsError::NotFound)
+    }
+    fn write(&mut self, _path: &str, _data: &[u8]) -> Result<(), FsError> {
+        Err(FsError::Unsupported) // les tests ne modifient jamais media/
+    }
+}
+
+pub struct FakePlatform {
+    pub video: FakeVideo,
+    pub audio: FakeAudio,
+    pub input: FakeInput,
+    pub clock: FakeClock,
+    pub fss: Vec<Box<dyn FileSystem>>,
+}
+
+impl FakePlatform {
+    pub fn new(fs: Box<dyn FileSystem>) -> Self {
+        FakePlatform {
+            video: FakeVideo { buf: vec![0; W * H], presented: 0 },
+            audio: FakeAudio::default(),
+            input: FakeInput::default(),
+            clock: FakeClock::default(),
+            fss: vec![fs],
+        }
+    }
+
+    pub fn keys(&mut self, hids: &[u8]) {
+        for &k in hids {
+            self.input.0.push_back(InputEvent::KeyDown(k));
+            self.input.0.push_back(InputEvent::KeyUp(k));
+        }
+    }
+
+    pub fn read(&mut self, path: &str) -> Option<Vec<u8>> {
+        self.fss[0].read(path).ok()
+    }
+}
+
+impl Platform for FakePlatform {
+    type V = FakeVideo;
+    type A = FakeAudio;
+    type I = FakeInput;
+    type C = FakeClock;
+    fn video(&mut self) -> &mut FakeVideo {
+        &mut self.video
+    }
+    fn audio(&mut self) -> &mut FakeAudio {
+        &mut self.audio
+    }
+    fn input(&mut self) -> &mut FakeInput {
+        &mut self.input
+    }
+    fn clock(&mut self) -> &mut FakeClock {
+        &mut self.clock
+    }
+    fn filesystems(&mut self) -> &mut Vec<Box<dyn FileSystem>> {
+        &mut self.fss
+    }
+    fn reboot(&mut self) -> ! {
+        panic!("redémarrage demandé")
+    }
+}
+
+/// `n` trames ; panique si la session demande à quitter.
+pub fn frames(s: &mut Session, p: &mut FakePlatform, n: usize) {
+    for _ in 0..n {
+        assert_eq!(s.frame(p), Action::Continue);
+    }
+}
+
+/// Une touche de l'hôte : 3 trames appuyée, 3 relâchée (avec SHIFT de l'hôte si demandé).
+pub fn host_key(s: &mut Session, p: &mut FakePlatform, hid: u8, shift: bool) {
+    const LSHIFT: u8 = 0xE1;
+    if shift {
+        p.input.0.push_back(InputEvent::KeyDown(LSHIFT));
+    }
+    p.input.0.push_back(InputEvent::KeyDown(hid));
+    frames(s, p, 3);
+    p.input.0.push_back(InputEvent::KeyUp(hid));
+    if shift {
+        p.input.0.push_back(InputEvent::KeyUp(LSHIFT));
+    }
+    frames(s, p, 3);
+}
