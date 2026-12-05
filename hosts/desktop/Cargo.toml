@@ -4,7 +4,6 @@ description = "Émulateur Amstrad CPC 464, 664, 6128, 464+ et 6128+"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
-homepage = "https://github.com/Artemia76/rusty-cpc"
 repository = "https://github.com/Artemia76/rusty-cpc"
 build = "build.rs"
 
