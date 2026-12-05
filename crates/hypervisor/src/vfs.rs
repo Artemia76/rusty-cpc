@@ -106,6 +106,31 @@ impl Kind {
     }
 }
 
+/// Deux noms de fichiers sont-ils les faces d'un même jeu ? CD-VFS-006.
+fn same_game(a: &str, b: &str) -> bool {
+    let a: Vec<char> = a.chars().map(|c| c.to_ascii_lowercase()).collect();
+    let b: Vec<char> = b.chars().map(|c| c.to_ascii_lowercase()).collect();
+    let pre = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    if pre == a.len() && pre == b.len() {
+        return true;
+    }
+    let max_suf = a.len().min(b.len()) - pre;
+    let suf = a.iter().rev().zip(b.iter().rev()).take(max_suf).take_while(|(x, y)| x == y).count();
+    pre >= 3 && (1..=3).contains(&(a.len() - pre - suf)) && (1..=3).contains(&(b.len() - pre - suf))
+}
+
+/// Face suivante d'un même jeu parmi `names` (le nom courant compris), en boucle. CD-VFS-006.
+pub fn next_side(names: &[String], current: &str) -> Option<String> {
+    let mut sides: Vec<&String> = names.iter().filter(|n| same_game(n, current)).collect();
+    sides.sort_by_key(|n| n.to_ascii_lowercase());
+    sides.dedup();
+    if sides.len() < 2 {
+        return None;
+    }
+    let i = sides.iter().position(|n| n.as_str() == current).unwrap_or(sides.len() - 1);
+    Some(sides[(i + 1) % sides.len()].clone())
+}
+
 /// Les systèmes de fichiers montés par la plate-forme.
 pub struct Vfs<'a> {
     pub fss: &'a mut Vec<Box<dyn FileSystem>>,
@@ -377,6 +402,27 @@ mod tests {
         assert_eq!(vfs.resolve("sd:/rusty-cpc/tapes/Pack.ZIP", Kind::Tape).unwrap(), "sd:/rusty-cpc/tapes/Pack.ZIP/cassettes/b.cdt");
         assert_eq!(vfs.resolve("sd:/rusty-cpc/tapes/Pack.ZIP", Kind::Snapshot), Err(FsError::NotFound));
         assert_eq!(vfs.resolve("sd:/rusty-cpc/disks/a.dsk", Kind::Disk).unwrap(), "sd:/rusty-cpc/disks/a.dsk");
+    }
+
+    /// Vérifie : CD-VFS-006
+    #[test]
+    fn disk_sides() {
+        let v = |l: &[&str]| l.iter().map(|s| String::from(*s)).collect::<Vec<_>>();
+        let pdt = v(&[
+            "Le Passager Du Temps (F) (Face B) (1987) [Original].dsk",
+            "Le Passager Du Temps (F) (Face A) (1987) [Original].dsk",
+            "Sorcery.dsk",
+        ]);
+        assert_eq!(next_side(&pdt, &pdt[1]).as_deref(), Some(pdt[0].as_str()), "A → B");
+        assert_eq!(next_side(&pdt, &pdt[0]).as_deref(), Some(pdt[1].as_str()), "B → A");
+        assert_eq!(next_side(&pdt, "Sorcery.dsk"), None, "pas de voisin");
+        let chip = v(&["Chip (Disk 1 of 3).dsk", "Chip (Disk 3 of 3).dsk", "Chip (Disk 2 of 3).DSK", "Chuckie.dsk"]);
+        assert_eq!(next_side(&chip, "Chip (Disk 1 of 3).dsk").as_deref(), Some("Chip (Disk 2 of 3).DSK"));
+        assert_eq!(next_side(&chip, "Chip (Disk 2 of 3).DSK").as_deref(), Some("Chip (Disk 3 of 3).dsk"));
+        assert_eq!(next_side(&chip, "Chip (Disk 3 of 3).dsk").as_deref(), Some("Chip (Disk 1 of 3).dsk"), "en boucle");
+        assert_eq!(next_side(&v(&["jeu_a.dsk", "jeu_b.dsk"]), "jeu_b.dsk").as_deref(), Some("jeu_a.dsk"));
+        assert_eq!(next_side(&v(&["Ant.dsk", "Bat.dsk"]), "Ant.dsk"), None, "début commun trop court");
+        assert_eq!(next_side(&v(&["Barbarian.dsk", "Barbarian II.dsk"]), "Barbarian.dsk"), None, "suite, pas une face");
     }
 
     /// Vérifie : CD-VFS-002
