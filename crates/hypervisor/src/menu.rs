@@ -1,8 +1,9 @@
 //! Menus de l'hyperviseur : machine à états qui produit des commandes.
 //! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-MNU).
 
-use crate::config::{layout_name, model_name, Config, KbMode, Layout, Monitor, LAYOUTS, MODELS};
+use crate::config::{layout_name, model_name, rom_slots, Config, KbMode, Layout, Monitor, LAYOUTS, MODELS};
 use crate::vfs::{file_name, join, parent, Kind, Vfs};
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
@@ -24,8 +25,8 @@ pub enum Nav {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Resume,
-    /// Nouvelle configuration (réglages, ROM, cartouche, modèle).
-    Config(Config),
+    /// Nouvelle configuration (réglages, ROM, cartouche, modèle, slots).
+    Config(Box<Config>),
     Reset,
     PowerOn,
     InsertDisk(usize, String),
@@ -71,6 +72,8 @@ pub enum Target {
     Snapshot,
     Rom,
     Cartridge,
+    /// Slot de ROM d'extension (CD-MNU-005).
+    Slot(usize),
 }
 
 impl Target {
@@ -79,7 +82,7 @@ impl Target {
             Target::Disk(_) => Kind::Disk,
             Target::Tape => Kind::Tape,
             Target::Snapshot => Kind::Snapshot,
-            Target::Rom => Kind::Rom,
+            Target::Rom | Target::Slot(_) => Kind::Rom,
             Target::Cartridge => Kind::Cartridge,
         }
     }
@@ -111,6 +114,8 @@ pub enum PageId {
     System,
     /// Liste des raccourcis (CD-HOT-003).
     Help,
+    /// ROMs d'extension (CD-MNU-005).
+    Roms,
 }
 
 /// Raccourcis affichés par la page d'aide (CD-HOT-003).
@@ -143,6 +148,8 @@ enum Act {
     Back,
     /// Entrée du navigateur : `..` ou un nom.
     Up,
+    /// Navigateur d'un slot : le vider (CD-MNU-005).
+    ClearSlot,
     Entry(DirEntry),
     /// Ligne d'état, sans action.
     Info,
@@ -250,12 +257,13 @@ impl Menu {
                 vec![
                     item(format!("Modele : {}", model_name(c.model)), Act::Choice(Field::Model)),
                     item(format!("ROM : {}", c.rom.as_deref().map_or("(du modele)", file_name)), Act::Pick(Target::Rom)),
-                    item("ROM du modele", Act::Cmd(Command::Config(Config { rom: None, ..c.clone() }))),
+                    item("ROM du modele", Act::Cmd(Command::Config(Box::new(Config { rom: None, ..c.clone() })))),
+                    item("ROMs d'extension", Act::Open(PageId::Roms)),
                     item(
                         format!("Cartouche : {}", c.cartridge.as_deref().map_or("(systeme)", file_name)),
                         Act::Pick(Target::Cartridge),
                     ),
-                    item("Cartouche systeme", Act::Cmd(Command::Config(Config { cartridge: None, ..c.clone() }))),
+                    item("Cartouche systeme", Act::Cmd(Command::Config(Box::new(Config { cartridge: None, ..c.clone() })))),
                     item("Mise sous tension", Act::Cmd(Command::PowerOn)),
                     item("Reset", Act::Cmd(Command::Reset)),
                     retour(),
@@ -350,13 +358,36 @@ impl Menu {
                     retour(),
                 ],
             ),
+            Page::Fixed(PageId::Roms) => {
+                let n = rom_slots(c.model);
+                let mut v: Vec<Item> = (0..n)
+                    .map(|i| {
+                        let name = match (&c.ext_roms[i], i) {
+                            (Some(p), _) => String::from(file_name(p)),
+                            (None, 0) => "BASIC".into(),
+                            (None, 7) if c.model.profile().fdc => "AMSDOS".into(),
+                            (None, _) => "(vide)".into(),
+                        };
+                        item(format!("Slot {i:>2} : {name}"), Act::Pick(Target::Slot(i)))
+                    })
+                    .collect();
+                if n == 0 {
+                    v.push(item("Plus : ROMs de la cartouche", Act::Info));
+                }
+                v.push(item("Mise sous tension", Act::Cmd(Command::PowerOn)));
+                v.push(retour());
+                ("ROMs d'extension".into(), v)
+            }
             Page::Fixed(PageId::Help) => {
                 let mut v: Vec<Item> = HELP.iter().map(|&l| item(l, Act::Info)).collect();
                 v.push(retour());
                 ("Raccourcis".into(), v)
             }
-            Page::Picker { dir, entries, .. } => {
+            Page::Picker { target, dir, entries } => {
                 let mut v = vec![item("..", Act::Up)];
+                if let Target::Slot(_) = target {
+                    v.insert(0, item("(vider le slot)", Act::ClearSlot));
+                }
                 v.extend(entries.iter().map(|e| {
                     let label = if e.is_dir { format!("[{}]", e.name) } else { e.name.clone() };
                     item(label, Act::Entry(e.clone()))
@@ -410,7 +441,7 @@ impl Menu {
         let act = &items[sel].act;
         if let Act::Choice(f) = act {
             if matches!(nav, Nav::Enter | Nav::Right | Nav::Left) {
-                return Some(Command::Config(cycle(st.config, *f, nav != Nav::Left)));
+                return Some(Command::Config(Box::new(cycle(st.config, *f, nav != Nav::Left))));
             }
         }
         if matches!(nav, Nav::Back | Nav::Left) {
@@ -421,6 +452,15 @@ impl Menu {
             Act::Cmd(c) => return Some(c.clone()),
             Act::Back => return self.back(),
             Act::Pick(t) => self.open_dir(vfs, *t, t.kind().home(), false),
+            Act::ClearSlot => {
+                if let Some((Page::Picker { target: Target::Slot(n), .. }, _)) = self.stack.last() {
+                    let n = *n;
+                    self.stack.pop();
+                    let mut c = st.config.clone();
+                    c.ext_roms[n] = None;
+                    return Some(Command::Config(Box::new(c)));
+                }
+            }
             Act::Up => {
                 if let Some((Page::Picker { target, dir, .. }, _)) = self.stack.last() {
                     let (t, up) = (*target, parent(dir));
@@ -438,8 +478,13 @@ impl Menu {
                         Target::Disk(d) => Command::InsertDisk(d, path),
                         Target::Tape => Command::InsertTape(path),
                         Target::Snapshot => Command::LoadSnapshot(path),
-                        Target::Rom => Command::Config(Config { rom: Some(path), ..st.config.clone() }),
-                        Target::Cartridge => Command::Config(Config { cartridge: Some(path), ..st.config.clone() }),
+                        Target::Rom => Command::Config(Box::new(Config { rom: Some(path), ..st.config.clone() })),
+                        Target::Cartridge => Command::Config(Box::new(Config { cartridge: Some(path), ..st.config.clone() })),
+                        Target::Slot(n) => {
+                            let mut c = st.config.clone();
+                            c.ext_roms[n] = Some(path);
+                            Command::Config(Box::new(c))
+                        }
                     });
                 }
             }
@@ -462,7 +507,6 @@ impl Menu {
 mod tests {
     use super::*;
     use crate::vfs::MemFs;
-    use alloc::boxed::Box;
     use cpc_core::machine::Model;
     use platform_api::FileSystem;
 
@@ -529,12 +573,12 @@ mod tests {
         m.reset();
         let c = press(&mut m, &cfg, &[Nav::Down, Nav::Right, Nav::Right]);
         assert_eq!(m.page(), Some(PageId::Machine));
-        assert_eq!(c, Some(Command::Config(Config { model: Model::Cpc464Plus, ..cfg.clone() })));
+        assert_eq!(c, Some(Command::Config(Box::new(Config { model: Model::Cpc464Plus, ..cfg.clone() }))));
         let c = press(&mut m, &cfg, &[Nav::Left]);
-        assert_eq!(c, Some(Command::Config(Config { model: Model::Cpc664, ..cfg.clone() })));
+        assert_eq!(c, Some(Command::Config(Box::new(Config { model: Model::Cpc664, ..cfg.clone() }))));
         m.reset();
         let c = press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Down, Nav::Down, Nav::Down, Nav::Enter, Nav::Left]);
-        assert_eq!(c, Some(Command::Config(Config { volume: 7, ..cfg.clone() })));
+        assert_eq!(c, Some(Command::Config(Box::new(Config { volume: 7, ..cfg.clone() }))));
     }
 
     /// Vérifie : CD-MNU-003
@@ -556,7 +600,37 @@ mod tests {
         // ROM : la commande porte la nouvelle configuration
         m.reset();
         let c = press(&mut m, &cfg, &[Nav::Down, Nav::Enter, Nav::Down, Nav::Enter, Nav::Down, Nav::Enter]);
-        assert_eq!(c, Some(Command::Config(Config { rom: Some("sd:/cpcrpi/roms/cpc6128f.rom".into()), ..cfg })));
+        assert_eq!(c, Some(Command::Config(Box::new(Config { rom: Some("sd:/cpcrpi/roms/cpc6128f.rom".into()), ..cfg }))));
+    }
+
+    /// Vérifie : CD-MNU-005
+    #[test]
+    fn rom_slots_page() {
+        let cfg = Config::default(); // 6128
+        let mut m = Menu::new();
+        press(&mut m, &cfg, &[Nav::Down, Nav::Enter, Nav::Down, Nav::Down, Nav::Down, Nav::Enter]);
+        assert_eq!(m.page(), Some(PageId::Roms));
+        let l = labels(&m, &cfg);
+        assert_eq!(l.len(), 16 + 2);
+        assert_eq!((l[0].as_str(), l[7].as_str(), l[5].as_str()), ("Slot  0 : BASIC", "Slot  7 : AMSDOS", "Slot  5 : (vide)"));
+        assert_eq!(l[16], "Mise sous tension");
+        // Slot 5 : navigateur des ROMs, « (vider le slot) » en tête
+        press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Down, Nav::Down, Nav::Down, Nav::Enter]);
+        assert_eq!(labels(&m, &cfg), ["(vider le slot)", "..", "cpc6128f.rom"]);
+        let c = press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Enter]).unwrap();
+        assert_eq!(m.page(), Some(PageId::Roms), "retour à la page des slots");
+        let Command::Config(c) = c else { panic!("{c:?}") };
+        assert_eq!(c.ext_roms[5].as_deref(), Some("sd:/cpcrpi/roms/cpc6128f.rom"));
+        assert_eq!(labels(&m, &c)[5], "Slot  5 : cpc6128f.rom");
+        // Vider : défaut rendu
+        let Some(Command::Config(c2)) = press(&mut m, &c, &[Nav::Enter, Nav::Enter]) else { panic!() };
+        assert_eq!(c2.ext_roms[5], None);
+        // 464 : 8 slots, slot 7 sans AMSDOS ; Plus : ROMs de la cartouche
+        let c464 = Config { model: Model::Cpc464, ..Config::default() };
+        let l = labels(&m, &c464);
+        assert_eq!((l.len(), l[7].as_str()), (8 + 2, "Slot  7 : (vide)"));
+        let plus = Config { model: Model::Cpc6128Plus, ..Config::default() };
+        assert_eq!(labels(&m, &plus), ["Plus : ROMs de la cartouche", "Mise sous tension", "Retour"]);
     }
 
     /// Vérifie : CD-HOT-003

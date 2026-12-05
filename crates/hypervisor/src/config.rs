@@ -39,6 +39,8 @@ pub struct Config {
     pub rom: Option<String>,
     /// Cartouche des Plus à la place de la cartouche système (chemin VFS).
     pub cartridge: Option<String>,
+    /// ROMs d'extension par slot (0 à 15), à la place du défaut (0 : BASIC, 7 : AMSDOS). CD-SES-007.
+    pub ext_roms: [Option<String>; 16],
     pub disk_a: Option<String>,
     pub disk_b: Option<String>,
     pub tape: Option<String>,
@@ -63,6 +65,7 @@ impl Default for Config {
             model: Model::Cpc6128,
             rom: None,
             cartridge: None,
+            ext_roms: Default::default(),
             disk_a: None,
             disk_b: None,
             tape: None,
@@ -90,6 +93,16 @@ pub fn model_name(m: Model) -> &'static str {
         Model::Cpc6128 => "6128",
         Model::Cpc464Plus => "464+",
         Model::Cpc6128Plus => "6128+",
+    }
+}
+
+/// Slots de ROM d'extension vus par le firmware du modèle : 0-7 sur le 464, 0-15 sur le 664
+/// et le 6128, aucun sur les Plus (ROMs de la cartouche). CD-SES-007.
+pub fn rom_slots(m: Model) -> usize {
+    match m {
+        Model::Cpc464 => 8,
+        Model::Cpc664 | Model::Cpc6128 => 16,
+        Model::Cpc464Plus | Model::Cpc6128Plus => 0,
     }
 }
 
@@ -157,6 +170,11 @@ impl Config {
                 }
                 ("machine", "rom") => c.rom = path(v),
                 ("machine", "cartridge") => c.cartridge = path(v),
+                ("roms", k) => {
+                    if let Some(n) = k.strip_prefix("slot").and_then(|n| n.parse::<usize>().ok()).filter(|&n| n < 16) {
+                        c.ext_roms[n] = path(v);
+                    }
+                }
                 ("media", "disk_a") => c.disk_a = path(v),
                 ("media", "disk_b") => c.disk_b = path(v),
                 ("media", "tape") => c.tape = path(v),
@@ -193,9 +211,16 @@ impl Config {
     /// Texte INI. CD-CFG-001.
     pub fn to_ini(&self) -> String {
         let o = |p: &Option<String>| p.clone().unwrap_or_default();
+        let mut roms = String::new();
+        for (n, r) in self.ext_roms.iter().enumerate() {
+            if let Some(r) = r {
+                roms += &format!("slot{n} = {r}\n");
+            }
+        }
         format!(
             "; CPCRPI — configuration\n\
              [machine]\nmodel = {}\nrom = {}\ncartridge = {}\n\n\
+             [roms]\n{}\n\
              [media]\ndisk_a = {}\ndisk_b = {}\ntape = {}\n\n\
              [keyboard]\nlayout = {}\nmode = {}\njoystick_keys = {}\n\n\
              [video]\nmonitor = {}\nscanlines = {}\nscale = {}\nfullscreen = {}\n\n\
@@ -203,6 +228,7 @@ impl Config {
             model_name(self.model),
             o(&self.rom),
             o(&self.cartridge),
+            roms,
             o(&self.disk_a),
             o(&self.disk_b),
             o(&self.tape),
@@ -237,6 +263,7 @@ mod tests {
             model: Model::Cpc464Plus,
             rom: Some("sd:/cpcrpi/roms/cpc6128f.rom".into()),
             cartridge: Some("sd:/cpcrpi/cartridges/plus_en.cpr".into()),
+            ext_roms: core::array::from_fn(|n| [3, 7, 15].contains(&n).then(|| format!("sd:/cpcrpi/roms/r{n}.rom"))),
             disk_a: Some("sd:/cpcrpi/disks/Sorcery.dsk".into()),
             disk_b: None,
             tape: Some("file:/tmp/a b.cdt".into()),
@@ -269,6 +296,9 @@ mod tests {
         assert_eq!(c.kb_mode, KbMode::Symbolic);
         assert_eq!(c.monitor, Monitor::Colour);
         assert_eq!(Config::parse("[video]\nscale = 3\n").scale, 1, "facteur hors 1-2 -> défaut");
+        let r = Config::parse("[roms]\nslot5 = sd:/cpcrpi/roms/maxam.rom\nslot16 = x.rom\nslotx = y.rom\nslot2 =\n");
+        assert_eq!(r.ext_roms[5].as_deref(), Some("sd:/cpcrpi/roms/maxam.rom"));
+        assert_eq!(r.ext_roms.iter().flatten().count(), 1, "slots hors 0-15 ou vides ignorés");
         assert_eq!(Config::parse(""), Config::default());
     }
 

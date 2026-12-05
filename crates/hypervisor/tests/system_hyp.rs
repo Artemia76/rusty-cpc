@@ -202,3 +202,52 @@ fn sys_hyp_002_keypad_operators() {
     assert!(screen.iter().any(|l| l == "print 6*7-2+8/4"), "écran :\n{}", screen.join("\n"));
     assert!(screen.iter().any(|l| l.trim() == "42"), "écran :\n{}", screen.join("\n"));
 }
+
+/// ROM d'arrière-plan de test : son initialisation écrit « ROM TEST OK » par TXT OUTPUT (&BB5A).
+fn test_rom() -> Vec<u8> {
+    let mut r = vec![0u8; 0x4000];
+    r[..9].copy_from_slice(&[0x01, 1, 0, 0, 0x10, 0xC0, 0xC3, 0x20, 0xC0]); // type, version, noms, JP init
+    r[0x10..0x18].copy_from_slice(b"TESTRO\xCD\x00"); // « TESTROM », fin de table
+    #[rustfmt::skip]
+    let init = [
+        0xE5,             // PUSH HL
+        0x21, 0x40, 0xC0, // LD HL,message
+        0x7E,             // boucle : LD A,(HL)
+        0xB7,             // OR A
+        0x28, 0x06,       // JR Z,fin
+        0xCD, 0x5A, 0xBB, // CALL TXT OUTPUT
+        0x23,             // INC HL
+        0x18, 0xF6,       // JR boucle
+        0xE1,             // fin : POP HL
+        0x37,             // SCF
+        0xC9,             // RET
+    ];
+    r[0x20..0x20 + init.len()].copy_from_slice(&init);
+    r[0x40..0x40 + 14].copy_from_slice(b" ROM TEST OK\r\n");
+    r
+}
+
+/// Vérifie : SYS-HYP-003 (CD-SES-007)
+#[test]
+fn sys_hyp_003_extension_rom_initialised() {
+    if media("roms/cpc6128.rom").is_none() || media("roms/cpc464.rom").is_none() {
+        return;
+    }
+    let boot_with = |model: Model, slot: usize| {
+        let mut p = FakePlatform::new(Box::new(MediaFs::repo()));
+        p.fss.push(Box::new(hypervisor::vfs::MemFs::new("mem").with("/test.rom", &test_rom())));
+        let mut ext_roms: [Option<String>; 16] = Default::default();
+        ext_roms[slot] = Some("mem:/test.rom".into());
+        let mut s = Session::new(&mut p, Config { model, ext_roms, ..Config::default() }).expect("session");
+        assert!(!s.is_paused(), "{:?}", s.message());
+        boot(&mut s, &mut p);
+        s.machine.screen_text()
+    };
+    let has = |t: &[String]| t.iter().any(|l| l.trim() == "ROM TEST OK");
+    let t = boot_with(Model::Cpc6128, 5);
+    assert!(has(&t), "6128, slot 5 :\n{}", t.join("\n"));
+    let t = boot_with(Model::Cpc464, 5);
+    assert!(has(&t), "464, slot 5 :\n{}", t.join("\n"));
+    let t = boot_with(Model::Cpc464, 9);
+    assert!(!has(&t), "464, slot 9 : ignoré\n{}", t.join("\n"));
+}

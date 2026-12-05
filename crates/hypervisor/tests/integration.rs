@@ -310,3 +310,49 @@ fn int_015_function_key_shortcuts() {
     assert_eq!(s.message(), Some("Plein ecran : non  (F2)"));
     assert!(released(&s), "aucune touche F n'atteint le CPC");
 }
+
+/// Vérifie : INT-016 (CD-SES-007, CD-MNU-005)
+#[test]
+fn int_016_extension_rom_slots() {
+    let mut ext = vec![0u8; 0x4000];
+    ext[..4].copy_from_slice(&[0x01, 0xAB, 0xCD, 0xEF]); // en-tête d'une ROM d'arrière-plan
+    let fs = MemFs::new("sd").with("/cpcrpi/roms/cpc6128.rom", &rom()).with("/cpcrpi/roms/ext.rom", &ext);
+    let mut p = FakePlatform::new(Box::new(fs));
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+    let slot = |s: &mut Session, n: u8| {
+        s.machine.hw.mem.select_upper(n);
+        s.machine.hw.mem.upper_enabled = true;
+        (0..4).map(|i| s.machine.hw.mem.read(0xC000 + i)).collect::<Vec<u8>>()
+    };
+    assert_eq!(slot(&mut s, 5), [0; 4], "slot vide : ROM du BASIC");
+
+    // Machine -> ROMs d'extension -> Slot 5 -> ext.rom, puis « Mise sous tension »
+    p.keys(&[F12, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]);
+    p.keys(&[DOWN; 5]);
+    p.keys(&[ENTER, DOWN, DOWN, DOWN, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.config.ext_roms[5].as_deref(), Some("sd:/cpcrpi/roms/ext.rom"));
+    assert_eq!(slot(&mut s, 5), [0; 4], "effet à la mise sous tension seulement");
+    p.keys(&[DOWN; 11]);
+    p.keys(&[ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert!(!s.is_paused(), "mise sous tension : reprise");
+    assert_eq!(slot(&mut s, 5), [0x01, 0xAB, 0xCD, 0xEF]);
+    assert!(Session::load_config(&mut p).ext_roms[5].is_some(), "enregistré");
+
+    // Vider le slot : défaut rendu à la mise sous tension suivante
+    p.keys(&[F12, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]);
+    p.keys(&[DOWN; 5]);
+    p.keys(&[ENTER, ENTER]);
+    p.keys(&[DOWN; 11]);
+    p.keys(&[ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.config.ext_roms[5], None);
+    assert_eq!(slot(&mut s, 5), [0; 4]);
+
+    // Fichier absent : la machine démarre, le menu affiche le message
+    let cfg = Config { ext_roms: core::array::from_fn(|n| (n == 3).then(|| "sd:/cpcrpi/roms/absente.rom".into())), ..Config::default() };
+    let s = Session::new(&mut p, cfg).unwrap();
+    assert!(s.is_paused());
+    assert!(s.message().unwrap().starts_with("slot 3 : absente.rom"), "{:?}", s.message());
+}

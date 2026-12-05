@@ -68,7 +68,7 @@ Conception : [04-conception/hyperviseur.md](04-conception/hyperviseur.md).
 | ID | Spécification | Exigence | Test |
 |---|---|---|---|
 | SP-HYP-001 | F12 met l'émulation en pause entre deux trames et ouvre un menu dessiné par-dessus l'image gelée ; F12 ou « Reprendre » relance l'émulation sans en altérer l'état. | EX-HYP-001 | INT-009, SYS-HYP-001 |
-| SP-HYP-002 | Le menu Machine choisit le modèle (464, 664, 6128, 464+, 6128+), la ROM de l'OS et la cartouche ; il propose le reset et la remise sous tension. | EX-HYP-002 | INT-009 |
+| SP-HYP-002 | Le menu Machine choisit le modèle (464, 664, 6128, 464+, 6128+), la ROM de l'OS et la cartouche ; il propose le reset et la remise sous tension. Il place des ROMs d'extension dans les slots, comme les cartes d'extension de l'époque : slots 0 à 7 sur le 464, 0 à 15 sur le 664 et le 6128 (slot 0 : BASIC par défaut, slot 7 : AMSDOS par défaut). | EX-HYP-002 | INT-009, INT-016, SYS-HYP-003 |
 | SP-HYP-003 | Le menu Médias insère et éjecte les disquettes A: et B:, la cassette (avec lecture, arrêt et rembobinage) et charge ou sauve un snapshot, par un navigateur de fichiers. Un disque modifié est réécrit à l'éjection. | EX-HYP-003 | INT-009 |
 | SP-HYP-004 | Le menu Clavier choisit l'agencement de l'hôte (QWERTY US, QWERTY UK, AZERTY FR, QWERTZ DE), le mode positionnel ou symbolique, et le joystick au clavier. En mode symbolique, les tables de traduction du clavier lues dans la ROM du CPC donnent la touche CPC du caractère tapé. | EX-HYP-004 | SYS-HYP-002 |
 | SP-HYP-005 | Le menu Vidéo choisit le moniteur couleur ou vert et les scanlines ; le menu Audio règle le volume et la stéréo. | EX-HYP-005 | TU `output_filters` |
