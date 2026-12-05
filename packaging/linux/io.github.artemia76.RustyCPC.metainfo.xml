@@ -43,6 +43,9 @@
     <mediatype>application/x-amstrad-cpr</mediatype>
   </provides>
   <releases>
+    <release version="0.1.1" date="2026-12-05">
+      <description><p>macOS : le dossier des ROMs est dans Documents/Rusty CPC/roms, visible dans le Finder.</p></description>
+    </release>
     <release version="0.1.0" date="2026-12-05"/>
   </releases>
 </component>
