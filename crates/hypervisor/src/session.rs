@@ -5,7 +5,8 @@ use crate::config::{model_name, resolve_layout, Config, CONFIG_PATH};
 use crate::keyboard::Keyboard;
 use crate::keymap::HID_MENU_KEY;
 use crate::menu::{Command, Menu, Nav, Status};
-use crate::ui::{dim, draw_menu, output, Font, MenuView};
+use crate::config::KbMode;
+use crate::ui::{dim, draw_banner, draw_menu, output, Font, MenuView};
 use crate::vfs::{file_name, join, Kind, Vfs};
 use alloc::format;
 use alloc::string::String;
@@ -60,7 +61,17 @@ pub struct Session {
     pads: [u16; 2],
     /// Touches imposées par l'hôte (saisie automatique), ajoutées au clavier.
     pub extra_keys: [u8; 10],
+    /// Enregistrement automatique de la configuration (CD-CFG-003) ; l'hôte peut le couper.
+    pub autosave: bool,
+    /// Dernière configuration enregistrée (ou lue).
+    saved: Config,
+    /// Bandeau affiché en marche et trames restantes. CD-UI-004.
+    banner: Option<(String, u32)>,
 }
+
+/// Bascule du mode clavier. CD-KBD-009.
+pub const HID_MODE_KEY: u8 = 0x44;
+const BANNER_FRAMES: u32 = 100;
 
 impl Session {
     /// Configuration enregistrée, ou celle par défaut. CD-CFG-002.
@@ -84,7 +95,11 @@ impl Session {
             rate,
             pads: [0; 2],
             extra_keys: [0; 10],
+            autosave: true,
+            saved: Config::default(),
+            banner: None,
         };
+        s.saved = s.config.clone();
         s.keyboard.set_rom(s.machine.hw.mem.os_rom());
         s.insert_config_media(p);
         Ok(s)
@@ -253,7 +268,10 @@ impl Session {
             Command::SaveConfig => {
                 let r = (Vfs { fss: p.filesystems() }).write(CONFIG_PATH, self.config.to_ini().as_bytes());
                 self.message = Some(match r {
-                    Ok(()) => "configuration sauvee".into(),
+                    Ok(()) => {
+                        self.saved = self.config.clone();
+                        "configuration sauvee".into()
+                    }
                     Err(e) => format!("config.ini : {e:?}"),
                 });
             }
@@ -265,8 +283,41 @@ impl Session {
         Action::Continue
     }
 
-    /// Fin de session : disques modifiés réécrits. CD-SES-004.
+    /// Bandeau en cours, s'il y en a un.
+    pub fn banner(&self) -> Option<&str> {
+        self.banner.as_ref().map(|b| b.0.as_str())
+    }
+
+    /// Bascule positionnel ↔ symbolique. CD-KBD-009.
+    pub fn toggle_kb_mode(&mut self) {
+        let mode = match self.config.kb_mode {
+            KbMode::Symbolic => KbMode::Positional,
+            KbMode::Positional => KbMode::Symbolic,
+        };
+        self.config.kb_mode = mode;
+        self.keyboard.mode = mode;
+        self.keyboard.release_all();
+        let name = if mode == KbMode::Symbolic { "symbolique" } else { "positionnel" };
+        self.banner = Some((format!("Clavier : {name}  (F11)"), BANNER_FRAMES));
+    }
+
+    /// Enregistre la configuration si elle a changé. CD-CFG-003.
+    fn autosave<P: Platform>(&mut self, p: &mut P) {
+        if !self.autosave || self.config == self.saved {
+            return;
+        }
+        match (Vfs { fss: p.filesystems() }).write(CONFIG_PATH, self.config.to_ini().as_bytes()) {
+            Ok(()) => self.saved = self.config.clone(),
+            Err(e) => {
+                self.message = Some(format!("config.ini : {e:?}"));
+                self.autosave = false; // une seule tentative : pas d'écriture à chaque trame
+            }
+        }
+    }
+
+    /// Fin de session : disques modifiés réécrits, configuration enregistrée. CD-SES-004.
     pub fn shutdown<P: Platform>(&mut self, p: &mut P) {
+        self.autosave(p);
         for d in 0..2 {
             if let Some(path) = self.disk_slot(d).clone() {
                 self.save_disk(p, d);
@@ -312,6 +363,8 @@ impl Session {
                     self.shutdown(p);
                     return Action::Quit;
                 }
+                InputEvent::KeyDown(HID_MODE_KEY) => self.toggle_kb_mode(),
+                InputEvent::KeyUp(HID_MODE_KEY) => {}
                 InputEvent::KeyDown(HID_MENU_KEY) => {
                     if self.paused {
                         self.resume();
@@ -378,11 +431,24 @@ impl Session {
             }
             self.machine.run_frame();
             self.push_audio(p);
-            let fb = core::mem::take(&mut self.machine.hw.fb);
-            self.show(p, &fb);
-            self.machine.hw.fb = fb;
+            match self.banner.take() {
+                Some((text, left)) => {
+                    let mut img = self.machine.hw.fb.clone();
+                    draw_banner(&mut img, Font::from_os_rom(self.machine.hw.mem.os_rom()), &text);
+                    self.show(p, &img);
+                    if left > 1 {
+                        self.banner = Some((text, left - 1));
+                    }
+                }
+                None => {
+                    let fb = core::mem::take(&mut self.machine.hw.fb);
+                    self.show(p, &fb);
+                    self.machine.hw.fb = fb;
+                }
+            }
         }
         p.video().present();
+        self.autosave(p);
         Action::Continue
     }
 
