@@ -53,6 +53,10 @@ pub trait Input {
     fn host_layout(&self) -> Option<&'static str> {
         None
     }
+    /// État de Verr Num de l'hôte s'il est connu. CD-API-004.
+    fn num_lock(&self) -> Option<bool> {
+        None
+    }
 }
 
 /// Horloge monotone.

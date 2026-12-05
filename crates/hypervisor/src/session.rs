@@ -340,7 +340,15 @@ impl Session {
                             *prev = state;
                         }
                     }
+                    // Verr Num de la plate-forme s'il est connu, sinon suivi par le clavier. CD-API-004.
+                    let num_lock = p.input().num_lock();
+                    if let Some(n) = num_lock {
+                        self.keyboard.num_lock = n;
+                    }
                     self.keyboard.event(ev);
+                    if let Some(n) = num_lock {
+                        self.keyboard.num_lock = n;
+                    }
                 }
             }
         }
