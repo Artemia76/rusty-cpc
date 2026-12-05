@@ -1,0 +1,153 @@
+# CD-PKG-002 à 006 : paquets de chaque plate-forme. Un tag v* crée une version brouillon sur GitHub,
+# à relire et publier à la main ; lancé à la main (workflow_dispatch), il ne produit que les artefacts.
+name: Paquets
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: v
+        name: Version du workspace (égale au tag)
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; then
+            echo "::error::le tag $GITHUB_REF_NAME ne correspond pas à la version $v de Cargo.toml"
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: Linux ${{ matrix.arch }}
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb
+      - name: SDL2 du système
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev file
+      - name: Compilation
+        run: cargo build --locked --profile dist -p rusty-cpc
+      - name: Paquet .deb
+        run: mkdir -p out && cargo deb -p rusty-cpc --profile dist --no-build --output out/
+      - name: Archive et AppImage
+        run: packaging/linux/package.sh target/dist/rusty-cpc "$VERSION" ${{ matrix.arch }} out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: out/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    needs: version
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Compilation (SDL2 lié, sans console)
+        run: cargo build --locked --profile dist -p rusty-cpc --features static-sdl,gui
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+      - name: Programme d'installation
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" "/DBinDir=$PWD\target\dist" "/DOutputDir=$PWD\out" packaging\windows\rusty-cpc.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Archive portable
+        shell: pwsh
+        run: |
+          $d = "portable\Rusty-CPC"
+          New-Item -ItemType Directory -Force "$d\media" | Out-Null
+          Copy-Item target\dist\rusty-cpc.exe, packaging\THIRD-PARTY.md $d
+          Copy-Item LICENSE "$d\LICENSE.txt"
+          Set-Content "$d\media\LISEZMOI.txt" "Version portable : configuration, ROMs (roms\) et medias sont ranges dans ce dossier media\, a cote de rusty-cpc.exe. Deposez les ROMs du CPC dans media\roms\ (liste dans media\roms\LISEZMOI.txt apres le premier lancement)."
+          Compress-Archive -Path portable\Rusty-CPC -DestinationPath "out\Rusty-CPC-$env:VERSION-windows-portable.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: out/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    needs: version
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Compilation Apple Silicon et Intel (SDL2 lié)
+        run: |
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --locked --profile dist -p rusty-cpc --features static-sdl --target $t
+          done
+          lipo -create -output target/rusty-cpc target/aarch64-apple-darwin/dist/rusty-cpc target/x86_64-apple-darwin/dist/rusty-cpc
+          lipo -info target/rusty-cpc
+      - name: Rusty CPC.app et image disque
+        run: packaging/macos/package.sh target/rusty-cpc "$VERSION" out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: Version brouillon
+    if: github.ref_type == 'tag'
+    needs: [version, linux, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Sommes SHA-256
+        run: cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Création du brouillon
+        run: gh release create "$GITHUB_REF_NAME" out/* --draft --title "Rusty CPC $VERSION" --generate-notes --verify-tag

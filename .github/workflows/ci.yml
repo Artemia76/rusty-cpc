@@ -1,0 +1,39 @@
+# CD-PKG-001 : tests et clippy sous Linux, Windows et macOS à chaque envoi.
+name: CI
+
+on:
+  push:
+    branches: [main, "phase-*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: SDL2 du système (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
+      - name: Clippy et tests
+        shell: bash
+        run: |
+          # Windows et macOS : SDL2 compilé et lié dans l'exécutable, comme dans les paquets
+          features=""
+          if [ "$RUNNER_OS" != Linux ]; then features="--features rusty-cpc/static-sdl"; fi
+          cargo clippy --workspace --all-targets --locked $features -- -D warnings
+          cargo test --workspace --locked $features

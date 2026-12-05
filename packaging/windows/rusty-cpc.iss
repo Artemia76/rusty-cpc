@@ -1,4 +1,4 @@
-; Programme d'installation Windows de Rusty CPC (CD-PKG-005), Inno Setup 6.
+﻿; Programme d'installation Windows de Rusty CPC (CD-PKG-005), Inno Setup 6.
 ; ISCC /DAppVersion=0.1.0 /DBinDir=<dossier de rusty-cpc.exe> /DOutputDir=<sortie> packaging\windows\rusty-cpc.iss
 
 #ifndef AppVersion
