@@ -12,6 +12,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | ID | Élément | Test |
 |---|---|---|
 | CD-API-001 | `InputEvent::Quit` : l'utilisateur ferme l'application (fenêtre du PC). | INT-009 |
+| CD-API-003 | `Input::host_layout()` : agencement du clavier de l'hôte (`us`, `uk`, `fr`, `de`) s'il est connu, sinon `None`. Le frontal PC le déduit de la table de SDL : la touche Q donne `a` → `fr`, la touche Y donne `z` → `de`, la touche ISO « # » donne `#` → `uk`, sinon `us`. | INT-011 |
 | CD-API-002 | `Video::size()` vaut 768 × 560 sur toutes les cibles ; une autre taille reçoit l'image mise à l'échelle au plus proche voisin. | `output_filters` |
 
 ## Clavier (`keyboard.rs`)
@@ -20,7 +21,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 |---|---|---|
 | CD-KBD-001 | Tables du firmware : dans la ROM de l'OS, la table « normale » commence par la suite indépendante de la langue &F0 &F3 &F1 &89 &86 &83 &8B &8A &F2 &E0 &87 &88 &85 &81 &82 &80 &10 ; elle compte 80 octets (un par numéro de touche k, ligne k / 8, bit k mod 8) et la table « SHIFT » la suit. | `rom_tables_found` |
 | CD-KBD-002 | Jeu de caractères national déduit de la table normale : français si les touches 64-65 donnent `&{`, suédois si la touche 17 donne `~`, anglais sinon. Correspondances : français à→`@`, ç→`\`, é→`{`, ù→`\|`, è→`}` ; suédois (ISO 646-SE) Ä→`[`, Ö→`\`, Å→`]`, ä→`{`, ö→`\|`, å→`}`, é→`` ` ``, ü→`~`, É→`@`, Ü→`^`. | `national_charsets` |
-| CD-KBD-003 | Agencements de l'hôte (usage HID + SHIFT + AltGr → caractère) : QWERTY US, QWERTY UK, AZERTY FR, QWERTZ DE, pour les lettres, la rangée des chiffres et la ponctuation principale. | `host_layouts` |
+| CD-KBD-003 | Agencements de l'hôte (usage HID + SHIFT + AltGr → caractère) : QWERTY US, QWERTY UK, AZERTY FR, QWERTZ DE, pour les lettres, la rangée des chiffres et la ponctuation principale. Le réglage `auto` (par défaut) prend l'agencement annoncé par la plate-forme (CD-API-003), sinon QWERTY US ; le menu affiche l'agencement retenu. | `host_layouts`, INT-011 |
 | CD-KBD-004 | Mode symbolique : le caractère produit par la touche hôte est cherché dans la table normale (sans SHIFT), puis dans la table SHIFT (avec SHIFT) ; la touche CPC trouvée est appuyée et le SHIFT du CPC est forcé tant qu'elle reste appuyée, puis l'état réel du SHIFT est rétabli. Les touches sans caractère (flèches, Entrée, Échap, Retour arrière, Tab, F1-F10, Ctrl, Copy) restent positionnelles. Un caractère introuvable n'appuie rien. | `symbolic_typing` |
 | CD-KBD-005 | Mode positionnel : correspondance par position (CD-KMP-001 à 003), inchangée. | `positional_mode` |
 | CD-KBD-006 | Joystick : la manette 0 pilote la ligne 9 et la manette 1 la ligne 6 (bits 0-3 haut, bas, gauche, droite ; 4 feu 1 ; 5 feu 2). Option « joystick au clavier » : flèches → directions, Ctrl droit → feu 1, Maj droite → feu 2 (ces touches ne vont plus au clavier du CPC). | `joystick_mapping` |
@@ -30,7 +31,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 
 | ID | Élément | Test |
 |---|---|---|
-| CD-CFG-001 | Fichier INI : sections `[machine]` (model, rom, cartridge), `[media]` (disk_a, disk_b, tape), `[keyboard]` (layout = us/uk/fr/de, mode = positional/symbolic, joystick_keys = on/off), `[video]` (monitor = colour/green, scanlines = on/off), `[audio]` (volume = 0-10, stereo = on/off). Commentaires `;` et `#`, espaces ignorés ; clé inconnue ignorée ; valeur invalide → valeur par défaut. L'écriture puis la relecture redonnent la même configuration. | `ini_round_trip`, `ini_tolerant` |
+| CD-CFG-001 | Fichier INI : sections `[machine]` (model, rom, cartridge), `[media]` (disk_a, disk_b, tape), `[keyboard]` (layout = auto/us/uk/fr/de, mode = positional/symbolic, joystick_keys = on/off), `[video]` (monitor = colour/green, scanlines = on/off), `[audio]` (volume = 0-10, stereo = on/off). Commentaires `;` et `#`, espaces ignorés ; clé inconnue ignorée ; valeur invalide → valeur par défaut. L'écriture puis la relecture redonnent la même configuration. | `ini_round_trip`, `ini_tolerant` |
 | CD-CFG-002 | Emplacement : `sd:/cpcrpi/config.ini`. Chargée au démarrage (absente → valeurs par défaut), sauvée par le menu Système. | INT-010 |
 
 ## Fichiers (`vfs.rs`)
@@ -74,9 +75,10 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | ID | Description |
 |---|---|
 | INT-009 | Session + machine + plate-forme factice (entrées scriptées, système de fichiers en mémoire) : F12 gèle la machine ; le menu Médias → Disque A → fichier insère le disque ; F12 relance ; un disque modifié est réécrit à l'éjection ; un snapshot est sauvé ; « Quitter » renvoie `Quit`. |
+| INT-011 | Agencement `auto` : une plate-forme qui annonce `fr` donne, en mode symbolique avec la ROM anglaise, `;` et `.` sur les touches AZERTY correspondantes ; le menu affiche « auto (fr) ». |
 | INT-010 | Configuration sauvée par le menu Système puis relue au démarrage d'une nouvelle session. |
 | SYS-HYP-001 | 6128 avec les ROMs réelles : 300 trames avec une pause au milieu donnent la même mémoire et les mêmes registres que 300 trames sans pause. |
-| SYS-HYP-002 | Mode symbolique, hôte AZERTY, ROM anglaise : les touches hôte de « print 2+2 » (positions AZERTY) affichent 4. Même chose avec la ROM française en mode symbolique depuis un hôte QWERTY. |
+| SYS-HYP-002 | Mode symbolique, hôte AZERTY, ROM anglaise : les touches hôte de « print 2+2 » (positions AZERTY) affichent 4. Même chose avec la ROM française en mode symbolique depuis un hôte QWERTY. Ponctuation AZERTY `" ; . : ! ? ,` tapée telle quelle. |
 
 ## Frontal PC (`hosts/desktop`)
 
