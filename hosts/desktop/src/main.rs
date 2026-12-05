@@ -309,7 +309,7 @@ fn main() -> Result<(), String> {
     }
 
     // CD-DSK-002
-    let title = format!("CPCRPI — {}   [F11 : clavier symbolique/positionnel, F12 : menu]", model_name(s.machine.model));
+    let title = format!("CPCRPI — {}   [F1 : aide, F12 : menu]", model_name(s.machine.model));
     let window = video
         .window(&title, OUT_W as u32, OUT_H as u32)
         .position_centered()

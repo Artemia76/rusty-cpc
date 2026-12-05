@@ -8,3 +8,4 @@ license.workspace = true
 platform-api = { path = "../platform-api" }
 cpc-core = { path = "../cpc-core" }
 cpc-formats = { path = "../cpc-formats" }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }

@@ -73,5 +73,6 @@ Conception : [04-conception/hyperviseur.md](04-conception/hyperviseur.md).
 | SP-HYP-004 | Le menu Clavier choisit l'agencement de l'hôte (QWERTY US, QWERTY UK, AZERTY FR, QWERTZ DE), le mode positionnel ou symbolique, et le joystick au clavier. En mode symbolique, les tables de traduction du clavier lues dans la ROM du CPC donnent la touche CPC du caractère tapé. | EX-HYP-004 | SYS-HYP-002 |
 | SP-HYP-005 | Le menu Vidéo choisit le moniteur couleur ou vert et les scanlines ; le menu Audio règle le volume et la stéréo. | EX-HYP-005 | TU `output_filters` |
 | SP-HYP-006 | La configuration est enregistrée dans `sd:/cpcrpi/config.ini` (le dossier `media/` sur PC) et rechargée au démarrage. | EX-HYP-006 | INT-010 |
+| SP-HYP-007 | Raccourcis : F1 aide, F2 plein écran, F3 capture d'écran PNG, F4 touche PLAY, Maj+F5 reset, F6/F7 sauver/charger le snapshot rapide, F8 joystick au clavier, F9 maintenue accélère, F10 menu Médias, F11 mode clavier, F12 menu. Chaque action est confirmée par un bandeau. Les touches F du PC ne vont plus au CPC (ses touches f0-f9 restent sur le pavé numérique). | EX-HYP-007 | INT-015 |
 
 _Les sections réseau et noyau seront détaillées au démarrage des phases correspondantes._

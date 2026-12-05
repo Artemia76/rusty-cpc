@@ -109,7 +109,25 @@ pub enum PageId {
     Video,
     Audio,
     System,
+    /// Liste des raccourcis (CD-HOT-003).
+    Help,
 }
+
+/// Raccourcis affichés par la page d'aide (CD-HOT-003).
+pub const HELP: [&str; 12] = [
+    "F1     Aide (cette page)",
+    "F2     Plein ecran",
+    "F3     Capture d'ecran",
+    "F4     Touche PLAY de la cassette",
+    "Maj+F5 Reset",
+    "F6     Sauver le snapshot rapide",
+    "F7     Charger le snapshot rapide",
+    "F8     Joystick au clavier",
+    "F9     Accelerer (maintenir)",
+    "F10    Medias",
+    "F11    Clavier symbolique/positionnel",
+    "F12    Menu / reprendre",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Page {
@@ -195,6 +213,12 @@ impl Menu {
     /// Revient à la page principale (à chaque ouverture).
     pub fn reset(&mut self) {
         *self = Menu::new();
+    }
+
+    /// Ouvre directement une page, au-dessus de la page principale (F1, F10).
+    pub fn open(&mut self, page: PageId) {
+        self.reset();
+        self.stack.push((Page::Fixed(page), 0));
     }
 
     pub fn page(&self) -> Option<PageId> {
@@ -322,9 +346,15 @@ impl Menu {
                 vec![
                     item("Sauver la configuration", Act::Cmd(Command::SaveConfig)),
                     item("Quitter", Act::Cmd(Command::Quit)),
+                    item("Raccourcis (F1)", Act::Open(PageId::Help)),
                     retour(),
                 ],
             ),
+            Page::Fixed(PageId::Help) => {
+                let mut v: Vec<Item> = HELP.iter().map(|&l| item(l, Act::Info)).collect();
+                v.push(retour());
+                ("Raccourcis".into(), v)
+            }
             Page::Picker { dir, entries, .. } => {
                 let mut v = vec![item("..", Act::Up)];
                 v.extend(entries.iter().map(|e| {
@@ -527,6 +557,26 @@ mod tests {
         m.reset();
         let c = press(&mut m, &cfg, &[Nav::Down, Nav::Enter, Nav::Down, Nav::Enter, Nav::Down, Nav::Enter]);
         assert_eq!(c, Some(Command::Config(Config { rom: Some("sd:/cpcrpi/roms/cpc6128f.rom".into()), ..cfg })));
+    }
+
+    /// Vérifie : CD-HOT-003
+    #[test]
+    fn help_page() {
+        let cfg = Config::default();
+        let mut m = Menu::new();
+        m.open(PageId::Help);
+        assert_eq!(m.page(), Some(PageId::Help));
+        let l = labels(&m, &cfg);
+        assert_eq!(l.len(), HELP.len() + 1);
+        assert!(l[4].starts_with("Maj+F5"));
+        assert_eq!(press(&mut m, &cfg, &[Nav::Enter]), None, "ligne d'information");
+        assert_eq!(press(&mut m, &cfg, &[Nav::Back]), None);
+        assert_eq!(m.page(), Some(PageId::Main), "retour à l'accueil");
+        // depuis Système
+        press(&mut m, &cfg, &[Nav::Up, Nav::Enter, Nav::Down, Nav::Down, Nav::Enter]);
+        assert_eq!(m.page(), Some(PageId::Help));
+        // largeur : tient dans la fenêtre du menu
+        assert!(HELP.iter().all(|l| l.len() <= crate::ui::WIN_W - 2));
     }
 
     /// Vérifie : CD-MNU-004

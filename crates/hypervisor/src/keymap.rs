@@ -4,6 +4,11 @@
 /// Touche F12 de l'hôte : réservée à l'hyperviseur. CD-KMP-004.
 pub const HID_MENU_KEY: u8 = 0x45;
 
+/// Touches F1 à F12 de l'hôte (usages 0x3A à 0x45) : raccourcis de l'hyperviseur. CD-HOT-001.
+pub fn is_hotkey(hid: u8) -> bool {
+    (0x3A..=0x45).contains(&hid)
+}
+
 /// Position (ligne, bit) dans la matrice CPC pour un usage HID, en mode positionnel.
 /// CD-KMP-001 à 003.
 pub fn positional(hid: u8) -> Option<(u8, u8)> {
@@ -65,16 +70,6 @@ pub fn positional(hid: u8) -> Option<(u8, u8)> {
         0x38 => (3, 6), // /
         0x39 => (8, 6), // Verr. Maj -> CAPS LOCK
         0x64 => (2, 6), // \ (ISO) -> \
-        // Touches de fonction F1-F9. CD-KMP-003
-        0x3A => (1, 5),
-        0x3B => (1, 6),
-        0x3C => (0, 5),
-        0x3D => (2, 4),
-        0x3E => (1, 4),
-        0x3F => (0, 4),
-        0x40 => (1, 2),
-        0x41 => (1, 3),
-        0x42 => (0, 3),
         // Édition et curseurs
         0x4C => (2, 0), // Suppr -> CLR
         0x4D => (1, 1), // Fin -> COPY
@@ -153,5 +148,10 @@ mod tests {
         assert_eq!(positional(0xE1), Some(SHIFT));
         assert_eq!(positional(0xE2), Some(COPY));
         assert_eq!(positional(HID_MENU_KEY), None, "F12 réservée");
+        for hid in 0x3A..=0x45 {
+            assert!(is_hotkey(hid));
+            assert_eq!(positional(hid), None, "F1 à F12 réservées");
+        }
+        assert!(!is_hotkey(0x39) && !is_hotkey(0x46));
     }
 }
