@@ -4,7 +4,7 @@
 use crate::config::{KbMode, Layout};
 use crate::keymap::positional;
 use alloc::vec::Vec;
-use cpc_core::keys::SHIFT;
+use cpc_core::keys::{char_to_key, CLR, COPY, CUR_DOWN, CUR_LEFT, CUR_RIGHT, CUR_UP, SHIFT};
 use platform_api::InputEvent;
 
 /// Début de la table « normale » du firmware, identique dans toutes les langues. CD-KBD-001.
@@ -18,6 +18,7 @@ const HID_LSHIFT: u8 = 0xE1;
 const HID_RSHIFT: u8 = 0xE5;
 const HID_RCTRL: u8 = 0xE4;
 const HID_ALTGR: u8 = 0xE6;
+const HID_NUM_LOCK: u8 = 0x53;
 
 /// Jeu de caractères national de la ROM. CD-KBD-002.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,6 +235,9 @@ pub fn host_char(layout: Layout, hid: u8, shift: bool, altgr: bool) -> Option<ch
     Some(if shift { l.to_ascii_uppercase() } else { l })
 }
 
+/// Touche CPC (ligne, bit) et SHIFT imposé (mode symbolique, opérateurs du pavé).
+type Mapping = ((u8, u8), Option<bool>);
+
 /// Touche CPC tenue pour une touche de l'hôte.
 #[derive(Clone, Copy, Debug)]
 struct Held {
@@ -261,6 +265,8 @@ pub struct Keyboard {
     /// Lignes 9 (manette 0) et 6 (manette 1).
     pads: [u8; 2],
     joy_from_keys: u8,
+    /// Verr Num de l'hôte (CD-API-004, CD-KBD-008).
+    pub num_lock: bool,
 }
 
 impl Keyboard {
@@ -277,6 +283,7 @@ impl Keyboard {
             altgr: false,
             pads: [0; 2],
             joy_from_keys: 0,
+            num_lock: true,
         }
     }
 
@@ -314,15 +321,52 @@ impl Keyboard {
         })
     }
 
+    /// Touche CPC (et SHIFT imposé) qui produit un caractère : tables de la ROM, sinon clavier anglais.
+    fn char_key(&self, c: char) -> Option<Mapping> {
+        match &self.tables {
+            Some(t) => {
+                let (k, s) = t.key_for(cpc_byte(c, t.charset())?)?;
+                Some((((k / 8) as u8, (k % 8) as u8), Some(s)))
+            }
+            None => char_to_key(c).map(|(l, b, s)| ((l, b), Some(s))),
+        }
+    }
+
     /// Correspondance symbolique d'une touche de l'hôte. CD-KBD-004.
-    fn symbolic(&self, hid: u8) -> Option<((u8, u8), Option<bool>)> {
+    fn symbolic(&self, hid: u8) -> Option<Mapping> {
         let shift = self.host_shift != 0;
         if let Some(c) = host_char(self.layout, hid, shift, self.altgr) {
-            let t = self.tables.as_ref()?;
-            let (k, s) = t.key_for(cpc_byte(c, t.charset())?)?;
-            return Some((((k / 8) as u8, (k % 8) as u8), Some(s)));
+            return self.char_key(c);
         }
         positional(hid).map(|k| (k, None))
+    }
+
+    /// Pavé numérique, quel que soit le mode : `None` si la touche n'est pas du pavé ou suit
+    /// la table positionnelle (chiffres avec Verr Num). CD-KBD-008.
+    fn keypad(&self, hid: u8) -> Option<Option<Mapping>> {
+        let op = match hid {
+            0x54 => Some('/'),
+            0x55 => Some('*'),
+            0x56 => Some('-'),
+            0x57 => Some('+'),
+            _ => None,
+        };
+        if let Some(c) = op {
+            return Some(self.char_key(c));
+        }
+        if self.num_lock || !(0x59..=0x63).contains(&hid) {
+            return None;
+        }
+        Some(match hid {
+            0x60 => Some(CUR_UP),
+            0x5A => Some(CUR_DOWN),
+            0x5C => Some(CUR_LEFT),
+            0x5E => Some(CUR_RIGHT),
+            0x5D => Some(COPY),
+            0x63 => Some(CLR),
+            _ => None,
+        }
+        .map(|k| (k, None)))
     }
 
     pub fn event(&mut self, ev: InputEvent) {
@@ -335,7 +379,14 @@ impl Keyboard {
                 if self.held.iter().any(|h| h.hid == hid) {
                     return;
                 }
-                let mapped = match self.mode {
+                if hid == HID_NUM_LOCK {
+                    self.num_lock = !self.num_lock;
+                    return;
+                }
+                let mapped = if let Some(k) = self.keypad(hid) {
+                    k
+                } else {
+                    match self.mode {
                     KbMode::Positional => positional(hid).map(|k| (k, None)),
                     KbMode::Symbolic => match hid {
                         HID_LSHIFT | HID_RSHIFT => {
@@ -348,6 +399,7 @@ impl Keyboard {
                         }
                         _ => self.symbolic(hid),
                     },
+                    }
                 };
                 if let Some((key, shift)) = mapped {
                     let wait = shift.is_some_and(|s| s != self.last_shift);
@@ -384,15 +436,19 @@ impl Keyboard {
         for h in all().filter(|h| !h.wait) {
             m[h.key.0 as usize] |= 1 << h.key.1;
         }
-        if self.mode == KbMode::Symbolic {
-            let forced = all().rev().find_map(|h| h.shift);
-            let shift = forced.unwrap_or(self.host_shift != 0);
-            let bit = 1 << SHIFT.1;
-            if shift {
-                m[SHIFT.0 as usize] |= bit;
-            } else {
-                m[SHIFT.0 as usize] &= !bit;
-            }
+        // SHIFT imposé par la dernière touche qui en demande un (les deux modes, CD-KBD-008),
+        // sinon SHIFT de l'hôte en mode symbolique.
+        let forced = all().rev().find_map(|h| h.shift);
+        let shift = match (forced, self.mode) {
+            (Some(s), _) => Some(s),
+            (None, KbMode::Symbolic) => Some(self.host_shift != 0),
+            (None, KbMode::Positional) => None,
+        };
+        let bit = 1 << SHIFT.1;
+        match shift {
+            Some(true) => m[SHIFT.0 as usize] |= bit,
+            Some(false) => m[SHIFT.0 as usize] &= !bit,
+            None => {}
         }
         m[9] |= self.pads[0] | self.joy_from_keys;
         m[6] |= self.pads[1];
@@ -565,6 +621,65 @@ mod tests {
         // Même état de SHIFT : pas d'attente
         kb.event(InputEvent::KeyDown(0x10)); // Maj + « , » = « ? », SHIFT déjà appuyé
         assert!(pressed(&kb.matrix(), (3, 6)));
+    }
+
+    /// Vérifie : CD-KBD-008, CD-API-004
+    #[test]
+    fn keypad_num_lock() {
+        for mode in [KbMode::Positional, KbMode::Symbolic] {
+            let mut kb = Keyboard::new(Layout::Fr, mode, false);
+            kb.set_rom(&english_rom());
+            assert!(kb.num_lock, "allumé au départ");
+            kb.event(InputEvent::KeyDown(0x60)); // pavé 8
+            assert!(pressed(&kb.matrix(), (1, 3)), "Verr Num allumé : f8");
+            kb.event(InputEvent::KeyUp(0x60));
+            kb.matrix();
+            kb.event(InputEvent::KeyDown(HID_NUM_LOCK));
+            kb.event(InputEvent::KeyUp(HID_NUM_LOCK));
+            assert!(!kb.num_lock);
+            for (hid, key) in [(0x60, CUR_UP), (0x5A, CUR_DOWN), (0x5C, CUR_LEFT), (0x5E, CUR_RIGHT), (0x5D, COPY), (0x63, CLR)] {
+                kb.event(InputEvent::KeyDown(hid));
+                let m = kb.matrix();
+                assert!(pressed(&m, key), "{mode:?} {hid:#x}");
+                assert_eq!(m.iter().map(|x| x.count_ones()).sum::<u32>(), 1);
+                kb.event(InputEvent::KeyUp(hid));
+                kb.matrix();
+            }
+            kb.event(InputEvent::KeyDown(0x5F)); // 7 = Origine : rien
+            assert_eq!(kb.matrix(), [0; 10]);
+            kb.event(InputEvent::KeyUp(0x5F));
+            kb.num_lock = true; // imposé par la plate-forme
+            kb.event(InputEvent::KeyDown(0x62));
+            assert!(pressed(&kb.matrix(), (1, 7)), "f0");
+        }
+    }
+
+    /// Vérifie : CD-KBD-008
+    #[test]
+    fn keypad_operators() {
+        for mode in [KbMode::Positional, KbMode::Symbolic] {
+            let mut kb = Keyboard::new(Layout::Us, mode, false);
+            kb.set_rom(&english_rom());
+            for c in ['+', '-', '*', '/'] {
+                let hid = match c {
+                    '/' => 0x54,
+                    '*' => 0x55,
+                    '-' => 0x56,
+                    _ => 0x57,
+                };
+                let (l, b, s) = char_to_key(c).unwrap();
+                kb.event(InputEvent::KeyDown(hid));
+                let mut m = kb.matrix();
+                if !pressed(&m, (l, b)) {
+                    m = kb.matrix(); // SHIFT changé d'abord (CD-KBD-004)
+                }
+                assert!(pressed(&m, (l, b)), "{mode:?} {c}");
+                assert_eq!(pressed(&m, SHIFT), s, "{mode:?} {c} SHIFT");
+                kb.event(InputEvent::KeyUp(hid));
+                kb.matrix();
+                kb.matrix();
+            }
+        }
     }
 
     /// Vérifie : CD-KBD-005

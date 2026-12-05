@@ -181,3 +181,24 @@ fn sys_hyp_002_azerty_all_punctuation() {
     let typed: String = s.machine.screen_text().iter().skip_while(|l| *l != "Ready").skip(1).cloned().collect();
     assert_eq!(typed.trim_end_matches('?'), "&\"'(-_)=^*,;:!<1234567890+%?./>", "saisie : {typed}");
 }
+
+/// Vérifie : SYS-HYP-002 (CD-KBD-008) — opérateurs du pavé en mode positionnel : « print 6*7-2+8/4 » = 42
+#[test]
+fn sys_hyp_002_keypad_operators() {
+    if media("roms/cpc6128.rom").is_none() {
+        return;
+    }
+    let (mut s, mut p) = session(Config::default());
+    boot(&mut s, &mut p);
+    let mut keys = PRINT.to_vec();
+    keys.extend(
+        [0x23u8, 0x55, 0x24, 0x56, 0x1F, 0x57, 0x25, 0x54, 0x21, 0x28].map(|k| (k, false)),
+    );
+    for &(hid, shift) in &keys {
+        host_key(&mut s, &mut p, hid, shift);
+    }
+    frames(&mut s, &mut p, 25);
+    let screen = s.machine.screen_text();
+    assert!(screen.iter().any(|l| l == "print 6*7-2+8/4"), "écran :\n{}", screen.join("\n"));
+    assert!(screen.iter().any(|l| l.trim() == "42"), "écran :\n{}", screen.join("\n"));
+}

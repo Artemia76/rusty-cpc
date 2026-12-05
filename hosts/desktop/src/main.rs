@@ -122,13 +122,16 @@ impl Audio for DesktopAudio {
 }
 
 #[derive(Default)]
-struct DesktopInput(VecDeque<InputEvent>, Option<&'static str>);
+struct DesktopInput(VecDeque<InputEvent>, Option<&'static str>, Option<bool>);
 impl Input for DesktopInput {
     fn poll(&mut self) -> Option<InputEvent> {
         self.0.pop_front()
     }
     fn host_layout(&self) -> Option<&'static str> {
         self.1
+    }
+    fn num_lock(&self) -> Option<bool> {
+        self.2
     }
 }
 
@@ -250,7 +253,7 @@ fn main() -> Result<(), String> {
     let mut p = Desktop {
         video: DesktopVideo { buf: vec![0; OUT_W * OUT_H] },
         audio: DesktopAudio { queue },
-        input: DesktopInput(VecDeque::new(), Some(layout)),
+        input: DesktopInput(VecDeque::new(), Some(layout), None),
         clock: DesktopClock(Instant::now()),
         fss: vec![Box::new(fs::SdFs { media: opt.media.clone() }), Box::new(fs::HostFs)],
     };
@@ -320,6 +323,8 @@ fn main() -> Result<(), String> {
             };
             p.input.0.extend(ev);
         }
+        // CD-API-004 : état de Verr Num tel que le voit SDL
+        p.input.2 = Some(sdl.keyboard().mod_state().contains(sdl2::keyboard::Mod::NUMMOD));
         typist.tick(&mut s.extra_keys, s.machine.hw.frames);
         if s.frame(&mut p) == Action::Quit {
             break;
