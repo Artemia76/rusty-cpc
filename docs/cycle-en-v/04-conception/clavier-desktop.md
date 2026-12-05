@@ -34,4 +34,4 @@ Les codes de touche de l'hôte sont des **usages HID** (page 0x07). SDL les util
 
 | ID | Description |
 |---|---|
-| SYS-AUD-002 | Mesure en conditions réelles (outil de diagnostic `audiolog`, Batman Forever, 90 s, puis 40 s avec tous les cœurs chargés) : la file audio n'est jamais vide après le démarrage et reste au-dessus de 20 ms ; aucun son jeté. Avant correction : réserve moyenne 22 ms, vide toutes les 5 s sous charge. |
+| SYS-AUD-002 | Mesure en conditions réelles (outil de diagnostic `audiolog`, Batman Forever, 90 s, puis 40 s avec tous les cœurs chargés) : la file audio n'est jamais vide après le démarrage et reste au-dessus de 20 ms ; aucun son jeté. Avant correction : réserve moyenne 22 ms, vide toutes les 5 s sous charge. Après (2026-12-05, PipeWire, 12 cœurs) : réserve établie à 60 ms (minimum 38 ms au repos), sous charge minimum 25,9 ms après 5 s, aucune file vide, aucun son jeté ✅. |

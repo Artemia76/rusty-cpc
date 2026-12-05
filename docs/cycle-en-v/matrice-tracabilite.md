@@ -8,7 +8,7 @@ Exigence → spécification → conception → tests. Mise à jour à chaque pha
 | EX-EMU-004 Timing µs | SP-TIM-001 à 005 | CD-Z80-009 à 011, CD-GA, CD-CRTC, CD-MAC-012 | `cpc_instruction_timings`, `gate_array::*`, `crtc::*`, `monitor_flywheel` | INT-002 ✅, INT-004 ✅, SYS-VID-001 ✅ | REC-EMU-004 | 🟡 bases OK, démos en phase 3 |
 | EX-EMU-001 464/664/6128 | SP-MAC-001 à 005, SP-MAC-007, SP-VID-*, SP-INP-* | CD-GA, CD-CRTC, CD-PPI, CD-PSG, CD-MEM, CD-MAC | 47 TU (`cpc-core`, `hypervisor`) | INT-001 à 003 ✅, SYS-MAC-003 ✅ (×3 modèles), SYS-MAC-006 ✅ (ROMs FR et SV) | REC-EMU-001 🟡 | 🟡 recette manuelle à faire |
 | EX-EMU-008 Son AY | SP-AUD-001 | CD-PSG | `psg::*` (7 TU) | — | REC-EMU-008a ⬜ | 🟡 écoute à faire |
-| EX-EMU-008 Son continu | SP-AUD-003 | CD-SES-009, CD-DSK-003, CD-DSK-004 | `audio_rate_control` | INT-020, SYS-AUD-002 | REC-EMU-008b ⬜ | 🟡 en cours |
+| EX-EMU-008 Son continu | SP-AUD-003 | CD-SES-009, CD-DSK-003, CD-DSK-004 | `audio_rate_control` | INT-020, SYS-AUD-002 ✅ | REC-EMU-008b ⬜ | 🟡 mesuré ; écoute à faire |
 | EX-PLT-006 Clavier/joystick | SP-INP-001, 002 | CD-PPI, CD-MAC, CD-KMP | `keymap::*`, `char_to_key_table` | INT-003 ✅ | REC-PLT-006 | 🟡 clavier PC OK ; USB Pi en phase 7 |
 | EX-EMU-005 Disquettes | SP-MED-001 | CD-FMT-001 à 006, CD-FDC-001 à 010, CD-MAC-012 | `dsk::*` (5 TU), `fdc::*` (9 TU) | INT-006 ✅, SYS-MED-001 ✅, SYS-MED-004 ✅ | REC-EMU-005 🟡 | 🟡 protections à éprouver sur de vrais jeux |
 | EX-EMU-006 Cassettes | SP-MED-002, SP-AUD-002 | CD-FMT-010 à 016, CD-TAP-001 à 005, CD-PSG-009 | `tzx::*` (8 TU), `tape::*` (3 TU), `tape_crosstalk`, `crosstalk_input` | INT-005 ✅, INT-014 ✅, SYS-MED-002 ✅, SYS-MED-005 ✅ | REC-EMU-006 🟡 | 🟡 jouabilité et niveau du son de chargement à vérifier |
