@@ -63,13 +63,23 @@ pub fn build_machine(vfs: &mut Vfs, cfg: &Config, rate: u32) -> Result<(Machine,
         }
         // CD-MF2-010 : Multiface II
         if let Some(p) = &cfg.multiface {
-            match vfs.read(p) {
-                Ok(d) if m.attach_multiface(&d) => {}
-                Ok(_) => warnings.push(format!("{} : pas une ROM de Multiface II", file_name(p))),
-                Err(e) => warnings.push(format!("{} : {e:?}", file_name(p))),
+            if let Err(e) = plug_multiface(vfs, &mut m, p) {
+                warnings.push(e);
             }
         }
         Ok((m, warnings))
+    }
+}
+
+/// Branche le Multiface II dont la ROM est `path`. CD-MF2-010.
+fn plug_multiface(vfs: &mut Vfs, m: &mut Machine, path: &str) -> Result<(), String> {
+    if m.hw.profile.plus {
+        return Err("Multiface II : 464, 664 et 6128 seulement".into());
+    }
+    match vfs.read(path) {
+        Ok(d) if m.attach_multiface(&d) => Ok(()),
+        Ok(_) => Err(format!("{} : pas une ROM de Multiface II", file_name(path))),
+        Err(e) => Err(format!("{} : {e:?}", file_name(path))),
     }
 }
 
@@ -312,7 +322,19 @@ impl Session {
                 if (c.scale, c.fullscreen) != (self.config.scale, self.config.fullscreen) {
                     p.video().set_display(c.scale, c.fullscreen);
                 }
+                // CD-MF2-010 : branché ou retiré tout de suite
+                let mf = (c.multiface != self.config.multiface).then(|| c.multiface.clone());
                 self.config = *c;
+                match mf {
+                    Some(Some(path)) => match plug_multiface(&mut Vfs { fss: p.filesystems() }, &mut self.machine, &path) {
+                        Ok(()) => self.notify("Multiface II branche  (Maj+F12 : STOP)".into()),
+                        Err(e) => self.notify(e),
+                    },
+                    Some(None) if !self.machine.detach_multiface() => {
+                        self.notify("Multiface en cours d'usage : retire a la mise sous tension".into())
+                    }
+                    _ => {}
+                }
             }
             Command::Reset => {
                 self.machine.reset();

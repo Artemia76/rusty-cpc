@@ -394,16 +394,19 @@ fn int_017_multiface_stop() {
     assert!(!s.is_paused());
     assert_eq!(s.banner(), Some("Pas de Multiface (menu Machine)"));
 
-    // Machine -> Multiface II -> mf2.rom, puis « Mise sous tension »
+    // Machine -> Multiface II -> mf2.rom : branché aussitôt, sans mise sous tension
+    s.machine.cpu.pc = 0x4000; // programme en cours (NOP en RAM)
     p.keys(&[F12, DOWN, ENTER]);
     p.keys(&[DOWN; 4]);
     p.keys(&[ENTER, DOWN, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.config.multiface.as_deref(), Some("sd:/rusty-cpc/roms/mf2.rom"));
-    assert!(s.machine.hw.mf2.is_none(), "effet à la mise sous tension seulement");
-    p.keys(&[DOWN, DOWN, DOWN, ENTER]);
+    assert!(s.machine.hw.mf2.is_some(), "branché à chaud");
+    assert_eq!(s.message(), Some("Multiface II branche  (Maj+F12 : STOP)"));
+    assert!(s.machine.cpu.pc >= 0x4000, "pas de mise sous tension : le programme continue");
+    p.keys(&[F12]);
     frames(&mut s, &mut p, 1);
-    assert!(!s.is_paused() && s.machine.hw.mf2.is_some());
+    assert!(!s.is_paused());
     assert!(Session::load_config(&mut p).multiface.is_some(), "enregistré");
 
     // Maj+F12 : NMI, le Z80 tourne dans la ROM du boîtier
@@ -415,6 +418,30 @@ fn int_017_multiface_stop() {
     stop(&mut p);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.banner(), Some("Multiface deja actif"));
+
+    // Retirer pendant l'usage : reste branché jusqu'à la mise sous tension
+    p.keys(&[F12, DOWN, ENTER]);
+    p.keys(&[DOWN; 4]);
+    p.keys(&[ENTER, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.config.multiface, None);
+    assert!(s.machine.hw.mf2.is_some());
+    assert_eq!(s.message(), Some("Multiface en cours d'usage : retire a la mise sous tension"));
+    s.machine.hw.mf2.as_mut().unwrap().stop = false; // retour au programme (simulé)
+    // Le remettre puis le retirer : débranché aussitôt
+    p.keys(&[ENTER, DOWN, DOWN, DOWN, ENTER]);
+    p.keys(&[ENTER, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert!(s.machine.hw.mf2.is_none(), "retiré aussitôt");
+
+    // Plus : refusé avec un message
+    let plus = Config { model: Model::Cpc6128Plus, ..Config::default() };
+    let fs = MemFs::new("sd").with("/rusty-cpc/cartridges/AmstradPlus.f4.cpr", &rom()[..0x4000]).with("/rusty-cpc/roms/mf2.rom", &mf);
+    let mut pp = FakePlatform::new(Box::new(fs));
+    let mut sp = Session::new(&mut pp, plus.clone()).unwrap();
+    sp.apply(&mut pp, hypervisor::menu::Command::Config(Box::new(Config { multiface: Some("sd:/rusty-cpc/roms/mf2.rom".into()), ..plus })));
+    assert!(sp.machine.hw.mf2.is_none());
+    assert_eq!(sp.banner(), Some("Multiface II : 464, 664 et 6128 seulement"));
 
     // ROM sans signature : la machine démarre sans boîtier, message
     let cfg = Config { multiface: Some("sd:/rusty-cpc/roms/cpc6128.rom".into()), ..Config::default() };
