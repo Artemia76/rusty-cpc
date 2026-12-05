@@ -279,6 +279,19 @@ fn main() -> Result<(), String> {
         cfg.tape = Some(fs::file_url(t));
     }
     let mut s = Session::new(&mut p, cfg)?;
+    // CD-CFG-003 / CD-DSK-012 : options de ligne de commande = choix temporaires, non enregistrés
+    let overrides = opt.model.is_some()
+        || opt.rom.is_some()
+        || opt.cart.is_some()
+        || opt.disks.iter().any(Option::is_some)
+        || opt.tape.is_some()
+        || opt.sna.is_some()
+        || opt.frames.is_some()
+        || opt.type_text.is_some();
+    if overrides {
+        s.autosave = false;
+        eprintln!("options de ligne de commande : configuration non enregistrée automatiquement");
+    }
     if let Some(m) = s.message() {
         eprintln!("{m}");
     }
@@ -290,7 +303,7 @@ fn main() -> Result<(), String> {
     }
 
     // CD-DSK-002
-    let title = format!("CPCRPI — {}   [F12 : menu]", model_name(s.machine.model));
+    let title = format!("CPCRPI — {}   [F11 : clavier symbolique/positionnel, F12 : menu]", model_name(s.machine.model));
     let window = video
         .window(&title, OUT_W as u32, OUT_H as u32)
         .position_centered()

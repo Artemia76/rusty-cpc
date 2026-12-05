@@ -7,7 +7,7 @@ use common::*;
 use cpc_core::machine::Model;
 use cpc_formats::dsk::{BlankFormat, Disk};
 use cpc_formats::sna::SnaState;
-use hypervisor::config::{Config, Layout, CONFIG_PATH};
+use hypervisor::config::{Config, KbMode, Layout, Monitor, CONFIG_PATH};
 use hypervisor::session::{Action, Session};
 use hypervisor::vfs::MemFs;
 use platform_api::InputEvent;
@@ -120,4 +120,43 @@ fn int_010_config_saved_and_reloaded() {
     let c = Session::load_config(&mut p);
     assert_eq!((c.layout, c.model), (Layout::Fr, Model::Cpc464Plus));
     assert_eq!(CONFIG_PATH, "sd:/cpcrpi/config.ini");
+}
+
+/// Vérifie : INT-012 (CD-KBD-009, CD-CFG-003, CD-UI-004)
+#[test]
+fn int_012_f11_toggle_and_autosave() {
+    const F11: u8 = 0x44;
+    let (mut p, _) = platform();
+    assert_eq!(Config::default().kb_mode, KbMode::Symbolic, "symbolique par défaut");
+    let cfg = Session::load_config(&mut p);
+    let mut s = Session::new(&mut p, cfg).unwrap();
+    frames(&mut s, &mut p, 2);
+    assert!(p.read("/cpcrpi/config.ini").is_none(), "rien à enregistrer tant que rien ne change");
+    let plain = p.video.buf.clone();
+
+    // F11 : positionnel, bandeau affiché, configuration enregistrée sans passer par le menu
+    p.keys(&[F11]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.config.kb_mode, KbMode::Positional);
+    assert!(s.banner().unwrap().contains("positionnel"));
+    assert!(p.video.buf[W * 16..W * 32] != plain[W * 16..W * 32], "bandeau en haut de l'image");
+    let ini = String::from_utf8(p.read("/cpcrpi/config.ini").unwrap()).unwrap();
+    assert!(ini.contains("mode = positional"), "{ini}");
+    frames(&mut s, &mut p, 100);
+    assert_eq!(s.banner(), None, "bandeau effacé après 2 s");
+
+    // Réglage du menu (moniteur vert) : enregistré aussitôt ; relu par une nouvelle session
+    p.keys(&[F12, DOWN, DOWN, DOWN, DOWN, ENTER, ENTER, F12]);
+    frames(&mut s, &mut p, 1);
+    let c = Session::load_config(&mut p);
+    assert_eq!((c.kb_mode, c.monitor), (KbMode::Positional, Monitor::Green));
+    let s2 = Session::new(&mut p, c).unwrap();
+    assert_eq!(s2.config.kb_mode, KbMode::Positional, "rémanence au démarrage");
+
+    // F11 en pause aussi ; enregistrement coupé : rien n'est écrit
+    s.autosave = false;
+    p.keys(&[F12, F11]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.config.kb_mode, KbMode::Symbolic);
+    assert_eq!(Session::load_config(&mut p).kb_mode, KbMode::Positional);
 }

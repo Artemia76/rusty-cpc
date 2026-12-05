@@ -111,6 +111,14 @@ pub fn draw_menu(fb: &mut [u32], font: Font, v: &MenuView) {
     draw_text(fb, font, WIN_COL + 1, WIN_ROW + WIN_H - 1, &fit(v.footer), WHITE, BLUE);
 }
 
+/// Bandeau bref en haut de l'image (ligne 1). CD-UI-004.
+pub fn draw_banner(fb: &mut [u32], font: Font, text: &str) {
+    let n = text.chars().count().min(COLS - 2);
+    draw_char(fb, font, 1, 1, b' ', YELLOW, BLUE);
+    draw_text(fb, font, 2, 1, &text.chars().take(n).collect::<alloc::string::String>(), YELLOW, BLUE);
+    draw_char(fb, font, 2 + n, 1, b' ', YELLOW, BLUE);
+}
+
 fn green(p: u32) -> u32 {
     let (r, g, b) = ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
     let l = (r * 30 + g * 59 + b * 11) / 100;
@@ -172,6 +180,17 @@ mod tests {
         assert_eq!(glyph('é'), b'e');
         draw_char(&mut fb, font, 48, 0, b'A', WHITE, BLUE); // hors grille : ignoré
         Font::from_os_rom(&[]); // ROM absente : police vide, pas de panique
+    }
+
+    /// Vérifie : CD-UI-004
+    #[test]
+    fn banner() {
+        let rom = font_rom();
+        let mut fb = vec![7u32; FB_W * FB_H];
+        draw_banner(&mut fb, Font::from_os_rom(&rom), "AA");
+        let cell = |c: usize| fb[8 * FB_W + c * 16 + 8 + 2 * FB_W];
+        assert_eq!((cell(0), cell(1), cell(4), cell(5)), (7, BLUE, BLUE, 7), "marge, texte, marge");
+        assert_eq!(fb[8 * FB_W + 2 * 16], YELLOW, "barre du A");
     }
 
     /// Vérifie : CD-UI-002

@@ -62,7 +62,7 @@ impl Default for Config {
             disk_b: None,
             tape: None,
             layout: Layout::Auto,
-            kb_mode: KbMode::Positional,
+            kb_mode: KbMode::Symbolic,
             joy_keys: false,
             monitor: Monitor::Colour,
             scanlines: false,

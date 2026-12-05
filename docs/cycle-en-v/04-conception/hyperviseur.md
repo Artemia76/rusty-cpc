@@ -27,6 +27,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | CD-KBD-005 | Mode positionnel : correspondance par position (CD-KMP-001 à 003), inchangée. | `positional_mode` |
 | CD-KBD-006 | Joystick : la manette 0 pilote la ligne 9 et la manette 1 la ligne 6 (bits 0-3 haut, bas, gauche, droite ; 4 feu 1 ; 5 feu 2). Option « joystick au clavier » : flèches → directions, Ctrl droit → feu 1, Maj droite → feu 2 (ces touches ne vont plus au clavier du CPC). | `joystick_mapping` |
 | CD-KBD-008 | Pavé numérique, dans les deux modes. Verr Num allumé : chiffres → f0-f9 du pavé du CPC (des chiffres en BASIC), « . » → f., Entrée → ENTER. Verr Num éteint : 8, 2, 4, 6 → curseurs ; 5 → COPY ; « . » → CLR ; Entrée → ENTER ; 0, 1, 3, 7, 9 → rien. Les touches `+ - * /` donnent toujours leur caractère, cherché dans les tables de la ROM (SHIFT forcé si besoin, CD-KBD-004), y compris en mode positionnel. | `keypad_num_lock`, `keypad_operators` |
+| CD-KBD-009 | F11 (usage 0x44, réservé à l'hyperviseur) bascule entre les modes symbolique et positionnel, en marche comme en pause ; toutes les touches sont relâchées ; le mode choisi s'affiche 2 s (CD-UI-004) et est enregistré (CD-CFG-003). | INT-012 |
 | CD-KBD-007 | Les événements sont regroupés par trame : une touche appuyée puis relâchée entre deux trames reste appuyée pendant une trame. | `short_press_latched` |
 
 ## Configuration (`config.rs`)
@@ -34,6 +35,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | ID | Élément | Test |
 |---|---|---|
 | CD-CFG-001 | Fichier INI : sections `[machine]` (model, rom, cartridge), `[media]` (disk_a, disk_b, tape), `[keyboard]` (layout = auto/us/uk/fr/de, mode = positional/symbolic, joystick_keys = on/off), `[video]` (monitor = colour/green, scanlines = on/off), `[audio]` (volume = 0-10, stereo = on/off). Commentaires `;` et `#`, espaces ignorés ; clé inconnue ignorée ; valeur invalide → valeur par défaut. L'écriture puis la relecture redonnent la même configuration. | `ini_round_trip`, `ini_tolerant` |
+| CD-CFG-003 | Rémanence : toute modification de la configuration (réglage du menu, F11, média inséré ou éjecté, ROM, cartouche, modèle) est enregistrée aussitôt dans `config.ini`. L'hôte peut couper cet enregistrement automatique (frontal PC lancé avec des options de ligne de commande, CD-DSK-012) ; « Sauver la configuration » reste disponible. Le mode clavier par défaut est **symbolique**. | INT-012 |
 | CD-CFG-002 | Emplacement : `sd:/cpcrpi/config.ini`. Chargée au démarrage (absente → valeurs par défaut), sauvée par le menu Système. | INT-010 |
 
 ## Fichiers (`vfs.rs`)
@@ -50,6 +52,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 |---|---|---|
 | CD-UI-001 | Police : les 256 caractères 8 × 8 de la ROM de l'OS en &3800. Grille de texte de 48 colonnes × 35 lignes, chaque caractère faisant 16 × 8 pixels dans l'image 768 × 280 (pixels doublés en largeur, comme en mode 1). | `text_rendering` |
 | CD-UI-002 | Menu : fenêtre bleu foncé à texte jaune, entrée choisie en vidéo inverse, titre en blanc ; l'image gelée reste visible autour, assombrie de moitié. | `menu_overlay` |
+| CD-UI-004 | Message bref en marche : bandeau bleu à texte jaune en haut de l'image (ligne 1), affiché 100 trames (2 s) par-dessus l'image émulée, sans la modifier. | INT-012 |
 | CD-UI-003 | Sortie 768 × 560 : chaque ligne doublée ; « scanlines » : la seconde ligne à 50 % ; moniteur vert : luminance (0,30 R + 0,59 G + 0,11 B) rendue en vert. | `output_filters` |
 
 ## Menus (`menu.rs`)
@@ -78,6 +81,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 |---|---|
 | INT-009 | Session + machine + plate-forme factice (entrées scriptées, système de fichiers en mémoire) : F12 gèle la machine ; le menu Médias → Disque A → fichier insère le disque ; F12 relance ; un disque modifié est réécrit à l'éjection ; un snapshot est sauvé ; « Quitter » renvoie `Quit`. |
 | INT-011 | Agencement `auto` : une plate-forme qui annonce `fr` donne, en mode symbolique avec la ROM anglaise, `;` et `.` sur les touches AZERTY correspondantes ; le menu affiche « auto (fr) ». |
+| INT-012 | F11 bascule le mode clavier et affiche le bandeau ; `config.ini` est écrit sans passer par le menu et relu au démarrage suivant ; enregistrement coupé : rien n'est écrit. Défaut : symbolique. |
 | INT-010 | Configuration sauvée par le menu Système puis relue au démarrage d'une nouvelle session. |
 | SYS-HYP-001 | 6128 avec les ROMs réelles : 300 trames avec une pause au milieu donnent la même mémoire et les mêmes registres que 300 trames sans pause. |
 | SYS-HYP-002 | Mode symbolique, hôte AZERTY, ROM anglaise : les touches hôte de « print 2+2 » (positions AZERTY) affichent 4. Même chose avec la ROM française en mode symbolique depuis un hôte QWERTY. Ponctuation AZERTY `" ; . : ! ? ,` tapée telle quelle. |
@@ -87,4 +91,4 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | ID | Élément | Vérification |
 |---|---|---|
 | CD-DSK-011 | Le frontal implémente `Platform` (vidéo 768 × 560, file audio SDL, entrées SDL converties en usages HID, horloge) et appelle `Session::frame()` à 50 Hz ; il ne contient plus de logique d'émulation. | Test de fumée |
-| CD-DSK-012 | Les options de la ligne de commande (CD-DSK-001 à 010) remplacent la configuration au démarrage, sans la modifier sur disque. F9 et F11 ne sont plus interceptées (rembobinage et reset sont dans le menu) : elles donnent f9 et rien. | Test de fumée |
+| CD-DSK-012 | Les options de la ligne de commande (CD-DSK-001 à 010) remplacent la configuration au démarrage, sans la modifier sur disque. F9 et F11 ne sont plus interceptées (rembobinage et reset sont dans le menu) : F9 donne f9 et F11 bascule le mode clavier (CD-KBD-009). Avec une option de ligne de commande (modèle, ROM, cartouche, médias, snapshot, `--frames`), l'enregistrement automatique de la configuration est coupé (CD-CFG-003). | Test de fumée |
