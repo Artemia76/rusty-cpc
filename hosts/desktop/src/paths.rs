@@ -46,6 +46,8 @@ pub struct Env<'a> {
     pub data_dir: Option<PathBuf>,
     pub documents_dir: Option<PathBuf>,
     pub is_dir: &'a dyn Fn(&Path) -> bool,
+    /// Le dossier contient au moins un fichier `.rom`.
+    pub has_roms: &'a dyn Fn(&Path) -> bool,
 }
 
 /// D'où viennent les emplacements.
@@ -68,7 +70,7 @@ pub enum Origin {
 pub struct Layout {
     /// `config.ini`
     pub config: PathBuf,
-    /// `roms/`
+    /// `roms/` (sous macOS, les documents : CD-DSK-013)
     pub data: PathBuf,
     /// `disks/`, `tapes/`, `cartridges/`, `snapshots/`, `screenshots/`
     pub docs: PathBuf,
@@ -105,12 +107,20 @@ pub fn layout(env: &Env) -> Result<Layout, String> {
     let config = env.config_dir.as_ref().map_or_else(|| data.clone(), |c| c.join(app));
     // Documents inconnu : repli sur le dossier de données
     let docs = env.documents_dir.as_ref().map_or_else(|| data.clone(), |d| d.join("Rusty CPC"));
+    // macOS : ROMs dans les documents, visibles dans le Finder (Application Support est caché),
+    // sauf si l'ancien dossier de la version 0.1.0 en contient déjà
+    let data = if env.os == Os::Mac && !(env.has_roms)(&data.join("roms")) { docs.clone() } else { data };
     Ok(Layout { config, data, docs, origin: Origin::System })
 }
 
 /// Emplacements de cette exécution.
 pub fn detect(media_arg: Option<PathBuf>) -> Result<Layout, String> {
     let is_dir = |p: &Path| p.is_dir();
+    let has_roms = |p: &Path| {
+        std::fs::read_dir(p).is_ok_and(|d| {
+            d.flatten().any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("rom")))
+        })
+    };
     layout(&Env {
         os: Os::current(),
         media_arg,
@@ -121,6 +131,7 @@ pub fn detect(media_arg: Option<PathBuf>) -> Result<Layout, String> {
         data_dir: dirs::data_dir(),
         documents_dir: dirs::document_dir(),
         is_dir: &is_dir,
+        has_roms: &has_roms,
     })
 }
 
@@ -160,6 +171,8 @@ pub fn first_run(l: &Layout) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    const NONE: &dyn Fn(&Path) -> bool = &|_: &Path| false;
+
     fn env<'a>(os: Os, is_dir: &'a dyn Fn(&Path) -> bool) -> Env<'a> {
         let (config, data, docs) = match os {
             Os::Linux => ("/home/u/.config", "/home/u/.local/share", "/home/u/Documents"),
@@ -176,6 +189,7 @@ mod tests {
             data_dir: Some(data.into()),
             documents_dir: Some(docs.into()),
             is_dir,
+            has_roms: NONE,
         }
     }
 
@@ -194,10 +208,20 @@ mod tests {
         assert_eq!(l.data, l.config, "configuration et ROMs dans %APPDATA%\\Rusty CPC");
         assert_eq!(l.docs, Path::new(r"C:\Users\u\Documents").join("Rusty CPC"));
 
+        // macOS : ROMs dans les documents, visibles dans le Finder
         let l = layout(&env(Os::Mac, &none)).unwrap();
         assert_eq!(l.config, Path::new("/Users/u/Library/Application Support/Rusty CPC"));
-        assert_eq!(l.roms(), Path::new("/Users/u/Library/Application Support/Rusty CPC/roms"));
+        assert_eq!(l.roms(), Path::new("/Users/u/Documents/Rusty CPC/roms"));
         assert_eq!(l.docs, Path::new("/Users/u/Documents/Rusty CPC"));
+        // … sauf si l'ancien dossier de la version 0.1.0 contient déjà des ROMs
+        let old = |p: &Path| p == Path::new("/Users/u/Library/Application Support/Rusty CPC/roms");
+        let mut e = env(Os::Mac, &none);
+        e.has_roms = &old;
+        assert_eq!(layout(&e).unwrap().roms(), Path::new("/Users/u/Library/Application Support/Rusty CPC/roms"));
+        // sans Documents : Application Support
+        let mut e = env(Os::Mac, &none);
+        e.documents_dir = None;
+        assert_eq!(layout(&e).unwrap().roms(), Path::new("/Users/u/Library/Application Support/Rusty CPC/roms"));
 
         // Documents inconnu (XDG_DOCUMENTS_DIR absent) : dossier de données
         let mut e = env(Os::Linux, &none);
