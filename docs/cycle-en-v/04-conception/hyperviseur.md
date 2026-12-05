@@ -13,6 +13,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 |---|---|---|
 | CD-API-001 | `InputEvent::Quit` : l'utilisateur ferme l'application (fenêtre du PC). | INT-009 |
 | CD-API-003 | `Input::host_layout()` : agencement du clavier de l'hôte (`us`, `uk`, `fr`, `de`) s'il est connu, sinon `None`. Le frontal PC le déduit de la table de SDL : la touche Q donne `a` → `fr`, la touche Y donne `z` → `de`, la touche ISO « # » donne `#` → `uk`, sinon `us`. | INT-011 |
+| CD-API-004 | `Input::num_lock()` : état de Verr Num de l'hôte s'il est connu (le frontal PC lit l'état des modificateurs de SDL). Sinon l'hyperviseur le suit lui-même : allumé au départ, basculé à chaque appui sur Verr Num (usage 0x53). | `keypad_num_lock` |
 | CD-API-002 | `Video::size()` vaut 768 × 560 sur toutes les cibles ; une autre taille reçoit l'image mise à l'échelle au plus proche voisin. | `output_filters` |
 
 ## Clavier (`keyboard.rs`)
@@ -25,6 +26,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | CD-KBD-004 | Mode symbolique : le caractère produit par la touche hôte est cherché dans la table normale (sans SHIFT), puis dans la table SHIFT (avec SHIFT) ; la touche CPC trouvée est appuyée et le SHIFT du CPC est forcé tant qu'elle reste appuyée, puis l'état réel du SHIFT est rétabli. Le firmware lit SHIFT avec une trame de retard : si la touche demande un état de SHIFT différent de celui de la trame précédente, le SHIFT est changé d'abord et la touche n'est appuyée qu'à la trame suivante (sinon Maj + « ; » d'un AZERTY donnerait « > » au lieu de « . »). Les touches sans caractère (flèches, Entrée, Échap, Retour arrière, Tab, F1-F10, Ctrl, Copy) restent positionnelles. Un caractère introuvable n'appuie rien. | `symbolic_typing`, `forced_shift_precedes_key` |
 | CD-KBD-005 | Mode positionnel : correspondance par position (CD-KMP-001 à 003), inchangée. | `positional_mode` |
 | CD-KBD-006 | Joystick : la manette 0 pilote la ligne 9 et la manette 1 la ligne 6 (bits 0-3 haut, bas, gauche, droite ; 4 feu 1 ; 5 feu 2). Option « joystick au clavier » : flèches → directions, Ctrl droit → feu 1, Maj droite → feu 2 (ces touches ne vont plus au clavier du CPC). | `joystick_mapping` |
+| CD-KBD-008 | Pavé numérique, dans les deux modes. Verr Num allumé : chiffres → f0-f9 du pavé du CPC (des chiffres en BASIC), « . » → f., Entrée → ENTER. Verr Num éteint : 8, 2, 4, 6 → curseurs ; 5 → COPY ; « . » → CLR ; Entrée → ENTER ; 0, 1, 3, 7, 9 → rien. Les touches `+ - * /` donnent toujours leur caractère, cherché dans les tables de la ROM (SHIFT forcé si besoin, CD-KBD-004), y compris en mode positionnel. | `keypad_num_lock`, `keypad_operators` |
 | CD-KBD-007 | Les événements sont regroupés par trame : une touche appuyée puis relâchée entre deux trames reste appuyée pendant une trame. | `short_press_latched` |
 
 ## Configuration (`config.rs`)
