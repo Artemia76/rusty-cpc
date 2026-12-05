@@ -44,8 +44,11 @@ ses dossiers et indique où déposer les ROMs (liste dans `roms/LISEZMOI.txt`).
 | | Linux | Windows | macOS |
 |---|---|---|---|
 | Configuration (`config.ini`) | `~/.config/rusty-cpc` | `%APPDATA%\Rusty CPC` | `~/Library/Application Support/Rusty CPC` |
-| ROMs (`roms/`) | `~/.local/share/rusty-cpc/roms` | `%APPDATA%\Rusty CPC\roms` | `~/Documents/Rusty CPC/roms` |
-| Disquettes, cassettes, cartouches, snapshots, captures | `~/Documents/Rusty CPC` | `Documents\Rusty CPC` | `~/Documents/Rusty CPC` |
+| ROMs, disquettes, cassettes, cartouches, snapshots, captures | `~/Documents/Rusty CPC` | `Documents\Rusty CPC` | `~/Documents/Rusty CPC` |
+
+Les ROMs vont dans le sous-dossier `roms/`. Une installation 0.1.0 qui avait déjà des ROMs dans
+l'ancien dossier (`~/.local/share/rusty-cpc/roms`, `%APPDATA%\Rusty CPC\roms` ou
+`~/Library/Application Support/Rusty CPC/roms`) continue de s'en servir.
 
 Version portable : un dossier `media/` à côté de l'exécutable contient tout. `--media DIR` (ou la
 variable `RUSTY_CPC_MEDIA`) impose un dossier unique, organisé comme le dossier `rusty-cpc/` de la
