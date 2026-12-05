@@ -15,7 +15,7 @@ Exigence → spécification → conception → tests. Mise à jour à chaque pha
 | EX-EMU-002 Plus | SP-MAC-006, SP-PLS-001 à 004 | CD-ASIC-001 à 010, CD-MEM-010, CD-PLS-001 à 004, CD-FMT-030/031 | `asic::*` (7 TU), `plus_rom_mapping`, `cpr::*` (2 TU), `model_profiles` | INT-007 ✅, INT-008 ✅, SYS-PLS-001 à 003 ✅ | REC-EMU-002 🟡 | 🟡 son DMA et tests ASIC de référence à faire |
 | EX-EMU-010 Multiface II | SP-EXT-001 | CD-MF2-001 à 011 | `multiface_*` | INT-017, SYS-MF2-001 | REC-EMU-010 ⬜ | 🟡 codé et testé ; essai interactif à faire |
 | EX-HYP-001 à 007 Hyperviseur | SP-HYP-001 à 007 | CD-API, CD-KBD, CD-CFG, CD-VFS, CD-UI, CD-MNU, CD-SES, CD-HOT | `config::*`, `vfs::*`, `keyboard::*` (7 TU), `ui::*`, `menu::*`, `desktop_fs` | INT-009 ✅, INT-010 ✅, INT-011 ✅, INT-012 ✅, INT-013 ✅, INT-015 ✅, INT-016 ✅, SYS-HYP-003 ✅, SYS-HYP-001 ✅, SYS-HYP-002 ✅ | REC-HYP-001 à 007 🟡 | 🟡 essais interactifs à faire |
-| EX-HYP-008 Médias en ZIP | SP-HYP-008 | CD-FMT-050 à 053, CD-VFS-004, CD-VFS-005 | `zip::*`, `vfs_zip_*` | INT-018 | REC-HYP-008 ⬜ | 🟡 en cours |
+| EX-HYP-008 Médias en ZIP | SP-HYP-008 | CD-FMT-050 à 053, CD-VFS-004, CD-VFS-005 | `zip::*`, `vfs_zip_*` | INT-018 | REC-HYP-008 ⬜ | 🟡 codé et testé ; essai interactif à faire |
 | EX-PLT-001 à 005, EX-NET-* | (phases 6 à 9) | | | | | ⬜ |
 | EX-APP-001/002 Application PC | SP-HYP-* | CD-DSK-011/012 | `desktop_fs` | tests de fumée | | 🟡 frontal sur `platform-api` ; paquets en phase 6 |
 | EX-PLT-007 Pi sous Linux | (phase 7) | | | | | ⬜ phase 7 |

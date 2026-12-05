@@ -13,6 +13,9 @@ Aucun fichier média n'est versionné (droits d'auteur) : seule la structure l'e
 | `snapshots/` | Sauvegardes d'état (`rapide.sna` : snapshot rapide F6/F7) | `.sna` |
 | `screenshots/` | Captures d'écran (F3) | `.png` |
 
+Chaque média peut aussi rester dans son archive `.zip` : le navigateur ouvre l'archive comme un dossier
+(une disquette modifiée y est réécrite), et `rusty-cpc --disk jeu.zip` prend le premier média du bon type.
+
 ## ROMs attendues par modèle
 
 | Modèle | Fichier(s) |
