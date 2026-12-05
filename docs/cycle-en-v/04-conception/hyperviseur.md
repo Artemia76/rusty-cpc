@@ -1,7 +1,7 @@
 # CD-KBD / CD-CFG / CD-VFS / CD-UI / CD-MNU / CD-SES — Hyperviseur commun (`crates/hypervisor`)
 
 Architecture : AR-HYP, AR-API, AR-DSK. Exigences : EX-HYP-001 à 006, EX-APP-001, EX-CTR-004.
-Spécification : SP-HYP-001 à 006.
+Spécification : SP-HYP-001 à 007.
 
 L'hyperviseur est `no_std` + `alloc` et ne parle au matériel que par `platform-api` : il est identique sur
 PC, sur Pi sous Linux et sur Pi natif. Il possède la machine émulée (`Session`) ; l'hôte ne fait
@@ -60,7 +60,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 
 | ID | Élément | Test |
 |---|---|---|
-| CD-MNU-001 | Arborescence : Reprendre ; Machine (modèle, ROM, cartouche, reset, mise sous tension ; le modèle, la ROM et la cartouche choisis prennent effet à la mise sous tension) ; Médias (disque A, disque B : insérer, éjecter ; cassette : insérer, touche PLAY, rembobiner, éjecter, avec l'état de la platine affiché : « Touche PLAY : enfoncée / relevée » (Entrée la bascule ; une cassette insérée a la touche enfoncée, le CPC pilote le moteur), « Moteur : en marche / arrêté », position « bloc n/N » ; le libellé montre toujours l'état, jamais l'action ; snapshot : charger, sauver) ; Clavier (agencement, mode, joystick au clavier) ; Vidéo (moniteur, scanlines, taille de la fenêtre ×1/×2, plein écran) ; Audio (volume, stéréo, son de la cassette) ; Système (sauver la configuration, quitter). | `menu_tree` |
+| CD-MNU-001 | Arborescence : Reprendre ; Machine (modèle, ROM, cartouche, reset, mise sous tension ; le modèle, la ROM et la cartouche choisis prennent effet à la mise sous tension) ; Médias (disque A, disque B : insérer, éjecter ; cassette : insérer, touche PLAY, rembobiner, éjecter, avec l'état de la platine affiché : « Touche PLAY : enfoncée / relevée » (Entrée la bascule ; une cassette insérée a la touche enfoncée, le CPC pilote le moteur), « Moteur : en marche / arrêté », position « bloc n/N » ; le libellé montre toujours l'état, jamais l'action ; snapshot : charger, sauver) ; Clavier (agencement, mode, joystick au clavier) ; Vidéo (moniteur, scanlines, taille de la fenêtre ×1/×2, plein écran) ; Audio (volume, stéréo, son de la cassette) ; Système (sauver la configuration, quitter, raccourcis) ; Raccourcis (liste des touches F, CD-HOT-003). | `menu_tree` |
 | CD-MNU-002 | Navigation : haut/bas, Entrée ou droite pour activer, Échap ou gauche pour revenir, F12 pour reprendre de n'importe où ; manette : haut/bas, feu = Entrée. Un choix (modèle, agencement…) change de valeur avec Entrée, gauche et droite. | `navigation` |
 | CD-MNU-003 | Navigateur de fichiers : dossier de départ selon le média (`sd:/cpcrpi/disks`…), entrée `..`, dossiers entre crochets, défilement ; choisir un fichier produit la commande correspondante. | `file_picker` |
 | CD-MNU-004 | Le menu est une machine à états : il lit un `Status` (configuration, médias insérés, état de la cassette, message) et les listes de fichiers du VFS, et produit des `Command` ; il ne touche jamais la machine. Les réglages produisent `Command::Config` avec la nouvelle configuration. | `commands_only` |
@@ -76,6 +76,25 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | CD-SES-005 | « Sauver le snapshot » écrit `sd:/cpcrpi/snapshots/snapNNN.sna` (premier numéro libre). | INT-009 |
 | CD-SES-006 | « Quitter » renvoie `Action::Quit` ; l'hôte termine (PC) ou redémarre (Pi). La fermeture de la fenêtre arrive par `InputEvent::Quit`. | INT-009 |
 
+## Raccourcis (`session.rs`)
+
+Inspirés de Caprice32 (F1 aide ou menu, F2 plein écran, F3 capture, F4 PLAY, F5 reset), avec le reset à deux
+touches comme CPCEC, pour éviter les fausses manœuvres.
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-HOT-001 | F1 à F12 (usages HID 0x3A à 0x45) sont réservées à l'hyperviseur : elles n'atteignent jamais la matrice du CPC, ni à l'appui ni au relâcher. Elles agissent en marche comme en pause (sauf F9). La session suit elle-même l'état des touches Maj de l'hôte (0xE1, 0xE5), en marche comme en pause. | INT-015 |
+| CD-HOT-002 | Retour : chaque raccourci affiche un bandeau de 2 s en marche (CD-UI-004) ; en pause, le même texte va au pied du menu. | INT-015 |
+| CD-HOT-003 | F1 : met en pause et ouvre la page « Raccourcis » du menu (liste des touches, lignes d'information). La page est aussi accessible depuis Système. | INT-015, `help_page` |
+| CD-HOT-004 | F2 : bascule le plein écran (réglage `fullscreen`, `set_display`, enregistré par CD-CFG-003). | INT-015 |
+| CD-HOT-005 | F3 : capture de l'image telle qu'affichée (768 × 560, moniteur et scanlines appliqués ; sans menu ni bandeau ; en pause, l'image gelée) dans `sd:/cpcrpi/screenshots/ecranNNN.png` (premier numéro libre). PNG RGB 8 bits, compressé (zlib, `miniz_oxide`, sans `std`). | INT-015, `png_round_trip` |
+| CD-HOT-006 | F4 : bascule la touche PLAY de la cassette (comme le menu Médias) ; sans cassette, le bandeau le dit. | INT-015 |
+| CD-HOT-007 | Maj+F5 : reset du CPC (comme le menu Machine), puis reprise. F5 seule ne fait qu'afficher « Reset : Maj+F5 ». | INT-015 |
+| CD-HOT-008 | F6 : snapshot rapide dans `sd:/cpcrpi/snapshots/rapide.sna` (écrasé à chaque fois). F7 : le recharge et reprend ; absent, le bandeau le dit. | INT-015 |
+| CD-HOT-009 | F8 : bascule le joystick au clavier (CD-KBD-006 : flèches, Ctrl droit, Maj droite), enregistré par CD-CFG-003 ; toutes les touches sont relâchées. | INT-015 |
+| CD-HOT-010 | F9 maintenue, en marche : chaque appel de `frame()` émule 5 trames ; seule la dernière image est affichée, le son est coupé (la cassette avance aussi 5 fois plus vite). F9 relâchée, ou la pause, rend la vitesse normale. | INT-015 |
+| CD-HOT-011 | F10 : met en pause et ouvre le menu sur la page Médias. | INT-015 |
+
 ## Tests d'intégration et système
 
 | ID | Description |
@@ -86,6 +105,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | INT-013 | Menu Vidéo : taille ×2 puis plein écran → la plate-forme reçoit `set_display(2, false)` puis `set_display(2, true)` ; au démarrage, la configuration enregistrée est appliquée. |
 | INT-014 | 464 avec une cassette, moteur en marche : le son contient la bande ; option coupée, ou 6128 : silence. |
 | INT-010 | Configuration sauvée par le menu Système puis relue au démarrage d'une nouvelle session. |
+| INT-015 | Raccourcis F1 à F10 sur la session et la plate-forme factice : F1 et F10 ouvrent les pages Raccourcis et Médias ; F2 demande le plein écran ; F3 écrit un PNG 768 × 560 lisible ; F4 bascule PLAY ; F5 seule ne fait rien, Maj+F5 remet le PC à 0 ; F6 puis F7 restaurent la RAM ; F8 bascule le joystick au clavier ; F9 maintenue émule 5 trames par appel ; aucune touche F n'atteint la matrice du CPC. |
 | SYS-HYP-001 | 6128 avec les ROMs réelles : 300 trames avec une pause au milieu donnent la même mémoire et les mêmes registres que 300 trames sans pause. |
 | SYS-HYP-002 | Mode symbolique, hôte AZERTY, ROM anglaise : les touches hôte de « print 2+2 » (positions AZERTY) affichent 4. Même chose avec la ROM française en mode symbolique depuis un hôte QWERTY. Ponctuation AZERTY `" ; . : ! ? ,` tapée telle quelle. |
 
@@ -94,4 +114,4 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | ID | Élément | Vérification |
 |---|---|---|
 | CD-DSK-011 | Le frontal implémente `Platform` (vidéo 768 × 560, file audio SDL, entrées SDL converties en usages HID, horloge) et appelle `Session::frame()` à 50 Hz ; il ne contient plus de logique d'émulation. | Test de fumée |
-| CD-DSK-012 | Les options de la ligne de commande (CD-DSK-001 à 010) remplacent la configuration au démarrage, sans la modifier sur disque. F9 et F11 ne sont plus interceptées (rembobinage et reset sont dans le menu) : F9 donne f9 et F11 bascule le mode clavier (CD-KBD-009). Avec une option de ligne de commande (modèle, ROM, cartouche, médias, snapshot, `--frames`), l'enregistrement automatique de la configuration est coupé (CD-CFG-003). | Test de fumée |
+| CD-DSK-012 | Les options de la ligne de commande (CD-DSK-001 à 010) remplacent la configuration au démarrage, sans la modifier sur disque. Le frontal n'intercepte aucune touche F : F1 à F12 sont les raccourcis de l'hyperviseur (CD-HOT). Avec une option de ligne de commande (modèle, ROM, cartouche, médias, snapshot, `--frames`), l'enregistrement automatique de la configuration est coupé (CD-CFG-003). | Test de fumée |

@@ -11,8 +11,8 @@ Les codes de touche de l'hôte sont des **usages HID** (page 0x07). SDL les util
 |---|---|---|
 | CD-KMP-001 | Mode positionnel : chaque touche du PC donne la touche CPC située au même endroit sur le clavier UK du 6128, quel que soit l'agencement de l'hôte (AZERTY, QWERTY ou QWERTZ). | `positional_letters_and_digits` |
 | CD-KMP-002 | Rangée des chiffres : Échap → ESC, `-` → `-`, `=` → `^`, Retour arrière → DEL. Rangée 2 : `[` → `@` et `]` → `[`. Rangée 3 : `;` → `:`, `'` → `;`, `#` (ISO) et `\` → `]`. Rangée 4 : `\` ISO (0x64) → `\` du CPC. | `positional_punctuation` |
-| CD-KMP-003 | Touches spéciales : Entrée → RETURN, Entrée du pavé → ENTER, Ctrl → CONTROL, Alt gauche → COPY, Fin → COPY, Suppr → CLR, flèches → curseurs, F1-F9 → f1-f9, pavé 0-9 → f0-f9, point du pavé → f. (Verr Num allumé ; Verr Num éteint et opérateurs du pavé : CD-KBD-008). | `special_keys` |
-| CD-KMP-004 | F12 (menu) et F11 (bascule du mode clavier, CD-KBD-009) sont réservées à l'hyperviseur et ne correspondent à aucune touche CPC. | `special_keys` |
+| CD-KMP-003 | Touches spéciales : Entrée → RETURN, Entrée du pavé → ENTER, Ctrl → CONTROL, Alt gauche → COPY, Fin → COPY, Suppr → CLR, flèches → curseurs, pavé 0-9 → f0-f9 (les touches F du PC sont des raccourcis de l'hyperviseur, CD-HOT-001), point du pavé → f. (Verr Num allumé ; Verr Num éteint et opérateurs du pavé : CD-KBD-008). | `special_keys` |
+| CD-KMP-004 | F1 à F12 sont réservées à l'hyperviseur (raccourcis CD-HOT, F11 : mode clavier CD-KBD-009, F12 : menu) et ne correspondent à aucune touche CPC. | `special_keys` |
 | CD-KMP-005 | Le mode symbolique (le caractère tapé sur l'hôte donne le même caractère sur le CPC) : voir CD-KBD-004 dans [hyperviseur.md](hyperviseur.md). | — |
 
 ## Frontal desktop (`hosts/desktop`)
@@ -26,6 +26,6 @@ Les codes de touche de l'hôte sont des **usages HID** (page 0x07). SDL les util
 | CD-DSK-006 | Options de test : `--frames N` quitte après N trames, `--dump F.ppm` enregistre la dernière image en PPM, `--type TEXTE` tape le texte après le démarrage. Elles servent à une vérification sans affichage (`SDL_VIDEODRIVER=dummy`). | Test de fumée |
 | CD-DSK-007 | Médias en ligne de commande (phase 3) : `--disk F` (ou `--disk-a`) et `--disk-b F` pour les lecteurs A: et B: (DSK ou EDSK), `--tape F` pour une cassette CDT/TZX (insérée en lecture, le moteur reste piloté par le CPC), `--sna F` pour restaurer un snapshot au démarrage. Le rembobinage est dans le menu F12 (CD-DSK-012). | Test de fumée |
 | CD-DSK-008 | À la sortie, un disque modifié est réécrit en EDSK dans son fichier ; `--save-sna F` enregistre un snapshot v2 de l'état final. | Test de fumée |
-| CD-DSK-009 | Plus (phase 4) : modèles `464+` et `6128+` ; `--cart F.cpr` choisit la cartouche, par défaut `DIR/cartridges/AmstradPlus.f4.cpr`. Les touches F1-F9 du PC sont les touches f1-f9 du pavé du CPC (menu de la cartouche). | Test de fumée |
+| CD-DSK-009 | Plus (phase 4) : modèles `464+` et `6128+` ; `--cart F.cpr` choisit la cartouche, par défaut `DIR/cartridges/AmstradPlus.f4.cpr`. Les touches f1-f9 du CPC (menu de la cartouche) sont sur le pavé numérique du PC, Verr Num allumé (CD-KBD-008) ; les touches F du PC sont des raccourcis (CD-HOT). | Test de fumée |
 | CD-DSK-010 | `--rom F.rom` : ROM OS + BASIC de 32 Ko à la place de `DIR/roms/cpc<modèle>.rom` (versions nationales). | Test de fumée |
 | CD-DSK-005 | En phase 2, provisoirement : F12 met en pause ou relance, F11 fait un reset, la fermeture de la fenêtre quitte. Les menus de l'hyperviseur arriveront en phase 5. | Recette |
