@@ -203,6 +203,11 @@ impl Memory {
         self.config
     }
 
+    /// Dernière valeur écrite sur &DFxx (même sans ROM dans ce slot). CD-MF2-008.
+    pub fn upper_written(&self) -> u8 {
+        self.upper_raw
+    }
+
     /// ROM haute sélectionnée (valeur écrite sur &DFxx pour un Plus).
     pub fn upper_select(&self) -> u8 {
         if self.is_plus() {
