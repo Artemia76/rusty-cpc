@@ -46,7 +46,7 @@ Priorité : **M** (obligatoire), **S** (souhaitable), **C** (confort).
 | EX-HYP-004 | Les menus permettent de choisir l'agencement du clavier hôte (AZERTY, QWERTY, QWERTZ) et le mode positionnel ou symbolique. | M | REC-HYP-004 |
 | EX-HYP-005 | Les menus permettent de régler la vidéo : couleur ou moniteur vert, scanlines, mise à l'échelle. | S | REC-HYP-005 |
 | EX-HYP-006 | La configuration est conservée d'un démarrage à l'autre (carte SD sur le Pi, fichier de configuration sur PC). | M | REC-HYP-006 |
-| EX-HYP-007 | Les actions courantes sont accessibles par les touches F1 à F12, sans passer par les menus (aide, plein écran, capture d'écran, cassette, reset, snapshot rapide, joystick, accélération, médias). | S | REC-HYP-007 |
+| EX-HYP-007 | Les actions courantes sont accessibles par les touches F1 à F12, sans passer par les menus (aide, plein écran, capture d'écran, cassette, retourner la disquette, reset, snapshot rapide, joystick, accélération, médias). | S | REC-HYP-007 |
 | EX-HYP-008 | Les médias (disquettes, cassettes, snapshots, cartouches, ROMs) se chargent directement depuis les archives ZIP dans lesquelles ils circulent, sans décompression préalable. | S | REC-HYP-008 |
 
 ## Réseau et stockage (EX-NET)
