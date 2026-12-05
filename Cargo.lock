@@ -30,6 +30,9 @@ dependencies = [
 [[package]]
 name = "cpc-formats"
 version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+]
 
 [[package]]
 name = "hypervisor"

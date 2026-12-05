@@ -47,3 +47,14 @@ Voir [plus-asic.md](plus-asic.md) : CD-FMT-030 et CD-FMT-031.
 | ID | Élément | Test |
 |---|---|---|
 | CD-FMT-040 | En-tête AMSDOS : beaucoup de ROMs circulent sous la forme d'un fichier copié depuis une disquette, précédé de l'en-tête AMSDOS de 128 octets (ex. `maxam.rom` : 16 512 octets). L'en-tête est reconnu à sa somme de contrôle (octets 67-68 = somme des octets 0 à 66, sur 16 bits) et retiré ; sinon le fichier est pris tel quel. S'applique à toutes les ROMs lues par l'hyperviseur (OS, AMSDOS, slots d'extension). | `amsdos_header` |
+
+## Archives ZIP (`zip.rs`)
+
+Format : spécification APPNOTE de PKWARE. Décompression et compression « deflate » par `miniz_oxide` (`no_std` + `alloc`).
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-FMT-050 | Lecture du répertoire central : l'enregistrement de fin (signature `PK\5\6`) est cherché à partir de la fin, commentaire d'archive compris (64 Ko au plus) ; chaque entrée donne son nom (chemin complet, séparateur `/`), sa méthode, ses tailles, son CRC-32 et la position de son en-tête local. Les entrées dont le nom finit par `/` sont des dossiers. Archive invalide ou ZIP64 (valeurs à &FFFFFFFF) → erreur. | `zip_parse` |
+| CD-FMT-051 | Extraction d'une entrée : méthode 0 (stockée) ou 8 (deflate) ; entrée chiffrée (bit 0 des drapeaux) ou autre méthode → `Unsupported` ; taille ou CRC-32 faux → `Corrupt`. | `zip_extract` |
+| CD-FMT-052 | Réécriture : `Zip::replace(nom, données)` produit une nouvelle archive où l'entrée nommée (ajoutée si absente) est compressée en deflate ; les autres entrées sont recopiées telles quelles (données compressées inchangées), avec un répertoire central reconstruit. | `zip_replace` |
+| CD-FMT-053 | Détection : un fichier commence par `PK\3\4` ou `PK\5\6` (archive vide). | `zip_parse` |

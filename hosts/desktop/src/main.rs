@@ -13,6 +13,7 @@ use cpc_core::machine::{Model, FB_H, FB_W};
 use hypervisor::config::model_name;
 use hypervisor::menu::Command;
 use hypervisor::session::{Action, Session};
+use hypervisor::vfs::{Kind, Vfs};
 use platform_api::{Audio, Clock, FileSystem, Input, InputEvent, Platform, Video};
 use sdl2::audio::{AudioQueue, AudioSpecDesired};
 use sdl2::event::Event;
@@ -269,21 +270,27 @@ fn main() -> Result<(), String> {
     if let Some(m) = opt.model {
         cfg.model = m;
     }
+    // CD-VFS-005 : une archive ZIP donne sa première entrée du type
+    let mut url = |f: &PathBuf, kind: Kind| -> Result<String, String> {
+        let u = fs::file_url(f);
+        (Vfs { fss: &mut p.fss }).resolve(&u, kind).map_err(|e| format!("{} : {e:?}", f.display()))
+    };
     if let Some(r) = &opt.rom {
-        cfg.rom = Some(fs::file_url(r));
+        cfg.rom = Some(url(r, Kind::Rom)?);
     }
     if let Some(c) = &opt.cart {
-        cfg.cartridge = Some(fs::file_url(c));
+        cfg.cartridge = Some(url(c, Kind::Cartridge)?);
     }
     if let Some(d) = &opt.disks[0] {
-        cfg.disk_a = Some(fs::file_url(d));
+        cfg.disk_a = Some(url(d, Kind::Disk)?);
     }
     if let Some(d) = &opt.disks[1] {
-        cfg.disk_b = Some(fs::file_url(d));
+        cfg.disk_b = Some(url(d, Kind::Disk)?);
     }
     if let Some(t) = &opt.tape {
-        cfg.tape = Some(fs::file_url(t));
+        cfg.tape = Some(url(t, Kind::Tape)?);
     }
+    let sna = opt.sna.as_ref().map(|f| url(f, Kind::Snapshot)).transpose()?;
     let mut s = Session::new(&mut p, cfg)?;
     // CD-CFG-003 / CD-DSK-012 : options de ligne de commande = choix temporaires, non enregistrés
     let overrides = opt.model.is_some()
@@ -301,8 +308,8 @@ fn main() -> Result<(), String> {
     if let Some(m) = s.message() {
         eprintln!("{m}");
     }
-    if let Some(f) = &opt.sna {
-        s.apply(&mut p, Command::LoadSnapshot(fs::file_url(f)));
+    if let Some(f) = sna {
+        s.apply(&mut p, Command::LoadSnapshot(f));
         if let Some(m) = s.message() {
             return Err(m.into());
         }
