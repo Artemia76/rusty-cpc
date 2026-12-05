@@ -68,8 +68,8 @@ fn int_009_session_menus_media() {
     assert_ne!(written, original, "disque réécrit");
     assert_eq!(Disk::parse(&written).unwrap().tracks[0][0].sectors[0].data[0], 0xE5 ^ 0xFF);
 
-    // Sauver un snapshot (Médias, entrée 9)
-    p.keys(&[DOWN; 8]);
+    // Sauver un snapshot (Médias, entrée 10)
+    p.keys(&[DOWN; 9]);
     p.keys(&[ENTER]);
     frames(&mut s, &mut p, 1);
     let sna = p.read("/cpcrpi/snapshots/snap000.sna").expect("snapshot écrit");

@@ -41,10 +41,23 @@ pub enum Command {
     Quit,
 }
 
+/// État de la platine cassette montré par le menu (CD-MNU-001).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TapeStatus {
+    /// Touche PLAY enfoncée.
+    pub play: bool,
+    /// Moteur en marche (piloté par le CPC).
+    pub motor: bool,
+    /// Bloc en cours (à partir de 0) et nombre de blocs ; fin de bande.
+    pub block: usize,
+    pub blocks: usize,
+    pub at_end: bool,
+}
+
 /// État de la session montré par le menu.
 pub struct Status<'a> {
     pub config: &'a Config,
-    pub tape_playing: bool,
+    pub tape: TapeStatus,
     pub message: Option<&'a str>,
     /// Agencement effectif (celui de la plate-forme si le réglage est `auto`).
     pub layout: Layout,
@@ -113,6 +126,8 @@ enum Act {
     /// Entrée du navigateur : `..` ou un nom.
     Up,
     Entry(DirEntry),
+    /// Ligne d'état, sans action.
+    Info,
 }
 
 struct Item {
@@ -230,11 +245,27 @@ impl Menu {
                     item(format!("Disque B : {}", media(&c.disk_b)), Act::Pick(Target::Disk(1))),
                     item("Ejecter B", Act::Cmd(Command::EjectDisk(1))),
                     item(format!("Cassette : {}", media(&c.tape)), Act::Pick(Target::Tape)),
-                    if st.tape_playing {
-                        item("Cassette : arret", Act::Cmd(Command::TapeStop))
+                    if st.tape.play {
+                        item("Touche PLAY : enfoncee", Act::Cmd(Command::TapeStop))
                     } else {
-                        item("Cassette : lecture", Act::Cmd(Command::TapePlay))
+                        item("Touche PLAY : relevee", Act::Cmd(Command::TapePlay))
                     },
+                    item(
+                        match (c.tape.is_some(), st.tape.at_end) {
+                            (false, _) => String::from("Moteur : -"),
+                            (true, true) => format!(
+                                "Moteur : {}, fin de bande",
+                                if st.tape.motor { "en marche" } else { "arrete" }
+                            ),
+                            (true, false) => format!(
+                                "Moteur : {}, bloc {}/{}",
+                                if st.tape.motor { "en marche" } else { "arrete" },
+                                st.tape.block + 1,
+                                st.tape.blocks
+                            ),
+                        },
+                        Act::Info,
+                    ),
                     item("Rembobiner", Act::Cmd(Command::TapeRewind)),
                     item("Ejecter la cassette", Act::Cmd(Command::EjectTape)),
                     item("Charger un snapshot", Act::Pick(Target::Snapshot)),
@@ -382,7 +413,7 @@ impl Menu {
                     });
                 }
             }
-            Act::Choice(_) => {}
+            Act::Choice(_) | Act::Info => {}
         }
         None
     }
@@ -419,14 +450,14 @@ mod tests {
         let mut fs = fss();
         let mut out = None;
         for &k in keys {
-            let st = Status { config: cfg, tape_playing: false, message: None, layout: Layout::Us };
+            let st = Status { config: cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us };
             out = m.handle(k, &st, &mut Vfs { fss: &mut fs });
         }
         out
     }
 
     fn labels(m: &Menu, cfg: &Config) -> Vec<String> {
-        m.view(&Status { config: cfg, tape_playing: false, message: None, layout: Layout::Us }).1
+        m.view(&Status { config: cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us }).1
     }
 
     /// Vérifie : CD-MNU-001
@@ -483,7 +514,7 @@ mod tests {
         let mut m = Menu::new();
         press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Enter, Nav::Enter]);
         assert_eq!(labels(&m, &cfg), ["..", "[jeux]", "b.dsk"], "dossiers d'abord, .txt filtré");
-        assert_eq!(m.view(&Status { config: &cfg, tape_playing: false, message: None, layout: Layout::Us }).0, "sd:/cpcrpi/disks");
+        assert_eq!(m.view(&Status { config: &cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us }).0, "sd:/cpcrpi/disks");
         let c = press(&mut m, &cfg, &[Nav::Down, Nav::Enter, Nav::Down, Nav::Enter]);
         assert_eq!(c, Some(Command::InsertDisk(0, "sd:/cpcrpi/disks/jeux/a.dsk".into())));
         assert_eq!(m.page(), Some(PageId::Media), "retour à la page Médias");
@@ -505,11 +536,16 @@ mod tests {
         let mut m = Menu::new();
         // Dossier absent : une note, pas de navigateur
         let mut empty: Vec<Box<dyn FileSystem>> = vec![Box::new(MemFs::new("sd"))];
-        let st = Status { config: &cfg, tape_playing: true, message: Some("ROM absente"), layout: Layout::Fr };
+        let st = Status { config: &cfg, tape: TapeStatus { play: true, motor: true, block: 1, blocks: 3, at_end: false }, message: Some("ROM absente"), layout: Layout::Fr };
         for k in [Nav::Down, Nav::Down, Nav::Enter] {
             m.handle(k, &st, &mut Vfs { fss: &mut empty });
         }
-        assert_eq!(m.view(&st).1[5], "Cassette : arret");
+        assert_eq!(m.view(&st).1[5], "Touche PLAY : enfoncee");
+        assert_eq!(m.view(&st).1[6], "Moteur : -", "pas de cassette");
+        let cfg_t = Config { tape: Some("sd:/cpcrpi/tapes/a.cdt".into()), ..cfg.clone() };
+        let st_t = Status { config: &cfg_t, ..st };
+        assert_eq!(m.view(&st_t).1[6], "Moteur : en marche, bloc 2/3");
+        let st = Status { config: &cfg, tape: st_t.tape, message: st_t.message, layout: st_t.layout };
         let mut k = Menu::new();
         k.handle(Nav::Down, &st, &mut Vfs { fss: &mut empty });
         k.handle(Nav::Down, &st, &mut Vfs { fss: &mut empty });
