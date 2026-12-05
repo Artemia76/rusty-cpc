@@ -35,7 +35,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 
 | ID | Élément | Test |
 |---|---|---|
-| CD-CFG-001 | Fichier INI : sections `[machine]` (model, rom, cartridge), `[media]` (disk_a, disk_b, tape), `[keyboard]` (layout = auto/us/uk/fr/de, mode = positional/symbolic, joystick_keys = on/off), `[video]` (monitor = colour/green, scanlines = on/off, scale = 1/2, fullscreen = on/off), `[audio]` (volume = 0-10, stereo = on/off). Commentaires `;` et `#`, espaces ignorés ; clé inconnue ignorée ; valeur invalide → valeur par défaut. L'écriture puis la relecture redonnent la même configuration. | `ini_round_trip`, `ini_tolerant` |
+| CD-CFG-001 | Fichier INI : sections `[machine]` (model, rom, cartridge), `[media]` (disk_a, disk_b, tape), `[keyboard]` (layout = auto/us/uk/fr/de, mode = positional/symbolic, joystick_keys = on/off), `[video]` (monitor = colour/green, scanlines = on/off, scale = 1/2, fullscreen = on/off), `[audio]` (volume = 0-10, stereo = on/off, tape_sound = on/off, défaut on : son de la cassette du 464, SP-AUD-002). Commentaires `;` et `#`, espaces ignorés ; clé inconnue ignorée ; valeur invalide → valeur par défaut. L'écriture puis la relecture redonnent la même configuration. | `ini_round_trip`, `ini_tolerant` |
 | CD-CFG-003 | Rémanence : toute modification de la configuration (réglage du menu, F11, média inséré ou éjecté, ROM, cartouche, modèle) est enregistrée aussitôt dans `config.ini`. L'hôte peut couper cet enregistrement automatique (frontal PC lancé avec des options de ligne de commande, CD-DSK-012) ; « Sauver la configuration » reste disponible. Le mode clavier par défaut est **symbolique**. | INT-012 |
 | CD-CFG-002 | Emplacement : `sd:/cpcrpi/config.ini`. Chargée au démarrage (absente → valeurs par défaut), sauvée par le menu Système. | INT-010 |
 
@@ -60,7 +60,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 
 | ID | Élément | Test |
 |---|---|---|
-| CD-MNU-001 | Arborescence : Reprendre ; Machine (modèle, ROM, cartouche, reset, mise sous tension ; le modèle, la ROM et la cartouche choisis prennent effet à la mise sous tension) ; Médias (disque A, disque B : insérer, éjecter ; cassette : insérer, lecture/arrêt, rembobiner ; snapshot : charger, sauver) ; Clavier (agencement, mode, joystick au clavier) ; Vidéo (moniteur, scanlines, taille de la fenêtre ×1/×2, plein écran) ; Audio (volume, stéréo) ; Système (sauver la configuration, quitter). | `menu_tree` |
+| CD-MNU-001 | Arborescence : Reprendre ; Machine (modèle, ROM, cartouche, reset, mise sous tension ; le modèle, la ROM et la cartouche choisis prennent effet à la mise sous tension) ; Médias (disque A, disque B : insérer, éjecter ; cassette : insérer, lecture/arrêt, rembobiner ; snapshot : charger, sauver) ; Clavier (agencement, mode, joystick au clavier) ; Vidéo (moniteur, scanlines, taille de la fenêtre ×1/×2, plein écran) ; Audio (volume, stéréo, son de la cassette) ; Système (sauver la configuration, quitter). | `menu_tree` |
 | CD-MNU-002 | Navigation : haut/bas, Entrée ou droite pour activer, Échap ou gauche pour revenir, F12 pour reprendre de n'importe où ; manette : haut/bas, feu = Entrée. Un choix (modèle, agencement…) change de valeur avec Entrée, gauche et droite. | `navigation` |
 | CD-MNU-003 | Navigateur de fichiers : dossier de départ selon le média (`sd:/cpcrpi/disks`…), entrée `..`, dossiers entre crochets, défilement ; choisir un fichier produit la commande correspondante. | `file_picker` |
 | CD-MNU-004 | Le menu est une machine à états : il lit un `Status` (configuration, médias insérés, état de la cassette, message) et les listes de fichiers du VFS, et produit des `Command` ; il ne touche jamais la machine. Les réglages produisent `Command::Config` avec la nouvelle configuration. | `commands_only` |
@@ -84,6 +84,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | INT-011 | Agencement `auto` : une plate-forme qui annonce `fr` donne, en mode symbolique avec la ROM anglaise, `;` et `.` sur les touches AZERTY correspondantes ; le menu affiche « auto (fr) ». |
 | INT-012 | F11 bascule le mode clavier et affiche le bandeau ; `config.ini` est écrit sans passer par le menu et relu au démarrage suivant ; enregistrement coupé : rien n'est écrit. Défaut : symbolique. |
 | INT-013 | Menu Vidéo : taille ×2 puis plein écran → la plate-forme reçoit `set_display(2, false)` puis `set_display(2, true)` ; au démarrage, la configuration enregistrée est appliquée. |
+| INT-014 | 464 avec une cassette, moteur en marche : le son contient la bande ; option coupée, ou 6128 : silence. |
 | INT-010 | Configuration sauvée par le menu Système puis relue au démarrage d'une nouvelle session. |
 | SYS-HYP-001 | 6128 avec les ROMs réelles : 300 trames avec une pause au milieu donnent la même mémoire et les mêmes registres que 300 trames sans pause. |
 | SYS-HYP-002 | Mode symbolique, hôte AZERTY, ROM anglaise : les touches hôte de « print 2+2 » (positions AZERTY) affichent 4. Même chose avec la ROM française en mode symbolique depuis un hôte QWERTY. Ponctuation AZERTY `" ; . : ! ? ,` tapée telle quelle. |

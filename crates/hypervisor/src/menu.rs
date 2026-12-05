@@ -84,6 +84,7 @@ enum Field {
     Fullscreen,
     Volume,
     Stereo,
+    TapeSound,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +155,7 @@ fn cycle(cfg: &Config, f: Field, fwd: bool) -> Config {
         Field::Fullscreen => c.fullscreen = !c.fullscreen,
         Field::Volume => c.volume = if fwd { (c.volume + 1).min(10) } else { c.volume.saturating_sub(1) },
         Field::Stereo => c.stereo = !c.stereo,
+        Field::TapeSound => c.tape_sound = !c.tape_sound,
     }
     c
 }
@@ -280,6 +282,7 @@ impl Menu {
                 vec![
                     item(format!("Volume : {}", c.volume), Act::Choice(Field::Volume)),
                     item(format!("Stereo : {}", on_off(c.stereo)), Act::Choice(Field::Stereo)),
+                    item(format!("Son de la cassette (464) : {}", on_off(c.tape_sound)), Act::Choice(Field::TapeSound)),
                     retour(),
                 ],
             ),

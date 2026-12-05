@@ -39,6 +39,8 @@ impl Video for FakeVideo {
 #[derive(Default)]
 pub struct FakeAudio {
     pub pushed: usize,
+    /// Amplitude maximale reçue (gauche).
+    pub peak: i32,
 }
 impl Audio for FakeAudio {
     fn sample_rate(&self) -> u32 {
@@ -46,6 +48,7 @@ impl Audio for FakeAudio {
     }
     fn push(&mut self, frames: &[[i16; 2]]) -> usize {
         self.pushed += frames.len();
+        self.peak = frames.iter().map(|f| (f[0] as i32).abs()).fold(self.peak, i32::max);
         frames.len()
     }
     fn queued(&self) -> usize {

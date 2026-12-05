@@ -64,7 +64,16 @@ pub struct Psg {
     acc: [f32; 2],
     acc_n: u32,
     pub samples: Vec<[i16; 2]>,
+    // entrée de diaphonie (son de la cassette du 464), CD-PSG-009
+    xt_in: f32,
+    xt_prev: f32,
+    xt_out: f32,
 }
+
+/// Passe-haut ≈ 20 Hz à 125 kHz (liaison C311 avant le volume). CD-PSG-009.
+const XT_HP: f32 = 0.999;
+/// Niveau de la diaphonie par rapport à une voie à plein volume. CD-PSG-009.
+const XT_GAIN: f32 = 0.12;
 
 impl Psg {
     pub fn new(sample_rate: u32) -> Self {
@@ -88,6 +97,9 @@ impl Psg {
             acc: [0.0; 2],
             acc_n: 0,
             samples: Vec::new(),
+            xt_in: 0.0,
+            xt_prev: 0.0,
+            xt_out: 0.0,
         }
     }
 
@@ -219,13 +231,21 @@ impl Psg {
         VOLUMES[v as usize]
     }
 
-    /// Mixage stéréo ABC et rééchantillonnage. CD-PSG-007.
+    /// Entrée de diaphonie : niveau 0/1 du signal cassette. CD-PSG-009.
+    pub fn crosstalk(&mut self, level: bool) {
+        self.xt_in = level as u8 as f32;
+    }
+
+    /// Mixage stéréo ABC, diaphonie, et rééchantillonnage. CD-PSG-007, CD-PSG-009.
     fn mix(&mut self) {
         let a = self.channel_level(0);
         let b = self.channel_level(1);
         let c = self.channel_level(2);
-        self.acc[0] += a + b * 0.5;
-        self.acc[1] += c + b * 0.5;
+        self.xt_out = XT_HP * (self.xt_out + self.xt_in - self.xt_prev);
+        self.xt_prev = self.xt_in;
+        let xt = self.xt_out * XT_GAIN;
+        self.acc[0] += a + b * 0.5 + xt;
+        self.acc[1] += c + b * 0.5 + xt;
         self.acc_n += 1;
         self.frac += self.sample_rate;
         if self.frac >= TICK_HZ {
@@ -381,5 +401,34 @@ mod tests {
         assert!((n - 44_100).abs() <= 1, "{n} échantillons pour 1 s");
         let [l, r] = p.samples[100];
         assert!(l > 15_000 && r == 0, "A à gauche seulement : {l} {r}");
+    }
+
+    fn peak(p: &mut Psg) -> i32 {
+        core::mem::take(&mut p.samples).iter().map(|s| (s[0] as i32).abs().max((s[1] as i32).abs())).max().unwrap_or(0)
+    }
+
+    /// Vérifie : CD-PSG-009
+    #[test]
+    fn crosstalk_input() {
+        let mut p = Psg::new(44_100);
+        p.regs[7] = 0x3F; // voies muettes
+        // 1 kHz carré : entendu, faiblement
+        for us in 0..100_000u32 {
+            p.crosstalk((us / 500) % 2 == 1);
+            p.tick_us();
+        }
+        let loud = peak(&mut p);
+        assert!(loud > 1_000 && loud < 6_000, "niveau {loud}");
+        // entrée constante : le passe-haut ramène au silence
+        for _ in 0..500_000 {
+            p.crosstalk(true);
+            p.tick_us();
+        }
+        peak(&mut p); // transitoire du dernier front
+        for _ in 0..100_000 {
+            p.crosstalk(true);
+            p.tick_us();
+        }
+        assert!(peak(&mut p) < 50);
     }
 }
