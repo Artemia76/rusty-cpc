@@ -17,7 +17,17 @@ Les paquets de chaque version sont sur la page
 | macOS 11 et suivants (Intel et Apple Silicon) | `Rusty-CPC-<version>-macos.dmg` : glisser Rusty CPC dans Applications |
 | Debian, Ubuntu, Raspberry Pi OS | `rusty-cpc_<version>-1_amd64.deb` ou `_arm64.deb` : `sudo apt install ./rusty-cpc_….deb` |
 | Autres Linux | `rusty-cpc-<version>-x86_64.AppImage` ou `-aarch64.AppImage` : rendre exécutable et lancer |
-| Arch Linux | AUR : `rusty-cpc` (compilé) ou `rusty-cpc-bin` (binaire), par ex. `yay -S rusty-cpc-bin` |
+| Arch Linux | PKGBUILD du dépôt (voir ci-dessous), ou l'AppImage |
+
+**Arch Linux** : les paquets AUR `rusty-cpc` et `rusty-cpc-bin` ne sont pas encore publiés (création
+de compte AUR suspendue). En attendant, leurs PKGBUILD s'installent depuis le dépôt, par pacman :
+
+```sh
+git clone https://github.com/Artemia76/rusty-cpc
+cd rusty-cpc/packaging/aur/rusty-cpc-bin   # binaire de la version publiée
+# ou : cd rusty-cpc/packaging/aur/rusty-cpc   # compilé depuis les sources
+makepkg -si
+```
 
 Les paquets ne sont pas encore signés :
 - **Windows** : SmartScreen affiche « Windows a protégé votre ordinateur » : « Informations
