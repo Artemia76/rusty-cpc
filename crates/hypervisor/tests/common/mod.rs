@@ -41,6 +41,8 @@ pub struct FakeAudio {
     pub pushed: usize,
     /// Amplitude maximale reçue (gauche).
     pub peak: i32,
+    /// File simulée (échantillons en attente) ; `None` : file toujours vide.
+    pub queue: Option<usize>,
 }
 impl Audio for FakeAudio {
     fn sample_rate(&self) -> u32 {
@@ -48,11 +50,14 @@ impl Audio for FakeAudio {
     }
     fn push(&mut self, frames: &[[i16; 2]]) -> usize {
         self.pushed += frames.len();
+        if let Some(q) = self.queue.as_mut() {
+            *q += frames.len();
+        }
         self.peak = frames.iter().map(|f| (f[0] as i32).abs()).fold(self.peak, i32::max);
         frames.len()
     }
     fn queued(&self) -> usize {
-        0
+        self.queue.unwrap_or(0)
     }
 }
 

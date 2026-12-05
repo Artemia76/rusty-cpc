@@ -336,6 +336,7 @@ fn main() -> Result<(), String> {
     let headless = opt.frames.is_some();
     let mut frame: u64 = 0;
     let mut next = Instant::now();
+    let mut catch_up = 0;
 
     loop {
         for e in events.poll_iter() {
@@ -380,14 +381,20 @@ fn main() -> Result<(), String> {
         if opt.frames.is_some_and(|n| frame >= n) {
             break;
         }
-        // CD-DSK-004 : cadence de 50 Hz à l'horloge de l'hôte
+        // CD-DSK-004 : cadence de 50 Hz à l'horloge de l'hôte ; son en manque : rattrapage
         if !headless {
             next += FRAME;
             let now = Instant::now();
-            if next > now {
-                std::thread::sleep(next - now);
-            } else if now - next > Duration::from_millis(100) {
+            if catch_up < 5 && s.audio_low(&mut p) {
+                catch_up += 1;
                 next = now;
+            } else {
+                catch_up = 0;
+                if next > now {
+                    std::thread::sleep(next - now);
+                } else if now - next > Duration::from_millis(100) {
+                    next = now;
+                }
             }
         }
     }
