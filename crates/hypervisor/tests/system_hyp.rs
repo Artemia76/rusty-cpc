@@ -133,3 +133,51 @@ fn int_011_auto_layout_azerty_punctuation() {
     frames(&mut s, &mut p, 1);
     assert!(s.is_paused());
 }
+
+/// Vérifie : SYS-HYP-002 (CD-KBD-004) — Maj enfoncée avant la touche, comme au clavier réel :
+/// Maj + « ; », Maj + « : » et Maj + « , » d'un AZERTY donnent « . », « / » et « ? »
+#[test]
+fn sys_hyp_002_shift_held_before_key() {
+    if media("roms/cpc6128.rom").is_none() {
+        return;
+    }
+    use platform_api::InputEvent::{KeyDown, KeyUp};
+    let cfg = Config { kb_mode: KbMode::Symbolic, layout: Layout::Fr, ..Config::default() };
+    let (mut s, mut p) = session(cfg);
+    boot(&mut s, &mut p);
+    for hid in [0x36u8, 0x37, 0x10] {
+        p.input.0.push_back(KeyDown(0xE1));
+        frames(&mut s, &mut p, 10);
+        p.input.0.push_back(KeyDown(hid));
+        frames(&mut s, &mut p, 4);
+        p.input.0.push_back(KeyUp(hid));
+        frames(&mut s, &mut p, 4);
+        p.input.0.push_back(KeyUp(0xE1));
+        frames(&mut s, &mut p, 6);
+    }
+    frames(&mut s, &mut p, 10);
+    let screen = s.machine.screen_text();
+    // la ligne saisie, suivie du curseur (lu « ? »)
+    assert!(screen.iter().any(|l| l.starts_with("./?")), "écran :\n{}", screen.join("\n"));
+}
+
+/// Vérifie : SYS-HYP-002 (CD-KBD-003, CD-KBD-004) — toute la ponctuation d'un AZERTY, ROM anglaise.
+/// Les caractères absents du CPC anglais (é, è, ç, à, ù, °, ¨, µ, §) ne produisent rien.
+#[test]
+fn sys_hyp_002_azerty_all_punctuation() {
+    if media("roms/cpc6128.rom").is_none() {
+        return;
+    }
+    let cfg = Config { kb_mode: KbMode::Symbolic, layout: Layout::Fr, ..Config::default() };
+    let (mut s, mut p) = session(cfg);
+    boot(&mut s, &mut p);
+    let keys = [0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2D, 0x2E, 0x2F, 0x32, 0x34, 0x10, 0x36, 0x37, 0x38, 0x64];
+    for shift in [false, true] {
+        for &k in &keys {
+            host_key(&mut s, &mut p, k, shift);
+        }
+    }
+    frames(&mut s, &mut p, 10);
+    let typed: String = s.machine.screen_text().iter().skip_while(|l| *l != "Ready").skip(1).cloned().collect();
+    assert_eq!(typed.trim_end_matches('?'), "&\"'(-_)=^*,;:!<1234567890+%?./>", "saisie : {typed}");
+}

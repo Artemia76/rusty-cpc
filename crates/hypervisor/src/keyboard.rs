@@ -241,6 +241,8 @@ struct Held {
     key: (u8, u8),
     /// SHIFT du CPC imposé tant que la touche est tenue (mode symbolique).
     shift: Option<bool>,
+    /// Touche retenue une trame, le temps que le firmware voie le nouveau SHIFT. CD-KBD-004.
+    wait: bool,
 }
 
 /// État du clavier et des joysticks du CPC vu depuis l'hôte.
@@ -252,6 +254,8 @@ pub struct Keyboard {
     held: Vec<Held>,
     /// Touches relâchées depuis la dernière trame : appuyées une trame. CD-KBD-007.
     latched: Vec<Held>,
+    /// SHIFT du CPC appliqué à la trame précédente.
+    last_shift: bool,
     host_shift: u8,
     altgr: bool,
     /// Lignes 9 (manette 0) et 6 (manette 1).
@@ -268,6 +272,7 @@ impl Keyboard {
             tables: None,
             held: Vec::new(),
             latched: Vec::new(),
+            last_shift: false,
             host_shift: 0,
             altgr: false,
             pads: [0; 2],
@@ -345,7 +350,8 @@ impl Keyboard {
                     },
                 };
                 if let Some((key, shift)) = mapped {
-                    self.held.push(Held { hid, key, shift });
+                    let wait = shift.is_some_and(|s| s != self.last_shift);
+                    self.held.push(Held { hid, key, shift, wait });
                 }
             }
             InputEvent::KeyUp(hid) => {
@@ -375,7 +381,7 @@ impl Keyboard {
     pub fn matrix(&mut self) -> [u8; 10] {
         let mut m = [0u8; 10];
         let all = || self.held.iter().chain(self.latched.iter());
-        for h in all() {
+        for h in all().filter(|h| !h.wait) {
             m[h.key.0 as usize] |= 1 << h.key.1;
         }
         if self.mode == KbMode::Symbolic {
@@ -390,8 +396,13 @@ impl Keyboard {
         }
         m[9] |= self.pads[0] | self.joy_from_keys;
         m[6] |= self.pads[1];
-        // Les touches relâchées ont été vues une trame : on les oublie.
-        self.latched.clear();
+        self.last_shift = m[SHIFT.0 as usize] & (1 << SHIFT.1) != 0;
+        // Les touches retenues seront appuyées à la trame suivante ; les touches relâchées
+        // ont été vues une trame : on les oublie.
+        self.latched.retain(|h| h.wait);
+        for h in self.held.iter_mut().chain(self.latched.iter_mut()) {
+            h.wait = false;
+        }
         m
     }
 }
@@ -501,6 +512,7 @@ mod tests {
         // AZERTY : Maj + touche « = » donne « + », SHIFT du CPC appuyé avec la touche ; du CPC
         kb.event(InputEvent::KeyDown(HID_LSHIFT));
         kb.event(InputEvent::KeyDown(0x2E));
+        kb.matrix(); // SHIFT d'abord (CD-KBD-004)
         let m = kb.matrix();
         let (l, b, s) = char_to_key('+').unwrap();
         assert!(pressed(&m, (l, b)) && s && pressed(&m, SHIFT));
@@ -510,6 +522,7 @@ mod tests {
         // AZERTY : Maj + « & » donne « 1 » : la touche 1 du CPC sans SHIFT
         kb.event(InputEvent::KeyDown(HID_LSHIFT));
         kb.event(InputEvent::KeyDown(0x1E));
+        kb.matrix();
         let m = kb.matrix();
         assert!(pressed(&m, (8, 0)) && !pressed(&m, SHIFT), "SHIFT de l'hôte masqué");
         kb.event(InputEvent::KeyUp(0x1E));
@@ -523,6 +536,35 @@ mod tests {
         let m = kb.matrix();
         assert!(pressed(&m, RETURN) && pressed(&m, CONTROL));
         assert_eq!(m.iter().map(|x| x.count_ones()).sum::<u32>(), 2);
+    }
+
+    /// Vérifie : CD-KBD-004 — le firmware lit SHIFT avec une trame de retard
+    #[test]
+    fn forced_shift_precedes_key() {
+        let mut kb = Keyboard::new(Layout::Fr, KbMode::Symbolic, false);
+        kb.set_rom(&english_rom());
+        kb.event(InputEvent::KeyDown(HID_LSHIFT));
+        assert!(pressed(&kb.matrix(), SHIFT));
+        // Maj + « ; » de l'AZERTY = « . » : SHIFT relâché d'abord, la touche ensuite
+        kb.event(InputEvent::KeyDown(0x36));
+        let m = kb.matrix();
+        assert!(!pressed(&m, SHIFT) && !pressed(&m, (3, 7)), "trame 1 : SHIFT seul relâché");
+        let m = kb.matrix();
+        assert!(!pressed(&m, SHIFT) && pressed(&m, (3, 7)), "trame 2 : « . »");
+        // Appui bref (relâché avant la trame) : la touche est quand même vue
+        kb.event(InputEvent::KeyUp(0x36));
+        kb.matrix();
+        assert!(pressed(&kb.matrix(), SHIFT));
+        kb.event(InputEvent::KeyDown(0x37));
+        kb.event(InputEvent::KeyUp(0x37));
+        let m = kb.matrix();
+        assert!(!pressed(&m, SHIFT) && !pressed(&m, (3, 6)));
+        let m = kb.matrix();
+        assert!(!pressed(&m, SHIFT) && pressed(&m, (3, 6)), "« / » appuyé une trame");
+        assert!(!pressed(&kb.matrix(), (3, 6)));
+        // Même état de SHIFT : pas d'attente
+        kb.event(InputEvent::KeyDown(0x10)); // Maj + « , » = « ? », SHIFT déjà appuyé
+        assert!(pressed(&kb.matrix(), (3, 6)));
     }
 
     /// Vérifie : CD-KBD-005
