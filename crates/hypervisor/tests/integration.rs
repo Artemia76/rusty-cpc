@@ -21,7 +21,7 @@ fn rom() -> Vec<u8> {
 
 fn platform() -> (FakePlatform, Vec<u8>) {
     let disk = Disk::blank(BlankFormat::Data).to_edsk();
-    let fs = MemFs::new("sd").with("/cpcrpi/roms/cpc6128.rom", &rom()).with("/cpcrpi/disks/test.dsk", &disk);
+    let fs = MemFs::new("sd").with("/rusty-cpc/roms/cpc6128.rom", &rom()).with("/rusty-cpc/disks/test.dsk", &disk);
     (FakePlatform::new(Box::new(fs)), disk)
 }
 
@@ -46,7 +46,7 @@ fn int_009_session_menus_media() {
     p.keys(&[DOWN, DOWN, ENTER, ENTER, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert!(s.machine.hw.fdc.disk(0).is_some(), "disque inséré");
-    assert_eq!(s.config.disk_a.as_deref(), Some("sd:/cpcrpi/disks/test.dsk"));
+    assert_eq!(s.config.disk_a.as_deref(), Some("sd:/rusty-cpc/disks/test.dsk"));
 
     // F12 relance
     p.keys(&[F12]);
@@ -64,7 +64,7 @@ fn int_009_session_menus_media() {
     frames(&mut s, &mut p, 1);
     assert!(s.machine.hw.fdc.disk(0).is_none());
     assert_eq!(s.config.disk_a, None);
-    let written = p.read("/cpcrpi/disks/test.dsk").unwrap();
+    let written = p.read("/rusty-cpc/disks/test.dsk").unwrap();
     assert_ne!(written, original, "disque réécrit");
     assert_eq!(Disk::parse(&written).unwrap().tracks[0][0].sectors[0].data[0], 0xE5 ^ 0xFF);
 
@@ -72,18 +72,18 @@ fn int_009_session_menus_media() {
     p.keys(&[DOWN; 9]);
     p.keys(&[ENTER]);
     frames(&mut s, &mut p, 1);
-    let sna = p.read("/cpcrpi/snapshots/snap000.sna").expect("snapshot écrit");
+    let sna = p.read("/rusty-cpc/snapshots/snap000.sna").expect("snapshot écrit");
     assert_eq!(SnaState::parse(&sna).unwrap().cpc_type, 2);
     assert_eq!(s.message(), Some("snapshot : snap000.sna"));
     p.keys(&[ENTER]);
     frames(&mut s, &mut p, 1);
-    assert!(p.read("/cpcrpi/snapshots/snap001.sna").is_some(), "premier numéro libre");
+    assert!(p.read("/rusty-cpc/snapshots/snap001.sna").is_some(), "premier numéro libre");
 
     // Média manquant (machine en marche) : message et menu ouvert sur l'accueil
     p.keys(&[F12]);
     frames(&mut s, &mut p, 1);
     assert!(!s.is_paused());
-    s.apply(&mut p, hypervisor::menu::Command::InsertTape("sd:/cpcrpi/tapes/absent.cdt".into()));
+    s.apply(&mut p, hypervisor::menu::Command::InsertTape("sd:/rusty-cpc/tapes/absent.cdt".into()));
     assert!(s.is_paused());
     assert!(s.message().unwrap().contains("absent.cdt"));
 
@@ -115,11 +115,11 @@ fn int_010_config_saved_and_reloaded() {
     frames(&mut s, &mut p, 1);
     assert_eq!(s.message(), Some("configuration sauvee"));
     assert_eq!(s.machine.model, Model::Cpc6128, "le modèle change à la mise sous tension");
-    let saved = String::from_utf8(p.read("/cpcrpi/config.ini").unwrap()).unwrap();
+    let saved = String::from_utf8(p.read("/rusty-cpc/config.ini").unwrap()).unwrap();
     assert!(saved.contains("layout = fr") && saved.contains("model = 464+"), "{saved}");
     let c = Session::load_config(&mut p);
     assert_eq!((c.layout, c.model), (Layout::Fr, Model::Cpc464Plus));
-    assert_eq!(CONFIG_PATH, "sd:/cpcrpi/config.ini");
+    assert_eq!(CONFIG_PATH, "sd:/rusty-cpc/config.ini");
 }
 
 /// Vérifie : INT-012 (CD-KBD-009, CD-CFG-003, CD-UI-004)
@@ -131,7 +131,7 @@ fn int_012_f11_toggle_and_autosave() {
     let cfg = Session::load_config(&mut p);
     let mut s = Session::new(&mut p, cfg).unwrap();
     frames(&mut s, &mut p, 2);
-    assert!(p.read("/cpcrpi/config.ini").is_none(), "rien à enregistrer tant que rien ne change");
+    assert!(p.read("/rusty-cpc/config.ini").is_none(), "rien à enregistrer tant que rien ne change");
     let plain = p.video.buf.clone();
 
     // F11 : positionnel, bandeau affiché, configuration enregistrée sans passer par le menu
@@ -140,7 +140,7 @@ fn int_012_f11_toggle_and_autosave() {
     assert_eq!(s.config.kb_mode, KbMode::Positional);
     assert!(s.banner().unwrap().contains("positionnel"));
     assert!(p.video.buf[W * 16..W * 32] != plain[W * 16..W * 32], "bandeau en haut de l'image");
-    let ini = String::from_utf8(p.read("/cpcrpi/config.ini").unwrap()).unwrap();
+    let ini = String::from_utf8(p.read("/rusty-cpc/config.ini").unwrap()).unwrap();
     assert!(ini.contains("mode = positional"), "{ini}");
     frames(&mut s, &mut p, 100);
     assert_eq!(s.banner(), None, "bandeau effacé après 2 s");
@@ -177,7 +177,7 @@ fn int_013_window_scale_and_fullscreen() {
     // Relu au démarrage suivant (enregistrement automatique)
     let c = Session::load_config(&mut p);
     assert_eq!((c.scale, c.fullscreen), (2, false));
-    let mut p2 = FakePlatform::new(Box::new(MemFs::new("sd").with("/cpcrpi/roms/cpc6128.rom", &rom())));
+    let mut p2 = FakePlatform::new(Box::new(MemFs::new("sd").with("/rusty-cpc/roms/cpc6128.rom", &rom())));
     Session::new(&mut p2, c).unwrap();
     assert_eq!(p2.video.display, [(2, false)]);
 }
@@ -189,7 +189,7 @@ fn int_014_tape_sound() {
     let pulses: Vec<Pulse> = (0..4000).map(|i| Pulse { t: 1750, level: i % 2 == 0, stop: false }).collect();
     let tape = TapeImage { pulses, blocks: vec![0] };
     let peak = |model: Model, tape_sound: bool| {
-        let fs = MemFs::new("sd").with("/cpcrpi/roms/cpc464.rom", &rom()).with("/cpcrpi/roms/cpc6128.rom", &rom());
+        let fs = MemFs::new("sd").with("/rusty-cpc/roms/cpc464.rom", &rom()).with("/rusty-cpc/roms/cpc6128.rom", &rom());
         let mut p = FakePlatform::new(Box::new(fs));
         let mut s = Session::new(&mut p, Config { model, tape_sound, ..Config::default() }).unwrap();
         s.machine.insert_tape(tape.clone());
@@ -201,7 +201,7 @@ fn int_014_tape_sound() {
     assert!(peak(Model::Cpc464, false) < 50, "option coupée");
     assert!(peak(Model::Cpc6128, true) < 50, "6128 : silence");
     // le menu Audio coupe le son en cours de route
-    let fs = MemFs::new("sd").with("/cpcrpi/roms/cpc464.rom", &rom());
+    let fs = MemFs::new("sd").with("/rusty-cpc/roms/cpc464.rom", &rom());
     let mut p = FakePlatform::new(Box::new(fs));
     let mut s = Session::new(&mut p, Config { model: Model::Cpc464, ..Config::default() }).unwrap();
     assert!(s.machine.hw.tape_sound);
@@ -219,9 +219,9 @@ fn int_015_function_key_shortcuts() {
     const LSHIFT: u8 = 0xE1;
     let mut cdt = b"ZXTape!\x1A\x01\x14".to_vec();
     cdt.extend_from_slice(&[0x12, 0xE8, 0x03, 0x10, 0x00]); // son pur : 16 impulsions de 1000 T
-    let fs = MemFs::new("sd").with("/cpcrpi/roms/cpc6128.rom", &rom()).with("/cpcrpi/tapes/t.cdt", &cdt);
+    let fs = MemFs::new("sd").with("/rusty-cpc/roms/cpc6128.rom", &rom()).with("/rusty-cpc/tapes/t.cdt", &cdt);
     let mut p = FakePlatform::new(Box::new(fs));
-    let cfg = Config { tape: Some("sd:/cpcrpi/tapes/t.cdt".into()), ..Config::default() };
+    let cfg = Config { tape: Some("sd:/rusty-cpc/tapes/t.cdt".into()), ..Config::default() };
     let mut s = Session::new(&mut p, cfg).unwrap();
     frames(&mut s, &mut p, 2);
     let released = |s: &Session| s.machine.hw.kb.0 == [0xFF; 10];
@@ -245,11 +245,11 @@ fn int_015_function_key_shortcuts() {
     // F3 : capture PNG 768 × 560, numéros successifs
     p.keys(&[HID_F3, HID_F3]);
     frames(&mut s, &mut p, 1);
-    let png = p.read("/cpcrpi/screenshots/ecran000.png").expect("capture écrite");
+    let png = p.read("/rusty-cpc/screenshots/ecran000.png").expect("capture écrite");
     assert_eq!(&png[1..4], b"PNG");
     assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 768);
     assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), 560);
-    assert!(p.read("/cpcrpi/screenshots/ecran001.png").is_some());
+    assert!(p.read("/rusty-cpc/screenshots/ecran001.png").is_some());
     assert_eq!(s.banner(), Some("Capture : ecran001.png"));
 
     // F4 : touche PLAY relevée puis enfoncée
@@ -279,7 +279,7 @@ fn int_015_function_key_shortcuts() {
     s.machine.hw.mem.ram_mut()[0x8000] = 0x42;
     p.keys(&[HID_F6]);
     frames(&mut s, &mut p, 1);
-    assert!(p.read("/cpcrpi/snapshots/rapide.sna").is_some());
+    assert!(p.read("/rusty-cpc/snapshots/rapide.sna").is_some());
     s.machine.hw.mem.ram_mut()[0x8000] = 0;
     p.keys(&[HID_F7]);
     frames(&mut s, &mut p, 1);
@@ -316,7 +316,7 @@ fn int_015_function_key_shortcuts() {
 fn int_016_extension_rom_slots() {
     let mut ext = vec![0u8; 0x4000];
     ext[..4].copy_from_slice(&[0x01, 0xAB, 0xCD, 0xEF]); // en-tête d'une ROM d'arrière-plan
-    let fs = MemFs::new("sd").with("/cpcrpi/roms/cpc6128.rom", &rom()).with("/cpcrpi/roms/ext.rom", &ext);
+    let fs = MemFs::new("sd").with("/rusty-cpc/roms/cpc6128.rom", &rom()).with("/rusty-cpc/roms/ext.rom", &ext);
     let mut p = FakePlatform::new(Box::new(fs));
     let mut s = Session::new(&mut p, Config::default()).unwrap();
     let slot = |s: &mut Session, n: u8| {
@@ -331,7 +331,7 @@ fn int_016_extension_rom_slots() {
     p.keys(&[DOWN; 5]);
     p.keys(&[ENTER, DOWN, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
-    assert_eq!(s.config.ext_roms[5].as_deref(), Some("sd:/cpcrpi/roms/ext.rom"));
+    assert_eq!(s.config.ext_roms[5].as_deref(), Some("sd:/rusty-cpc/roms/ext.rom"));
     assert_eq!(slot(&mut s, 5), [0; 4], "effet à la mise sous tension seulement");
     p.keys(&[DOWN; 11]);
     p.keys(&[ENTER]);
@@ -351,7 +351,7 @@ fn int_016_extension_rom_slots() {
     assert_eq!(slot(&mut s, 5), [0; 4]);
 
     // Fichier absent : la machine démarre, le menu affiche le message
-    let cfg = Config { ext_roms: core::array::from_fn(|n| (n == 3).then(|| "sd:/cpcrpi/roms/absente.rom".into())), ..Config::default() };
+    let cfg = Config { ext_roms: core::array::from_fn(|n| (n == 3).then(|| "sd:/rusty-cpc/roms/absente.rom".into())), ..Config::default() };
     let s = Session::new(&mut p, cfg).unwrap();
     assert!(s.is_paused());
     assert!(s.message().unwrap().starts_with("slot 3 : absente.rom"), "{:?}", s.message());
@@ -365,9 +365,9 @@ fn int_016_rom_with_amsdos_header() {
     let sum: u16 = ext[..67].iter().map(|&b| b as u16).sum();
     ext[67..69].copy_from_slice(&sum.to_le_bytes());
     ext[128..132].copy_from_slice(&[0x01, 0xAB, 0xCD, 0xEF]);
-    let fs = MemFs::new("sd").with("/cpcrpi/roms/cpc6128.rom", &rom()).with("/cpcrpi/roms/maxam.rom", &ext);
+    let fs = MemFs::new("sd").with("/rusty-cpc/roms/cpc6128.rom", &rom()).with("/rusty-cpc/roms/maxam.rom", &ext);
     let mut p = FakePlatform::new(Box::new(fs));
-    let cfg = Config { ext_roms: core::array::from_fn(|n| (n == 6).then(|| "sd:/cpcrpi/roms/maxam.rom".into())), ..Config::default() };
+    let cfg = Config { ext_roms: core::array::from_fn(|n| (n == 6).then(|| "sd:/rusty-cpc/roms/maxam.rom".into())), ..Config::default() };
     let mut s = Session::new(&mut p, cfg).unwrap();
     s.machine.hw.mem.select_upper(6);
     s.machine.hw.mem.upper_enabled = true;
@@ -383,7 +383,7 @@ fn int_017_multiface_stop() {
     let mut mf = vec![0u8; 0x2000];
     mf[0x0D32..0x0D3D].copy_from_slice(b"MULTIFACE 2");
     mf[0x66..0x68].copy_from_slice(&[0x18, 0xFE]); // NMI : JR $
-    let fs = MemFs::new("sd").with("/cpcrpi/roms/cpc6128.rom", &rom()).with("/cpcrpi/roms/mf2.rom", &mf);
+    let fs = MemFs::new("sd").with("/rusty-cpc/roms/cpc6128.rom", &rom()).with("/rusty-cpc/roms/mf2.rom", &mf);
     let mut p = FakePlatform::new(Box::new(fs));
     let mut s = Session::new(&mut p, Config::default()).unwrap();
     let stop = |p: &mut FakePlatform| p.input.0.extend([KeyDown(LSHIFT), KeyDown(F12), KeyUp(F12), KeyUp(LSHIFT)]);
@@ -399,7 +399,7 @@ fn int_017_multiface_stop() {
     p.keys(&[DOWN; 4]);
     p.keys(&[ENTER, DOWN, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
-    assert_eq!(s.config.multiface.as_deref(), Some("sd:/cpcrpi/roms/mf2.rom"));
+    assert_eq!(s.config.multiface.as_deref(), Some("sd:/rusty-cpc/roms/mf2.rom"));
     assert!(s.machine.hw.mf2.is_none(), "effet à la mise sous tension seulement");
     p.keys(&[DOWN, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
@@ -417,7 +417,7 @@ fn int_017_multiface_stop() {
     assert_eq!(s.banner(), Some("Multiface deja actif"));
 
     // ROM sans signature : la machine démarre sans boîtier, message
-    let cfg = Config { multiface: Some("sd:/cpcrpi/roms/cpc6128.rom".into()), ..Config::default() };
+    let cfg = Config { multiface: Some("sd:/rusty-cpc/roms/cpc6128.rom".into()), ..Config::default() };
     let s = Session::new(&mut p, cfg).unwrap();
     assert!(s.machine.hw.mf2.is_none());
     assert_eq!(s.message(), Some("cpc6128.rom : pas une ROM de Multiface II"));

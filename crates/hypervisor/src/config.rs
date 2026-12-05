@@ -1,11 +1,11 @@
-//! Configuration persistante (`sd:/cpcrpi/config.ini`).
+//! Configuration persistante (`sd:/rusty-cpc/config.ini`).
 //! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-CFG).
 
 use alloc::format;
 use alloc::string::{String, ToString};
 use cpc_core::machine::Model;
 
-pub const CONFIG_PATH: &str = "sd:/cpcrpi/config.ini";
+pub const CONFIG_PATH: &str = "sd:/rusty-cpc/config.ini";
 
 /// Agencement du clavier de l'hôte. CD-KBD-003.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,7 +222,7 @@ impl Config {
             }
         }
         format!(
-            "; CPCRPI — configuration\n\
+            "; Rusty CPC — configuration\n\
              [machine]\nmodel = {}\nrom = {}\ncartridge = {}\nmultiface = {}\n\n\
              [roms]\n{}\n\
              [media]\ndisk_a = {}\ndisk_b = {}\ntape = {}\n\n\
@@ -266,11 +266,11 @@ mod tests {
     fn ini_round_trip() {
         let c = Config {
             model: Model::Cpc464Plus,
-            rom: Some("sd:/cpcrpi/roms/cpc6128f.rom".into()),
-            cartridge: Some("sd:/cpcrpi/cartridges/plus_en.cpr".into()),
-            ext_roms: core::array::from_fn(|n| [3, 7, 15].contains(&n).then(|| format!("sd:/cpcrpi/roms/r{n}.rom"))),
-            multiface: Some("sd:/cpcrpi/roms/multface.rom".into()),
-            disk_a: Some("sd:/cpcrpi/disks/Sorcery.dsk".into()),
+            rom: Some("sd:/rusty-cpc/roms/cpc6128f.rom".into()),
+            cartridge: Some("sd:/rusty-cpc/cartridges/plus_en.cpr".into()),
+            ext_roms: core::array::from_fn(|n| [3, 7, 15].contains(&n).then(|| format!("sd:/rusty-cpc/roms/r{n}.rom"))),
+            multiface: Some("sd:/rusty-cpc/roms/multface.rom".into()),
+            disk_a: Some("sd:/rusty-cpc/disks/Sorcery.dsk".into()),
             disk_b: None,
             tape: Some("file:/tmp/a b.cdt".into()),
             layout: Layout::Fr,
@@ -302,8 +302,8 @@ mod tests {
         assert_eq!(c.kb_mode, KbMode::Symbolic);
         assert_eq!(c.monitor, Monitor::Colour);
         assert_eq!(Config::parse("[video]\nscale = 3\n").scale, 1, "facteur hors 1-2 -> défaut");
-        let r = Config::parse("[roms]\nslot5 = sd:/cpcrpi/roms/maxam.rom\nslot16 = x.rom\nslotx = y.rom\nslot2 =\n");
-        assert_eq!(r.ext_roms[5].as_deref(), Some("sd:/cpcrpi/roms/maxam.rom"));
+        let r = Config::parse("[roms]\nslot5 = sd:/rusty-cpc/roms/maxam.rom\nslot16 = x.rom\nslotx = y.rom\nslot2 =\n");
+        assert_eq!(r.ext_roms[5].as_deref(), Some("sd:/rusty-cpc/roms/maxam.rom"));
         assert_eq!(r.ext_roms.iter().flatten().count(), 1, "slots hors 0-15 ou vides ignorés");
         assert_eq!(Config::parse(""), Config::default());
     }

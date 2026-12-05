@@ -208,7 +208,7 @@ impl Disk {
         let sides = self.sides.clamp(1, 2) as usize;
         let mut out = vec![0u8; 0x100];
         out[..34].copy_from_slice(EXT_HEADER);
-        out[0x22..0x30].copy_from_slice(b"CPCRPI        ");
+        out[0x22..0x30].copy_from_slice(b"RUSTY-CPC     ");
         out[0x30] = self.tracks.len() as u8;
         out[0x31] = sides as u8;
         for (t, cyl) in self.tracks.iter().enumerate() {

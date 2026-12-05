@@ -1,5 +1,5 @@
 [package]
-name = "cpcrpi-desktop"
+name = "rusty-cpc"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

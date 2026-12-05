@@ -1,4 +1,4 @@
-//! Contrat entre les couches de CPCRPI.
+//! Contrat entre les couches de Rusty CPC.
 //!
 //! - La couche OS (noyau bare-metal Pi 4) et le frontal PC implémentent [`Platform`].
 //! - L'hyperviseur et l'émulateur ne dépendent que de ces traits : ils sont

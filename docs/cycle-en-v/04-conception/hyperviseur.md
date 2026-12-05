@@ -37,7 +37,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 |---|---|---|
 | CD-CFG-001 | Fichier INI : sections `[machine]` (model, rom, cartridge), `[roms]` (slot0 à slot15 : ROMs d'extension, seuls les slots occupés sont écrits), `[media]` (disk_a, disk_b, tape), `[keyboard]` (layout = auto/us/uk/fr/de, mode = positional/symbolic, joystick_keys = on/off), `[video]` (monitor = colour/green, scanlines = on/off, scale = 1/2, fullscreen = on/off), `[audio]` (volume = 0-10, stereo = on/off, tape_sound = on/off, défaut on : son de la cassette du 464, SP-AUD-002). Commentaires `;` et `#`, espaces ignorés ; clé inconnue ignorée ; valeur invalide → valeur par défaut. L'écriture puis la relecture redonnent la même configuration. | `ini_round_trip`, `ini_tolerant` |
 | CD-CFG-003 | Rémanence : toute modification de la configuration (réglage du menu, F11, média inséré ou éjecté, ROM, cartouche, modèle) est enregistrée aussitôt dans `config.ini`. L'hôte peut couper cet enregistrement automatique (frontal PC lancé avec des options de ligne de commande, CD-DSK-012) ; « Sauver la configuration » reste disponible. Le mode clavier par défaut est **symbolique**. | INT-012 |
-| CD-CFG-002 | Emplacement : `sd:/cpcrpi/config.ini`. Chargée au démarrage (absente → valeurs par défaut), sauvée par le menu Système. | INT-010 |
+| CD-CFG-002 | Emplacement : `sd:/rusty-cpc/config.ini`. Chargée au démarrage (absente → valeurs par défaut), sauvée par le menu Système. | INT-010 |
 
 ## Fichiers (`vfs.rs`)
 
@@ -45,7 +45,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 |---|---|---|
 | CD-VFS-001 | Chemins `schéma:/chemin` ; le système de fichiers est choisi par son schéma (`sd` par défaut). Parent d'un chemin, jonction de noms. | `paths` |
 | CD-VFS-002 | Listes du navigateur : dossiers d'abord, puis fichiers filtrés par extension (disques `dsk` ; cassettes `cdt`, `tzx` ; cartouches `cpr`, `bin` ; snapshots `sna` ; ROMs `rom`), triés sans tenir compte de la casse. | `listing_filter_sort` |
-| CD-VFS-003 | Frontal PC : le schéma `sd` est le dossier `media/` monté comme `sd:/cpcrpi/` (lecture et écriture) ; le schéma `file` donne accès aux chemins absolus de l'hôte (fichiers de la ligne de commande). | `desktop_fs` |
+| CD-VFS-003 | Frontal PC : le schéma `sd` est le dossier `media/` monté comme `sd:/rusty-cpc/` (lecture et écriture) ; le schéma `file` donne accès aux chemins absolus de l'hôte (fichiers de la ligne de commande). | `desktop_fs` |
 
 ## Affichage (`ui.rs`)
 
@@ -63,18 +63,18 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | CD-MNU-001 | Arborescence : Reprendre ; Machine (modèle, ROM, cartouche, ROMs d'extension, Multiface II, reset, mise sous tension ; le modèle, la ROM et la cartouche choisis prennent effet à la mise sous tension) ; Médias (disque A, disque B : insérer, éjecter ; cassette : insérer, touche PLAY, rembobiner, éjecter, avec l'état de la platine affiché : « Touche PLAY : enfoncée / relevée » (Entrée la bascule ; une cassette insérée a la touche enfoncée, le CPC pilote le moteur), « Moteur : en marche / arrêté », position « bloc n/N » ; le libellé montre toujours l'état, jamais l'action ; snapshot : charger, sauver) ; Clavier (agencement, mode, joystick au clavier) ; Vidéo (moniteur, scanlines, taille de la fenêtre ×1/×2, plein écran) ; Audio (volume, stéréo, son de la cassette) ; Système (sauver la configuration, quitter, raccourcis) ; Raccourcis (liste des touches F, CD-HOT-003). | `menu_tree` |
 | CD-MNU-005 | Page « ROMs d'extension » (Machine) : une ligne par slot du modèle (0 à 7 sur le 464, 0 à 15 sur le 664 et le 6128) : « Slot n : fichier » (numéro sur deux colonnes), « Slot  0 : BASIC », « Slot  7 : AMSDOS » (défauts) ou « (vide) » ; puis « Mise sous tension » (les slots prennent effet à la mise sous tension) et Retour. Entrée sur un slot ouvre le navigateur des ROMs, dont la première ligne « (vider le slot) » rend le slot à son défaut. Sur un Plus : une ligne d'information « ROMs de la cartouche ». | `rom_slots_page` |
 | CD-MNU-002 | Navigation : haut/bas, Entrée ou droite pour activer, Échap ou gauche pour revenir, F12 pour reprendre de n'importe où ; manette : haut/bas, feu = Entrée. Un choix (modèle, agencement…) change de valeur avec Entrée, gauche et droite. | `navigation` |
-| CD-MNU-003 | Navigateur de fichiers : dossier de départ selon le média (`sd:/cpcrpi/disks`…), entrée `..`, dossiers entre crochets, défilement ; choisir un fichier produit la commande correspondante. | `file_picker` |
+| CD-MNU-003 | Navigateur de fichiers : dossier de départ selon le média (`sd:/rusty-cpc/disks`…), entrée `..`, dossiers entre crochets, défilement ; choisir un fichier produit la commande correspondante. | `file_picker` |
 | CD-MNU-004 | Le menu est une machine à états : il lit un `Status` (configuration, médias insérés, état de la cassette, message) et les listes de fichiers du VFS, et produit des `Command` ; il ne touche jamais la machine. Les réglages produisent `Command::Config` avec la nouvelle configuration. | `commands_only` |
 
 ## Session (`session.rs`)
 
 | ID | Élément | Test |
 |---|---|---|
-| CD-SES-001 | Construction de la machine depuis la configuration, via les systèmes de fichiers : ROM `sd:/cpcrpi/roms/cpc<modèle>.rom` (ou la ROM configurée) et `sd:/cpcrpi/roms/amsdos.rom` ; cartouche configurée (par défaut `sd:/cpcrpi/cartridges/AmstradPlus.f4.cpr`) pour un Plus ; médias de la configuration. Une ROM ou une cartouche système manquante est une erreur rendue à l'hôte (sans ROM, pas de police pour le menu) ; un média manquant donne un message dans le menu, qui s'ouvre. | INT-009 |
+| CD-SES-001 | Construction de la machine depuis la configuration, via les systèmes de fichiers : ROM `sd:/rusty-cpc/roms/cpc<modèle>.rom` (ou la ROM configurée) et `sd:/rusty-cpc/roms/amsdos.rom` ; cartouche configurée (par défaut `sd:/rusty-cpc/cartridges/AmstradPlus.f4.cpr`) pour un Plus ; médias de la configuration. Une ROM ou une cartouche système manquante est une erreur rendue à l'hôte (sans ROM, pas de police pour le menu) ; un média manquant donne un message dans le menu, qui s'ouvre. | INT-009 |
 | CD-SES-002 | `frame()` : lit les entrées ; F12 bascule la pause, toujours entre deux trames ; en marche, les touches vont au clavier (CD-KBD), la trame est émulée, le son est poussé (volume, mono ou stéréo) et l'image rendue ; en pause, rien n'est émulé ni joué, et le menu est dessiné sur l'image gelée. | INT-009 |
 | CD-SES-003 | La pause n'altère pas l'émulation : une machine mise en pause puis relancée a le même état qu'une machine qui n'a pas été interrompue, au même nombre de trames émulées. | SYS-HYP-001 |
 | CD-SES-004 | Un disque modifié est réécrit en EDSK dans son fichier quand il est éjecté, remplacé, à la mise sous tension et en quittant. | INT-009 |
-| CD-SES-005 | « Sauver le snapshot » écrit `sd:/cpcrpi/snapshots/snapNNN.sna` (premier numéro libre). | INT-009 |
+| CD-SES-005 | « Sauver le snapshot » écrit `sd:/rusty-cpc/snapshots/snapNNN.sna` (premier numéro libre). | INT-009 |
 | CD-SES-007 | ROMs d'extension (modèles classiques) : à la construction, chaque slot configuré reçoit sa ROM (en-tête AMSDOS retiré, CD-FMT-040 ; 16 Ko, complétée ou tronquée), après le BASIC (slot 0) et AMSDOS (slot 7, 664 et 6128). Un slot configuré remplace la ROM par défaut ; un slot vidé la rend. Un fichier illisible n'empêche pas le démarrage : le slot reste vide et le menu affiche un message. Le 464 ne prend que les slots 0 à 7 (son firmware ne cherche pas au-delà) ; les Plus ignorent les slots (ROMs de la cartouche). | INT-016, SYS-HYP-003 |
 | CD-SES-006 | « Quitter » renvoie `Action::Quit` ; l'hôte termine (PC) ou redémarre (Pi). La fermeture de la fenêtre arrive par `InputEvent::Quit`. | INT-009 |
 
@@ -89,10 +89,10 @@ touches comme CPCEC, pour éviter les fausses manœuvres.
 | CD-HOT-002 | Retour : chaque raccourci affiche un bandeau de 2 s en marche (CD-UI-004) ; en pause, le même texte va au pied du menu. | INT-015 |
 | CD-HOT-003 | F1 : met en pause et ouvre la page « Raccourcis » du menu (liste des touches, lignes d'information). La page est aussi accessible depuis Système. | INT-015, `help_page` |
 | CD-HOT-004 | F2 : bascule le plein écran (réglage `fullscreen`, `set_display`, enregistré par CD-CFG-003). | INT-015 |
-| CD-HOT-005 | F3 : capture de l'image telle qu'affichée (768 × 560, moniteur et scanlines appliqués ; sans menu ni bandeau ; en pause, l'image gelée) dans `sd:/cpcrpi/screenshots/ecranNNN.png` (premier numéro libre). PNG RGB 8 bits, compressé (zlib, `miniz_oxide`, sans `std`). | INT-015, `png_round_trip` |
+| CD-HOT-005 | F3 : capture de l'image telle qu'affichée (768 × 560, moniteur et scanlines appliqués ; sans menu ni bandeau ; en pause, l'image gelée) dans `sd:/rusty-cpc/screenshots/ecranNNN.png` (premier numéro libre). PNG RGB 8 bits, compressé (zlib, `miniz_oxide`, sans `std`). | INT-015, `png_round_trip` |
 | CD-HOT-006 | F4 : bascule la touche PLAY de la cassette (comme le menu Médias) ; sans cassette, le bandeau le dit. | INT-015 |
 | CD-HOT-007 | Maj+F5 : reset du CPC (comme le menu Machine), puis reprise. F5 seule ne fait qu'afficher « Reset : Maj+F5 ». | INT-015 |
-| CD-HOT-008 | F6 : snapshot rapide dans `sd:/cpcrpi/snapshots/rapide.sna` (écrasé à chaque fois). F7 : le recharge et reprend ; absent, le bandeau le dit. | INT-015 |
+| CD-HOT-008 | F6 : snapshot rapide dans `sd:/rusty-cpc/snapshots/rapide.sna` (écrasé à chaque fois). F7 : le recharge et reprend ; absent, le bandeau le dit. | INT-015 |
 | CD-HOT-009 | F8 : bascule le joystick au clavier (CD-KBD-006 : flèches, Ctrl droit, Maj droite), enregistré par CD-CFG-003 ; toutes les touches sont relâchées. | INT-015 |
 | CD-HOT-010 | F9 maintenue, en marche : chaque appel de `frame()` émule 5 trames ; seule la dernière image est affichée, le son est coupé (la cassette avance aussi 5 fois plus vite). F9 relâchée, ou la pause, rend la vitesse normale. | INT-015 |
 | CD-HOT-011 | F10 : met en pause et ouvre le menu sur la page Médias. | INT-015 |

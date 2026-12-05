@@ -78,14 +78,14 @@ impl Clock for FakeClock {
     }
 }
 
-/// Le dossier `media/` du dépôt monté comme `sd:/cpcrpi/` (comme le frontal PC).
+/// Le dossier `media/` du dépôt monté comme `sd:/rusty-cpc/` (comme le frontal PC).
 pub struct MediaFs(pub PathBuf);
 impl MediaFs {
     pub fn repo() -> Self {
         MediaFs(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../media"))
     }
     fn host(&self, path: &str) -> Result<PathBuf, FsError> {
-        let rest = path.strip_prefix("/cpcrpi").ok_or(FsError::NotFound)?;
+        let rest = path.strip_prefix("/rusty-cpc").ok_or(FsError::NotFound)?;
         Ok(self.0.join(rest.trim_start_matches('/')))
     }
 }

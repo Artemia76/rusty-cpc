@@ -1,4 +1,4 @@
-# Cycle en V de CPCRPI
+# Cycle en V de Rusty CPC
 
 Chaque niveau de conception (branche descendante) a son niveau de vérification
 en miroir (branche montante). Chaque exigence ou élément de conception porte un

@@ -1,4 +1,4 @@
-# Feuille de route de CPCRPI
+# Feuille de route de Rusty CPC
 
 Version 2 (décembre 2026). Elle remplace le plan initial, qui ne visait que le Raspberry Pi en bare-metal.
 

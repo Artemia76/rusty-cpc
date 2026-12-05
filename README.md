@@ -1,4 +1,4 @@
-# CPCRPI : Amstrad CPC sur Raspberry Pi 4
+# Rusty CPC : Amstrad CPC sur Raspberry Pi 4
 
 Un OS bare-metal pour Raspberry Pi 4 (AArch64) qui démarre directement sur une émulation
 exacte des Amstrad CPC464, CPC664, CPC6128, 464+ et 6128+.
@@ -17,7 +17,7 @@ exacte des Amstrad CPC464, CPC664, CPC6128, 464+ et 6128+.
 
 ```sh
 cargo test                 # émulateur et hyperviseur, sur PC
-cargo run --release -p cpcrpi-desktop
+cargo run --release -p rusty-cpc
 cd kernel && cargo build --release   # noyau Pi 4 (cible aarch64-unknown-none)
 ```
 
@@ -32,5 +32,10 @@ Les tests unitaires sont relancés automatiquement après chaque modification de
 ## ROMs
 
 Aucun média n'est fourni dans le dépôt. Placez vos ROMs, cartouches, cassettes et
-disquettes dans `media/` (sur PC), qui est l'image du dossier `cpcrpi/` de la carte SD.
+disquettes dans `media/` (sur PC), qui est l'image du dossier `rusty-cpc/` de la carte SD.
 Voir [media/README.md](media/README.md).
+
+## Licence
+
+GPL-3.0 ou ultérieure : voir [LICENSE](LICENSE). Les ROMs des Amstrad CPC et des extensions
+restent la propriété de leurs ayants droit et ne sont pas distribuées ici.

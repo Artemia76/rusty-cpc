@@ -7,8 +7,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use platform_api::{DirEntry, FileSystem, FsError};
 
-/// Racine des fichiers de CPCRPI.
-pub const ROOT: &str = "sd:/cpcrpi";
+/// Racine des fichiers de Rusty CPC.
+pub const ROOT: &str = "sd:/rusty-cpc";
 
 /// Sépare `schéma:chemin` ; sans schéma, `sd`. CD-VFS-001.
 pub fn split(path: &str) -> (&str, &str) {
@@ -190,40 +190,40 @@ mod tests {
     /// Vérifie : CD-VFS-001
     #[test]
     fn paths() {
-        assert_eq!(split("sd:/cpcrpi/a.dsk"), ("sd", "/cpcrpi/a.dsk"));
+        assert_eq!(split("sd:/rusty-cpc/a.dsk"), ("sd", "/rusty-cpc/a.dsk"));
         assert_eq!(split("file:/tmp/x"), ("file", "/tmp/x"));
         assert_eq!(split("/sans/schema"), ("sd", "/sans/schema"));
-        assert_eq!(parent("sd:/cpcrpi/disks"), "sd:/cpcrpi");
-        assert_eq!(parent("sd:/cpcrpi/disks/"), "sd:/cpcrpi");
-        assert_eq!(parent("sd:/cpcrpi"), "sd:/");
+        assert_eq!(parent("sd:/rusty-cpc/disks"), "sd:/rusty-cpc");
+        assert_eq!(parent("sd:/rusty-cpc/disks/"), "sd:/rusty-cpc");
+        assert_eq!(parent("sd:/rusty-cpc"), "sd:/");
         assert_eq!(parent("sd:/"), "sd:/");
-        assert_eq!(join("sd:/cpcrpi", "roms"), "sd:/cpcrpi/roms");
+        assert_eq!(join("sd:/rusty-cpc", "roms"), "sd:/rusty-cpc/roms");
         assert_eq!(join("sd:/", "x"), "sd:/x");
-        assert_eq!(file_name("sd:/cpcrpi/disks/Sorcery.dsk"), "Sorcery.dsk");
-        assert_eq!(Kind::Tape.home(), "sd:/cpcrpi/tapes");
+        assert_eq!(file_name("sd:/rusty-cpc/disks/Sorcery.dsk"), "Sorcery.dsk");
+        assert_eq!(Kind::Tape.home(), "sd:/rusty-cpc/tapes");
     }
 
     /// Vérifie : CD-VFS-002
     #[test]
     fn listing_filter_sort() {
         let fs = MemFs::new("sd")
-            .with("/cpcrpi/disks/zorro.DSK", &[1])
-            .with("/cpcrpi/disks/Alpha.dsk", &[1, 2])
-            .with("/cpcrpi/disks/notes.txt", &[])
-            .with("/cpcrpi/disks/.cache", &[])
-            .with("/cpcrpi/disks/jeux/b.dsk", &[])
-            .with("/cpcrpi/disks/Arcade/c.dsk", &[]);
+            .with("/rusty-cpc/disks/zorro.DSK", &[1])
+            .with("/rusty-cpc/disks/Alpha.dsk", &[1, 2])
+            .with("/rusty-cpc/disks/notes.txt", &[])
+            .with("/rusty-cpc/disks/.cache", &[])
+            .with("/rusty-cpc/disks/jeux/b.dsk", &[])
+            .with("/rusty-cpc/disks/Arcade/c.dsk", &[]);
         let mut fss: Vec<Box<dyn FileSystem>> = vec![Box::new(fs)];
         let mut vfs = Vfs { fss: &mut fss };
         let names: Vec<_> =
-            vfs.browse("sd:/cpcrpi/disks", Kind::Disk).unwrap().into_iter().map(|e| (e.name, e.is_dir)).collect();
+            vfs.browse("sd:/rusty-cpc/disks", Kind::Disk).unwrap().into_iter().map(|e| (e.name, e.is_dir)).collect();
         assert_eq!(
             names,
             vec![("Arcade".into(), true), ("jeux".into(), true), ("Alpha.dsk".into(), false), ("zorro.DSK".into(), false)]
         );
         assert_eq!(vfs.browse("http:/x", Kind::Disk), Err(FsError::Unsupported));
         assert_eq!(vfs.list("sd:/absent"), Err(FsError::NotFound));
-        vfs.write("sd:/cpcrpi/config.ini", b"x").unwrap();
-        assert_eq!(vfs.read("/cpcrpi/config.ini").unwrap(), b"x");
+        vfs.write("sd:/rusty-cpc/config.ini", b"x").unwrap();
+        assert_eq!(vfs.read("/rusty-cpc/config.ini").unwrap(), b"x");
     }
 }
