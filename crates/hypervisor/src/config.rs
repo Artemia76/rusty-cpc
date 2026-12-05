@@ -53,6 +53,8 @@ pub struct Config {
     /// 0 à 10.
     pub volume: u8,
     pub stereo: bool,
+    /// Son de la cassette du 464 (SP-AUD-002).
+    pub tape_sound: bool,
 }
 
 impl Default for Config {
@@ -73,6 +75,7 @@ impl Default for Config {
             fullscreen: false,
             volume: 8,
             stereo: true,
+            tape_sound: true,
         }
     }
 }
@@ -180,6 +183,7 @@ impl Config {
                 ("video", "fullscreen") => c.fullscreen = parse_bool(&lv).unwrap_or(d.fullscreen),
                 ("audio", "volume") => c.volume = lv.parse().ok().filter(|&v| v <= 10).unwrap_or(d.volume),
                 ("audio", "stereo") => c.stereo = parse_bool(&lv).unwrap_or(d.stereo),
+                ("audio", "tape_sound") => c.tape_sound = parse_bool(&lv).unwrap_or(d.tape_sound),
                 _ => {}
             }
         }
@@ -195,7 +199,7 @@ impl Config {
              [media]\ndisk_a = {}\ndisk_b = {}\ntape = {}\n\n\
              [keyboard]\nlayout = {}\nmode = {}\njoystick_keys = {}\n\n\
              [video]\nmonitor = {}\nscanlines = {}\nscale = {}\nfullscreen = {}\n\n\
-             [audio]\nvolume = {}\nstereo = {}\n",
+             [audio]\nvolume = {}\nstereo = {}\ntape_sound = {}\n",
             model_name(self.model),
             o(&self.rom),
             o(&self.cartridge),
@@ -217,6 +221,7 @@ impl Config {
             on_off(self.fullscreen),
             self.volume,
             on_off(self.stereo),
+            on_off(self.tape_sound),
         )
     }
 }
@@ -244,6 +249,7 @@ mod tests {
             fullscreen: true,
             volume: 3,
             stereo: false,
+            tape_sound: false,
         };
         assert_eq!(Config::parse(&c.to_ini()), c);
         assert_eq!(Config::parse(&Config::default().to_ini()), Config::default());

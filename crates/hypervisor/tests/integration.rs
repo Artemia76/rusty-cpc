@@ -181,3 +181,31 @@ fn int_013_window_scale_and_fullscreen() {
     Session::new(&mut p2, c).unwrap();
     assert_eq!(p2.video.display, [(2, false)]);
 }
+
+/// Vérifie : INT-014 (SP-AUD-002, CD-TAP-005)
+#[test]
+fn int_014_tape_sound() {
+    use cpc_formats::tzx::{Pulse, TapeImage};
+    let pulses: Vec<Pulse> = (0..4000).map(|i| Pulse { t: 1750, level: i % 2 == 0, stop: false }).collect();
+    let tape = TapeImage { pulses, blocks: vec![0] };
+    let peak = |model: Model, tape_sound: bool| {
+        let fs = MemFs::new("sd").with("/cpcrpi/roms/cpc464.rom", &rom()).with("/cpcrpi/roms/cpc6128.rom", &rom());
+        let mut p = FakePlatform::new(Box::new(fs));
+        let mut s = Session::new(&mut p, Config { model, tape_sound, ..Config::default() }).unwrap();
+        s.machine.insert_tape(tape.clone());
+        s.machine.hw.ppi.c |= 0x10; // moteur
+        frames(&mut s, &mut p, 20);
+        p.audio.peak
+    };
+    assert!(peak(Model::Cpc464, true) > 500, "464 : la bande s'entend");
+    assert!(peak(Model::Cpc464, false) < 50, "option coupée");
+    assert!(peak(Model::Cpc6128, true) < 50, "6128 : silence");
+    // le menu Audio coupe le son en cours de route
+    let fs = MemFs::new("sd").with("/cpcrpi/roms/cpc464.rom", &rom());
+    let mut p = FakePlatform::new(Box::new(fs));
+    let mut s = Session::new(&mut p, Config { model: Model::Cpc464, ..Config::default() }).unwrap();
+    assert!(s.machine.hw.tape_sound);
+    p.keys(&[F12, DOWN, DOWN, DOWN, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER, F12]);
+    frames(&mut s, &mut p, 1);
+    assert!(!s.config.tape_sound && !s.machine.hw.tape_sound);
+}

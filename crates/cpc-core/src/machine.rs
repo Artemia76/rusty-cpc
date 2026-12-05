@@ -43,16 +43,18 @@ pub struct Profile {
     pub fdc: bool,
     /// ASIC et cartouche (CD-PLS-001).
     pub plus: bool,
+    /// Platine intégrée dont la lecture s'entend dans le haut-parleur (CD-TAP-005).
+    pub tape_sound: bool,
 }
 
 impl Model {
     pub fn profile(self) -> Profile {
         match self {
-            Model::Cpc464 => Profile { ram_kb: 64, crtc_type: 0, fdc: false, plus: false },
-            Model::Cpc664 => Profile { ram_kb: 64, crtc_type: 0, fdc: true, plus: false },
-            Model::Cpc6128 => Profile { ram_kb: 128, crtc_type: 1, fdc: true, plus: false },
-            Model::Cpc464Plus => Profile { ram_kb: 64, crtc_type: 3, fdc: false, plus: true },
-            Model::Cpc6128Plus => Profile { ram_kb: 128, crtc_type: 3, fdc: true, plus: true },
+            Model::Cpc464 => Profile { ram_kb: 64, crtc_type: 0, fdc: false, plus: false, tape_sound: true },
+            Model::Cpc664 => Profile { ram_kb: 64, crtc_type: 0, fdc: true, plus: false, tape_sound: false },
+            Model::Cpc6128 => Profile { ram_kb: 128, crtc_type: 1, fdc: true, plus: false, tape_sound: false },
+            Model::Cpc464Plus => Profile { ram_kb: 64, crtc_type: 3, fdc: false, plus: true, tape_sound: false },
+            Model::Cpc6128Plus => Profile { ram_kb: 128, crtc_type: 3, fdc: true, plus: true, tape_sound: false },
         }
     }
 }
@@ -90,6 +92,8 @@ pub struct Hardware {
     pub kb: KeyboardMatrix,
     pub fdc: Fdc,
     pub tape: Tape,
+    /// Son de la cassette dans le haut-parleur (464, réglable par l'hyperviseur). CD-TAP-005.
+    pub tape_sound: bool,
     pub asic: Asic,
     plus: PlusVideo,
     pub profile: Profile,
@@ -148,7 +152,13 @@ impl Hardware {
         }
         self.hpos += 1;
         self.psg.tick_us();
-        self.tape.tick_us(self.ppi.cassette_motor());
+        let motor = self.ppi.cassette_motor();
+        self.tape.tick_us(motor);
+        // CD-TAP-005 : lecture (port B bit 7) ou écriture (port C bit 5), moteur en marche
+        let heard = self.tape_sound
+            && motor
+            && if self.tape.is_playing() { self.tape.level() } else { self.ppi.c & 0x20 != 0 };
+        self.psg.crosstalk(heard);
         self.prev = out;
         self.us += 1;
     }
@@ -458,6 +468,7 @@ impl Machine {
                 kb: KeyboardMatrix::default(),
                 fdc: Fdc::new(),
                 tape: Tape::default(),
+                tape_sound: profile.tape_sound,
                 asic: Asic::new(),
                 plus: PlusVideo::default(),
                 profile,
@@ -691,11 +702,37 @@ mod tests {
         r
     }
 
+    /// Vérifie : CD-TAP-005
+    #[test]
+    fn tape_crosstalk() {
+        use cpc_formats::tzx::{Pulse, TapeImage};
+        // bande : carré de 1 kHz (1750 T-states Spectrum par demi-période) pendant 2 s
+        let pulses = (0..4000).map(|i| Pulse { t: 1750, level: i % 2 == 0, stop: false }).collect();
+        let tape = TapeImage { pulses, blocks: vec![0] };
+        let peak = |model: Model, sound: bool, motor: bool| {
+            let os = dummy_rom();
+            let mut m = Machine::new(model, &Roms { os_basic: &os, amsdos: None, cartridge: None }, 44_100);
+            m.hw.tape_sound &= sound;
+            m.insert_tape(tape.clone());
+            if motor {
+                m.hw.ppi.c |= 0x10;
+            }
+            for _ in 0..20 {
+                m.run_frame();
+            }
+            m.take_samples().iter().map(|s| (s[0] as i32).abs()).max().unwrap_or(0)
+        };
+        assert!(peak(Model::Cpc464, true, true) > 1_000, "464 : la bande s'entend");
+        assert!(peak(Model::Cpc464, false, true) < 50, "option coupée");
+        assert!(peak(Model::Cpc464, true, false) < 50, "moteur arrêté");
+        assert!(peak(Model::Cpc6128, true, true) < 50, "6128 : lecteur externe, silence");
+    }
+
     /// Vérifie : CD-MAC-001, CD-MAC-008
     #[test]
     fn model_profiles() {
-        assert_eq!(Model::Cpc464.profile(), Profile { ram_kb: 64, crtc_type: 0, fdc: false, plus: false });
-        assert_eq!(Model::Cpc6128Plus.profile(), Profile { ram_kb: 128, crtc_type: 3, fdc: true, plus: true });
+        assert_eq!(Model::Cpc464.profile(), Profile { ram_kb: 64, crtc_type: 0, fdc: false, plus: false, tape_sound: true });
+        assert_eq!(Model::Cpc6128Plus.profile(), Profile { ram_kb: 128, crtc_type: 3, fdc: true, plus: true, tape_sound: false });
         assert!(!Model::Cpc464Plus.profile().fdc);
         assert_eq!(Model::Cpc6128.profile().ram_kb, 128);
         let os = dummy_rom();

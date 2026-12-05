@@ -102,6 +102,7 @@ impl Session {
         s.saved = s.config.clone();
         p.video().set_display(s.config.scale, s.config.fullscreen);
         s.keyboard.set_rom(s.machine.hw.mem.os_rom());
+        s.machine.hw.tape_sound &= s.config.tape_sound;
         s.insert_config_media(p);
         Ok(s)
     }
@@ -219,6 +220,8 @@ impl Session {
                 self.keyboard.layout = resolve_layout(c.layout, p.input().host_layout());
                 self.keyboard.mode = c.kb_mode;
                 self.keyboard.joy_keys = c.joy_keys;
+                // CD-TAP-005 : seulement si le modèle a le son de cassette
+                self.machine.hw.tape_sound = self.machine.hw.profile.tape_sound && c.tape_sound;
                 if (c.scale, c.fullscreen) != (self.config.scale, self.config.fullscreen) {
                     p.video().set_display(c.scale, c.fullscreen);
                 }
@@ -235,6 +238,7 @@ impl Session {
                     Ok(m) => {
                         self.machine = m;
                         self.keyboard.set_rom(self.machine.hw.mem.os_rom());
+                        self.machine.hw.tape_sound &= self.config.tape_sound;
                         self.resume();
                         self.insert_config_media(p);
                     }
