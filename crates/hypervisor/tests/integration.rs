@@ -160,3 +160,24 @@ fn int_012_f11_toggle_and_autosave() {
     assert_eq!(s.config.kb_mode, KbMode::Symbolic);
     assert_eq!(Session::load_config(&mut p).kb_mode, KbMode::Positional);
 }
+
+/// Vérifie : INT-013 (CD-API-005)
+#[test]
+fn int_013_window_scale_and_fullscreen() {
+    let (mut p, _) = platform();
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+    assert_eq!(p.video.display, [(1, false)], "réglage appliqué au démarrage");
+    // Vidéo : 3e entrée (taille), puis 4e (plein écran)
+    p.keys(&[F12, DOWN, DOWN, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER, DOWN, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(p.video.display, [(1, false), (2, false), (2, true)]);
+    p.keys(&[ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(p.video.display.last(), Some(&(2, false)));
+    // Relu au démarrage suivant (enregistrement automatique)
+    let c = Session::load_config(&mut p);
+    assert_eq!((c.scale, c.fullscreen), (2, false));
+    let mut p2 = FakePlatform::new(Box::new(MemFs::new("sd").with("/cpcrpi/roms/cpc6128.rom", &rom())));
+    Session::new(&mut p2, c).unwrap();
+    assert_eq!(p2.video.display, [(2, false)]);
+}

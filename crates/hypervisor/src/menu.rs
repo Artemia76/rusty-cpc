@@ -80,6 +80,8 @@ enum Field {
     JoyKeys,
     Monitor,
     Scanlines,
+    Scale,
+    Fullscreen,
     Volume,
     Stereo,
 }
@@ -148,6 +150,8 @@ fn cycle(cfg: &Config, f: Field, fwd: bool) -> Config {
         Field::JoyKeys => c.joy_keys = !c.joy_keys,
         Field::Monitor => c.monitor = next(&[Monitor::Colour, Monitor::Green], c.monitor, fwd),
         Field::Scanlines => c.scanlines = !c.scanlines,
+        Field::Scale => c.scale = if c.scale == 2 { 1 } else { 2 },
+        Field::Fullscreen => c.fullscreen = !c.fullscreen,
         Field::Volume => c.volume = if fwd { (c.volume + 1).min(10) } else { c.volume.saturating_sub(1) },
         Field::Stereo => c.stereo = !c.stereo,
     }
@@ -266,6 +270,8 @@ impl Menu {
                         Act::Choice(Field::Monitor),
                     ),
                     item(format!("Scanlines : {}", on_off(c.scanlines)), Act::Choice(Field::Scanlines)),
+                    item(format!("Taille de la fenetre : x{}", c.scale), Act::Choice(Field::Scale)),
+                    item(format!("Plein ecran : {}", on_off(c.fullscreen)), Act::Choice(Field::Fullscreen)),
                     retour(),
                 ],
             ),

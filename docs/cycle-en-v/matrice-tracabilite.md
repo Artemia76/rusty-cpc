@@ -13,7 +13,7 @@ Exigence → spécification → conception → tests. Mise à jour à chaque pha
 | EX-EMU-006 Cassettes | SP-MED-002 | CD-FMT-010 à 016, CD-TAP-001 à 004 | `tzx::*` (8 TU), `tape::*` (3 TU) | INT-005 ✅, SYS-MED-002 ✅ | REC-EMU-006 🟡 | 🟡 jouabilité à vérifier ; turbo à faire |
 | EX-EMU-007 Snapshots | SP-MED-003 | CD-FMT-020 à 022, CD-SNA-001 | `sna::*` (3 TU), `snapshot_round_trip` | SYS-MED-003 ✅ | REC-EMU-007 ✅ | ✅ vérifié |
 | EX-EMU-002 Plus | SP-MAC-006, SP-PLS-001 à 004 | CD-ASIC-001 à 010, CD-MEM-010, CD-PLS-001 à 004, CD-FMT-030/031 | `asic::*` (7 TU), `plus_rom_mapping`, `cpr::*` (2 TU), `model_profiles` | INT-007 ✅, INT-008 ✅, SYS-PLS-001 à 003 ✅ | REC-EMU-002 🟡 | 🟡 son DMA et tests ASIC de référence à faire |
-| EX-HYP-001 à 006 Hyperviseur | SP-HYP-001 à 006 | CD-API, CD-KBD, CD-CFG, CD-VFS, CD-UI, CD-MNU, CD-SES | `config::*`, `vfs::*`, `keyboard::*` (7 TU), `ui::*`, `menu::*`, `desktop_fs` | INT-009 ✅, INT-010 ✅, INT-011 ✅, INT-012 ✅, SYS-HYP-001 ✅, SYS-HYP-002 ✅ | REC-HYP-001 à 006 🟡 | 🟡 essais interactifs à faire |
+| EX-HYP-001 à 006 Hyperviseur | SP-HYP-001 à 006 | CD-API, CD-KBD, CD-CFG, CD-VFS, CD-UI, CD-MNU, CD-SES | `config::*`, `vfs::*`, `keyboard::*` (7 TU), `ui::*`, `menu::*`, `desktop_fs` | INT-009 ✅, INT-010 ✅, INT-011 ✅, INT-012 ✅, INT-013 ✅, SYS-HYP-001 ✅, SYS-HYP-002 ✅ | REC-HYP-001 à 006 🟡 | 🟡 essais interactifs à faire |
 | EX-PLT-001 à 005, EX-NET-* | (phases 6 à 9) | | | | | ⬜ |
 | EX-APP-001/002 Application PC | SP-HYP-* | CD-DSK-011/012 | `desktop_fs` | tests de fumée | | 🟡 frontal sur `platform-api` ; paquets en phase 6 |
 | EX-PLT-007 Pi sous Linux | (phase 7) | | | | | ⬜ phase 7 |

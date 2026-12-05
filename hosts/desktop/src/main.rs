@@ -89,6 +89,8 @@ fn parse_args() -> Result<Options, String> {
 
 struct DesktopVideo {
     buf: Vec<u32>,
+    /// Taille et plein écran demandés, appliqués à la fenêtre par la boucle principale.
+    request: Option<(u8, bool)>,
 }
 impl Video for DesktopVideo {
     fn size(&self) -> (usize, usize) {
@@ -99,6 +101,10 @@ impl Video for DesktopVideo {
     }
     /// L'image est envoyée à SDL par la boucle principale.
     fn present(&mut self) {}
+    /// CD-API-005
+    fn set_display(&mut self, scale: u8, fullscreen: bool) {
+        self.request = Some((scale, fullscreen));
+    }
 }
 
 /// File audio SDL en i16 stéréo. CD-DSK-003.
@@ -251,7 +257,7 @@ fn main() -> Result<(), String> {
     let layout = detect_layout();
     eprintln!("clavier du système : {layout}");
     let mut p = Desktop {
-        video: DesktopVideo { buf: vec![0; OUT_W * OUT_H] },
+        video: DesktopVideo { buf: vec![0; OUT_W * OUT_H], request: None },
         audio: DesktopAudio { queue },
         input: DesktopInput(VecDeque::new(), Some(layout), None),
         clock: DesktopClock(Instant::now()),
@@ -343,6 +349,19 @@ fn main() -> Result<(), String> {
             break;
         }
         frame += 1;
+        // CD-API-005 : plein écran (proportions gardées par la taille logique) ou fenêtre ×1/×2
+        if let Some((scale, full)) = p.video.request.take() {
+            use sdl2::video::{FullscreenType, WindowPos};
+            let w = canvas.window_mut();
+            if full {
+                w.set_fullscreen(FullscreenType::Desktop)?;
+            } else {
+                w.set_fullscreen(FullscreenType::Off)?;
+                let k = scale.clamp(1, 2) as u32;
+                w.set_size(OUT_W as u32 * k, OUT_H as u32 * k).map_err(|e| e.to_string())?;
+                w.set_position(WindowPos::Centered, WindowPos::Centered);
+            }
+        }
         for (i, px) in p.video.buf.iter().enumerate() {
             pixels[i * 4..i * 4 + 4].copy_from_slice(&px.to_le_bytes());
         }

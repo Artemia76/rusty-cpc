@@ -100,6 +100,7 @@ impl Session {
             banner: None,
         };
         s.saved = s.config.clone();
+        p.video().set_display(s.config.scale, s.config.fullscreen);
         s.keyboard.set_rom(s.machine.hw.mem.os_rom());
         s.insert_config_media(p);
         Ok(s)
@@ -218,6 +219,9 @@ impl Session {
                 self.keyboard.layout = resolve_layout(c.layout, p.input().host_layout());
                 self.keyboard.mode = c.kb_mode;
                 self.keyboard.joy_keys = c.joy_keys;
+                if (c.scale, c.fullscreen) != (self.config.scale, self.config.fullscreen) {
+                    p.video().set_display(c.scale, c.fullscreen);
+                }
                 self.config = c;
             }
             Command::Reset => {

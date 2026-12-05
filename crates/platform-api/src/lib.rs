@@ -20,6 +20,8 @@ pub trait Video {
     fn back_buffer(&mut self) -> &mut [Pixel];
     /// Présente le tampon arrière ; attend la synchro verticale si possible.
     fn present(&mut self);
+    /// Taille de la fenêtre (facteur 1 ou 2) et plein écran. CD-API-005.
+    fn set_display(&mut self, _scale: u8, _fullscreen: bool) {}
 }
 
 /// Sortie audio stéréo, échantillons i16 entrelacés (G, D).

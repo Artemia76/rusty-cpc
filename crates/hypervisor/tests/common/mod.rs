@@ -18,6 +18,8 @@ pub const ESC: u8 = 0x29;
 pub struct FakeVideo {
     pub buf: Vec<u32>,
     pub presented: u64,
+    /// Demandes `set_display` reçues.
+    pub display: Vec<(u8, bool)>,
 }
 impl Video for FakeVideo {
     fn size(&self) -> (usize, usize) {
@@ -28,6 +30,9 @@ impl Video for FakeVideo {
     }
     fn present(&mut self) {
         self.presented += 1;
+    }
+    fn set_display(&mut self, scale: u8, fullscreen: bool) {
+        self.display.push((scale, fullscreen));
     }
 }
 
@@ -115,7 +120,7 @@ pub struct FakePlatform {
 impl FakePlatform {
     pub fn new(fs: Box<dyn FileSystem>) -> Self {
         FakePlatform {
-            video: FakeVideo { buf: vec![0; W * H], presented: 0 },
+            video: FakeVideo { buf: vec![0; W * H], presented: 0, display: Vec::new() },
             audio: FakeAudio::default(),
             input: FakeInput::default(),
             clock: FakeClock::default(),
