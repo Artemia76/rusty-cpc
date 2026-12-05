@@ -24,4 +24,5 @@ Architecture : AR-PPI, AR-PSG. Spécifications : SP-INP-001, SP-INP-002, SP-AUD-
 | CD-PSG-005 | Enveloppe : un pas tous les 2 × EP tics de 125 kHz, 16 pas, avec les formes CONT, ATT, ALT et HOLD (registre R13). Toute écriture dans R13 relance l'enveloppe. | `envelope_shapes` |
 | CD-PSG-006 | Mixage : une voie sonne si (son ou son coupé) et (bruit ou bruit coupé), avec les bits d'activation dans R7. Volume logarithmique sur 16 niveaux ; le bit 4 de R8-R10 sélectionne le volume de l'enveloppe. | `mixer_and_volume` |
 | CD-PSG-007 | Sortie stéréo ABC (A à gauche, B au centre, C à droite), rééchantillonnée à la fréquence de l'hôte par moyenne des tics (filtre « box »). | `sample_output_rate` |
+| CD-PSG-009 | Entrée de diaphonie : un niveau 0/1 fourni à chaque µs passe par un filtre passe-haut du premier ordre (≈ 20 Hz, liaison C311 avant le volume) : une entrée constante ne produit aucun son. Il est ajouté à gain fixe (0,12 d'une voie à plein volume) aux deux côtés de la sortie. | `crosstalk_input` |
 | CD-PSG-008 | Le clavier est une matrice `[u8; 10]` active à 0 : la ligne 9 contient le joystick 0 et Suppr, la ligne 6 le joystick 1. | `keyboard_read_via_port_a` |
