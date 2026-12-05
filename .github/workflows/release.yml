@@ -1,11 +1,18 @@
 # CD-PKG-002 à 006 : paquets de chaque plate-forme. Un tag v* crée une version brouillon sur GitHub,
-# à relire et publier à la main ; lancé à la main (workflow_dispatch), il ne produit que les artefacts.
+# à relire et publier à la main ; lancé à la main (workflow_dispatch) ou par une pull request qui
+# touche au paquetage, il ne produit que les artefacts (essai à blanc).
 name: Paquets
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "packaging/**"
+      - "assets/**"
+      - "hosts/desktop/**"
+      - ".github/workflows/release.yml"
 
 permissions:
   contents: read
