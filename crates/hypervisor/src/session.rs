@@ -4,7 +4,7 @@
 use crate::config::{model_name, resolve_layout, Config, CONFIG_PATH};
 use crate::keyboard::Keyboard;
 use crate::keymap::HID_MENU_KEY;
-use crate::menu::{Command, Menu, Nav, Status};
+use crate::menu::{Command, Menu, Nav, Status, TapeStatus};
 use crate::config::KbMode;
 use crate::ui::{dim, draw_banner, draw_menu, output, Font, MenuView};
 use crate::vfs::{file_name, join, Kind, Vfs};
@@ -291,6 +291,18 @@ impl Session {
         Action::Continue
     }
 
+    /// État de la platine cassette pour le menu.
+    fn tape_status(&self) -> TapeStatus {
+        let t = &self.machine.hw.tape;
+        TapeStatus {
+            play: t.is_playing(),
+            motor: self.machine.hw.ppi.cassette_motor(),
+            block: t.block(),
+            blocks: t.block_count(),
+            at_end: t.at_end(),
+        }
+    }
+
     /// Bandeau en cours, s'il y en a un.
     pub fn banner(&self) -> Option<&str> {
         self.banner.as_ref().map(|b| b.0.as_str())
@@ -384,7 +396,7 @@ impl Session {
                     let Some(nav) = self.nav(ev) else { continue };
                     let st = Status {
                         config: &self.config,
-                        tape_playing: self.machine.hw.tape.is_playing(),
+                        tape: self.tape_status(),
                         message: self.message.as_deref(),
                         layout: self.keyboard.layout,
                     };
@@ -422,7 +434,7 @@ impl Session {
             dim(&mut img);
             let st = Status {
                 config: &self.config,
-                tape_playing: self.machine.hw.tape.is_playing(),
+                tape: self.tape_status(),
                 message: self.message.as_deref(),
                 layout: self.keyboard.layout,
             };
