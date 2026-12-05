@@ -47,6 +47,9 @@ pub struct Config {
     pub joy_keys: bool,
     pub monitor: Monitor,
     pub scanlines: bool,
+    /// Taille de la fenêtre : 1 ou 2.
+    pub scale: u8,
+    pub fullscreen: bool,
     /// 0 à 10.
     pub volume: u8,
     pub stereo: bool,
@@ -66,6 +69,8 @@ impl Default for Config {
             joy_keys: false,
             monitor: Monitor::Colour,
             scanlines: false,
+            scale: 1,
+            fullscreen: false,
             volume: 8,
             stereo: true,
         }
@@ -171,6 +176,8 @@ impl Config {
                     }
                 }
                 ("video", "scanlines") => c.scanlines = parse_bool(&lv).unwrap_or(d.scanlines),
+                ("video", "scale") => c.scale = lv.parse().ok().filter(|v| (1..=2).contains(v)).unwrap_or(d.scale),
+                ("video", "fullscreen") => c.fullscreen = parse_bool(&lv).unwrap_or(d.fullscreen),
                 ("audio", "volume") => c.volume = lv.parse().ok().filter(|&v| v <= 10).unwrap_or(d.volume),
                 ("audio", "stereo") => c.stereo = parse_bool(&lv).unwrap_or(d.stereo),
                 _ => {}
@@ -187,7 +194,7 @@ impl Config {
              [machine]\nmodel = {}\nrom = {}\ncartridge = {}\n\n\
              [media]\ndisk_a = {}\ndisk_b = {}\ntape = {}\n\n\
              [keyboard]\nlayout = {}\nmode = {}\njoystick_keys = {}\n\n\
-             [video]\nmonitor = {}\nscanlines = {}\n\n\
+             [video]\nmonitor = {}\nscanlines = {}\nscale = {}\nfullscreen = {}\n\n\
              [audio]\nvolume = {}\nstereo = {}\n",
             model_name(self.model),
             o(&self.rom),
@@ -206,6 +213,8 @@ impl Config {
                 Monitor::Green => "green",
             },
             on_off(self.scanlines),
+            self.scale,
+            on_off(self.fullscreen),
             self.volume,
             on_off(self.stereo),
         )
@@ -231,6 +240,8 @@ mod tests {
             joy_keys: true,
             monitor: Monitor::Green,
             scanlines: true,
+            scale: 2,
+            fullscreen: true,
             volume: 3,
             stereo: false,
         };
@@ -251,6 +262,7 @@ mod tests {
         assert_eq!(c.layout, Layout::Auto);
         assert_eq!(c.kb_mode, KbMode::Symbolic);
         assert_eq!(c.monitor, Monitor::Colour);
+        assert_eq!(Config::parse("[video]\nscale = 3\n").scale, 1, "facteur hors 1-2 -> défaut");
         assert_eq!(Config::parse(""), Config::default());
     }
 

@@ -32,5 +32,11 @@ Un seul code d'émulation (`cpc-core`, `cpc-formats`) et un seul hyperviseur (`h
 | 12 | Wi-Fi natif | |
 | 13 | Image SD native installable | |
 
+Affichage plein écran du Pi (phases 7 et 9) : sortie HDMI à 50 Hz (576p50, 720p50 ou 1080p50) pour
+suivre la trame du CPC sans saccade ; image 768 × 280 agrandie en gardant le rapport 4:3 du moniteur
+CTM, avec un facteur vertical entier (lignes nettes) et un facteur horizontal qui garde lisibles les
+pixels fins du mode 2 (640 points) ; bandes noires autour. Réglage partagé avec le PC (`[video]
+fullscreen`, CD-API-005).
+
 Sur PC et sur Pi sous Linux, le réseau et le stockage viennent du système d'exploitation (fichiers locaux,
 partages montés, HTTP). Les phases 11 et 12 ne concernent que le Pi natif.
