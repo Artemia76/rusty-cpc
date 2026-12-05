@@ -37,6 +37,7 @@ Comportements observables du système, vérifiés par les tests système (SYS-*)
 |---|---|---|---|
 | SP-AUD-001 | Le PSG est cadencé à 1 MHz et rééchantillonné vers la fréquence de l'hôte, avec un filtre passe-bas. | EX-EMU-008 | SYS-AUD-001 |
 | SP-AUD-002 | Sur le 464, la lecture et l'écriture de la cassette s'entendent faiblement dans le haut-parleur, comme sur la machine réelle (diaphonie dans la platine intégrée, manuel de service CPC464 1985, p. 8) ; les autres modèles chargent en silence. L'utilisateur peut couper ce son. | EX-EMU-006 | INT-014 |
+| SP-AUD-003 | Le son est continu : la sortie garde environ 60 ms d'avance, sans trou ni saut, y compris quand l'ordinateur hôte est chargé ; l'écart entre l'horloge de l'hôte et celle de la carte son est compensé sans que cela s'entende. | EX-EMU-008 | INT-020, SYS-AUD-002 |
 
 ## Entrées (SP-INP)
 
