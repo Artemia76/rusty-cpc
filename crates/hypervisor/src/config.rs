@@ -10,6 +10,8 @@ pub const CONFIG_PATH: &str = "sd:/cpcrpi/config.ini";
 /// Agencement du clavier de l'hôte. CD-KBD-003.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
+    /// Agencement annoncé par la plate-forme (CD-API-003), sinon `Us`.
+    Auto,
     Us,
     Uk,
     Fr,
@@ -59,7 +61,7 @@ impl Default for Config {
             disk_a: None,
             disk_b: None,
             tape: None,
-            layout: Layout::Us,
+            layout: Layout::Auto,
             kb_mode: KbMode::Positional,
             joy_keys: false,
             monitor: Monitor::Colour,
@@ -71,7 +73,7 @@ impl Default for Config {
 }
 
 pub const MODELS: [Model; 5] = [Model::Cpc464, Model::Cpc664, Model::Cpc6128, Model::Cpc464Plus, Model::Cpc6128Plus];
-pub const LAYOUTS: [Layout; 4] = [Layout::Us, Layout::Uk, Layout::Fr, Layout::De];
+pub const LAYOUTS: [Layout; 5] = [Layout::Auto, Layout::Us, Layout::Uk, Layout::Fr, Layout::De];
 
 pub fn model_name(m: Model) -> &'static str {
     match m {
@@ -83,8 +85,19 @@ pub fn model_name(m: Model) -> &'static str {
     }
 }
 
+/// Agencement effectif : `Auto` est remplacé par celui de la plate-forme. CD-KBD-003.
+pub fn resolve_layout(l: Layout, host: Option<&str>) -> Layout {
+    match l {
+        Layout::Auto => host
+            .and_then(|h| LAYOUTS.iter().copied().find(|&x| x != Layout::Auto && layout_name(x) == h))
+            .unwrap_or(Layout::Us),
+        l => l,
+    }
+}
+
 pub fn layout_name(l: Layout) -> &'static str {
     match l {
+        Layout::Auto => "auto",
         Layout::Us => "us",
         Layout::Uk => "uk",
         Layout::Fr => "fr",
@@ -235,9 +248,19 @@ mod tests {
         assert_eq!(c.model, Model::Cpc664);
         assert_eq!(c.volume, 8, "valeur invalide -> défaut");
         assert!(!c.stereo);
-        assert_eq!(c.layout, Layout::Us);
+        assert_eq!(c.layout, Layout::Auto);
         assert_eq!(c.kb_mode, KbMode::Symbolic);
         assert_eq!(c.monitor, Monitor::Colour);
         assert_eq!(Config::parse(""), Config::default());
+    }
+
+    /// Vérifie : CD-KBD-003
+    #[test]
+    fn layout_auto() {
+        assert_eq!(resolve_layout(Layout::Auto, Some("fr")), Layout::Fr);
+        assert_eq!(resolve_layout(Layout::Auto, None), Layout::Us);
+        assert_eq!(resolve_layout(Layout::Auto, Some("xx")), Layout::Us);
+        assert_eq!(resolve_layout(Layout::De, Some("fr")), Layout::De, "choix explicite prioritaire");
+        assert_eq!(Config::parse("[keyboard]\nlayout = auto\n").layout, Layout::Auto);
     }
 }

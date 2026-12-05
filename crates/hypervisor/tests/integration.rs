@@ -108,8 +108,8 @@ fn int_010_config_saved_and_reloaded() {
     let (mut p, _) = platform();
     assert_eq!(Session::load_config(&mut p), Config::default(), "absente : valeurs par défaut");
     let mut s = Session::new(&mut p, Config::default()).unwrap();
-    // Clavier -> Agencement : us -> uk -> fr ; Machine -> Modèle : 6128 -> 464+
-    p.keys(&[F12, DOWN, DOWN, DOWN, ENTER, ENTER, ENTER, ESC, UP, UP, ENTER, ENTER, ESC]);
+    // Clavier -> Agencement : auto -> us -> uk -> fr ; Machine -> Modèle : 6128 -> 464+
+    p.keys(&[F12, DOWN, DOWN, DOWN, ENTER, ENTER, ENTER, ENTER, ESC, UP, UP, ENTER, ENTER, ESC]);
     // Système -> Sauver la configuration
     p.keys(&[UP, UP, ENTER, ENTER]);
     frames(&mut s, &mut p, 1);

@@ -49,10 +49,13 @@ impl Audio for FakeAudio {
 }
 
 #[derive(Default)]
-pub struct FakeInput(pub VecDeque<InputEvent>);
+pub struct FakeInput(pub VecDeque<InputEvent>, pub Option<&'static str>);
 impl Input for FakeInput {
     fn poll(&mut self) -> Option<InputEvent> {
         self.0.pop_front()
+    }
+    fn host_layout(&self) -> Option<&'static str> {
+        self.1
     }
 }
 

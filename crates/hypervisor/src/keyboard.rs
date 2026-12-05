@@ -202,7 +202,7 @@ pub fn host_char(layout: Layout, hid: u8, shift: bool, altgr: bool) -> Option<ch
         (0x08, 'e', 'E', '€'),
     ];
     let rows: &[Row] = match layout {
-        Layout::Us => &US,
+        Layout::Us | Layout::Auto => &US,
         Layout::Uk => &UK,
         Layout::Fr => &FR,
         Layout::De => &DE,

@@ -49,6 +49,10 @@ pub enum InputEvent {
 pub trait Input {
     /// Récupère l'événement suivant, s'il y en a un.
     fn poll(&mut self) -> Option<InputEvent>;
+    /// Agencement du clavier de l'hôte (`us`, `uk`, `fr`, `de`) s'il est connu. CD-API-003.
+    fn host_layout(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// Horloge monotone.
