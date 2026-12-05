@@ -422,3 +422,48 @@ fn int_017_multiface_stop() {
     assert!(s.machine.hw.mf2.is_none());
     assert_eq!(s.message(), Some("cpc6128.rom : pas une ROM de Multiface II"));
 }
+
+/// Vérifie : INT-018 (CD-VFS-004, CD-FMT-050 à 052)
+#[test]
+fn int_018_media_in_zip_archives() {
+    use cpc_formats::zip::{self, Zip};
+    let disk = Disk::blank(BlankFormat::Data).to_edsk();
+    let mut cdt = b"ZXTape!\x1A\x01\x14".to_vec();
+    cdt.extend_from_slice(&[0x12, 0xE8, 0x03, 0x10, 0x00]);
+    let game = zip::create(&[("Jeu.dsk", &disk), ("lisez-moi.txt", b"bonjour")]);
+    let fs = MemFs::new("sd")
+        .with("/rusty-cpc/roms/cpc6128.rom", &rom())
+        .with("/rusty-cpc/disks/Jeu.zip", &game)
+        .with("/rusty-cpc/tapes/K7.ZIP", &zip::create(&[("face A.cdt", &cdt)]));
+    let mut p = FakePlatform::new(Box::new(fs));
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+
+    // Médias -> Disque A -> [Jeu.zip] -> Jeu.dsk
+    p.keys(&[F12, DOWN, DOWN, ENTER, ENTER, DOWN, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.menu_page(), None, "dans l'archive : navigateur");
+    p.keys(&[DOWN, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.config.disk_a.as_deref(), Some("sd:/rusty-cpc/disks/Jeu.zip/Jeu.dsk"));
+    assert!(s.machine.hw.fdc.disk(0).is_some(), "disque inséré depuis l'archive");
+
+    // Cassette -> [K7.ZIP] -> face A.cdt
+    p.keys(&[DOWN, DOWN, DOWN, DOWN, ENTER, DOWN, ENTER, DOWN, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.config.tape.as_deref(), Some("sd:/rusty-cpc/tapes/K7.ZIP/face A.cdt"));
+    assert!(s.machine.hw.tape.block_count() > 0 && s.machine.hw.tape.is_playing(), "cassette insérée depuis l'archive");
+
+    // Disque modifié puis éjecté : réécrit dans l'archive, l'autre entrée intacte
+    let mut d = s.machine.eject_disk(0).unwrap();
+    d.tracks[0][0].sectors[0].data[0] ^= 0xFF;
+    d.modified = true;
+    s.machine.insert_disk(0, d);
+    p.keys(&[UP, UP, UP, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert!(s.machine.hw.fdc.disk(0).is_none());
+    let archive = p.read("/rusty-cpc/disks/Jeu.zip").unwrap();
+    let z = Zip::parse(&archive).unwrap();
+    let written = z.extract(z.find("Jeu.dsk").unwrap()).unwrap();
+    assert_eq!(Disk::parse(&written).unwrap().tracks[0][0].sectors[0].data[0], 0xE5 ^ 0xFF);
+    assert_eq!(z.extract(z.find("lisez-moi.txt").unwrap()).unwrap(), b"bonjour");
+}
