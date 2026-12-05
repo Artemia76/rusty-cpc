@@ -8,7 +8,7 @@ use crate::menu::{Command, Menu, Nav, PageId, Status, TapeStatus};
 use crate::config::KbMode;
 use crate::png;
 use crate::ui::{dim, draw_banner, draw_menu, output, Font, MenuView};
-use crate::vfs::{file_name, join, Kind, Vfs, ROOT};
+use crate::vfs::{file_name, join, next_side, parent, Kind, Vfs, ROOT};
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
@@ -228,6 +228,30 @@ impl Session {
         }
     }
 
+    /// Remplace la disquette par l'autre face du même jeu. CD-SES-008.
+    fn flip_disk<P: Platform>(&mut self, p: &mut P, d: usize) {
+        let letter = if d == 0 { 'A' } else { 'B' };
+        let Some(path) = self.disk_slot(d).clone() else {
+            return self.notify(format!("Pas de disquette en {letter}"));
+        };
+        let dir = parent(&path);
+        let names: Vec<String> = (Vfs { fss: p.filesystems() })
+            .list(&dir)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| !e.is_dir && Kind::Disk.accepts(&e.name))
+            .map(|e| e.name)
+            .collect();
+        let Some(next) = next_side(&names, file_name(&path)) else {
+            return self.notify(format!("Pas d'autre face pour {}", file_name(&path)));
+        };
+        let next = join(&dir, &next);
+        self.insert_disk(p, d, next.clone());
+        if self.disk_slot(d).as_ref() == Some(&next) {
+            self.notify(format!("Disque {letter} : {}", file_name(&next)));
+        }
+    }
+
     fn insert_disk<P: Platform>(&mut self, p: &mut P, d: usize, path: String) {
         self.save_disk(p, d);
         *self.disk_slot(d) = None;
@@ -312,6 +336,7 @@ impl Session {
                 }
             }
             Command::InsertDisk(d, path) => self.insert_disk(p, d, path),
+            Command::FlipDisk(d) => self.flip_disk(p, d),
             Command::EjectDisk(d) => {
                 self.save_disk(p, d);
                 *self.disk_slot(d) = None;
@@ -481,6 +506,9 @@ impl Session {
                 self.notify(format!("Joystick au clavier : {}  (F8)", on_off(self.config.joy_keys)));
             }
             HID_F9 => self.turbo = !self.paused,
+            HID_F10 if self.shift != 0 => {
+                self.apply(p, Command::FlipDisk(0));
+            }
             HID_F10 => {
                 self.pause();
                 self.menu.open(PageId::Media);

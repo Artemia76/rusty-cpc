@@ -22,6 +22,7 @@ Statut : ⬜ non jouée, ✅ passée, ❌ échouée.
 | REC-HYP-006 | EX-HYP-006 | Changer un réglage (menu ou F11), quitter, relancer `rusty-cpc` sans option | Modèle, médias, mode clavier et réglages retrouvés, sans avoir à sauver | 🟡 automatisé (INT-010, INT-012 : enregistrement automatique, symbolique par défaut) ; essai interactif à faire |
 | REC-HYP-007 | EX-HYP-007 | En jeu : F1 (aide), F2, F3, F4, F5 puis Maj+F5, F6 puis F7, F8, F9 maintenue, F10 | Chaque action se fait et s'affiche dans un bandeau ; la capture est dans `media/screenshots/` | 🟡 automatisé (INT-015) ; essai interactif à faire |
 | REC-HYP-008 | EX-HYP-008 | Placer un jeu en `.zip` (disquette et cassette) dans `media/disks` et `media/tapes` ; l'insérer par le menu Médias ; lancer aussi `rusty-cpc --disk jeu.zip` ; sauvegarder dans le jeu puis éjecter | Le jeu se charge dans les deux cas ; la sauvegarde est retrouvée dans l'archive | ⬜ essai interactif |
+| REC-HYP-009 | EX-HYP-003, EX-HYP-007 | Jeu sur deux faces (archive « Le Passager Du Temps », faces A et B) : quand le jeu demande l'autre face, Maj+F10 ; recommencer pour revenir à la face A | Le jeu continue sur l'autre face ; le bandeau donne le nom de la face insérée | ⬜ essai interactif |
 | REC-PLT-001 | EX-PLT-001 | Démarrer le Pi 4 avec l'image SD | Écran BASIC affiché en HDMI | ⬜ phase 6-7 |
 
 _Les autres procédures sont ajoutées au démarrage de la phase qui les concerne._

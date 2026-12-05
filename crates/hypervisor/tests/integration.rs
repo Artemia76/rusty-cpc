@@ -68,8 +68,8 @@ fn int_009_session_menus_media() {
     assert_ne!(written, original, "disque réécrit");
     assert_eq!(Disk::parse(&written).unwrap().tracks[0][0].sectors[0].data[0], 0xE5 ^ 0xFF);
 
-    // Sauver un snapshot (Médias, entrée 10)
-    p.keys(&[DOWN; 9]);
+    // Sauver un snapshot (Médias, entrée 12)
+    p.keys(&[DOWN; 11]);
     p.keys(&[ENTER]);
     frames(&mut s, &mut p, 1);
     let sna = p.read("/rusty-cpc/snapshots/snap000.sna").expect("snapshot écrit");
@@ -448,7 +448,7 @@ fn int_018_media_in_zip_archives() {
     assert!(s.machine.hw.fdc.disk(0).is_some(), "disque inséré depuis l'archive");
 
     // Cassette -> [K7.ZIP] -> face A.cdt
-    p.keys(&[DOWN, DOWN, DOWN, DOWN, ENTER, DOWN, ENTER, DOWN, ENTER]);
+    p.keys(&[DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, ENTER, DOWN, ENTER, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.config.tape.as_deref(), Some("sd:/rusty-cpc/tapes/K7.ZIP/face A.cdt"));
     assert!(s.machine.hw.tape.block_count() > 0 && s.machine.hw.tape.is_playing(), "cassette insérée depuis l'archive");
@@ -458,7 +458,7 @@ fn int_018_media_in_zip_archives() {
     d.tracks[0][0].sectors[0].data[0] ^= 0xFF;
     d.modified = true;
     s.machine.insert_disk(0, d);
-    p.keys(&[UP, UP, UP, ENTER]);
+    p.keys(&[UP, UP, UP, UP, UP, ENTER]);
     frames(&mut s, &mut p, 1);
     assert!(s.machine.hw.fdc.disk(0).is_none());
     let archive = p.read("/rusty-cpc/disks/Jeu.zip").unwrap();
@@ -466,4 +466,65 @@ fn int_018_media_in_zip_archives() {
     let written = z.extract(z.find("Jeu.dsk").unwrap()).unwrap();
     assert_eq!(Disk::parse(&written).unwrap().tracks[0][0].sectors[0].data[0], 0xE5 ^ 0xFF);
     assert_eq!(z.extract(z.find("lisez-moi.txt").unwrap()).unwrap(), b"bonjour");
+}
+
+/// Vérifie : INT-019 (CD-SES-008, CD-HOT-013, CD-VFS-006)
+#[test]
+fn int_019_flip_disk() {
+    use cpc_formats::zip::{self, Zip};
+    use hypervisor::session::HID_F10;
+    use platform_api::InputEvent::{KeyDown, KeyUp};
+    const LSHIFT: u8 = 0xE1;
+    let face = |mark: u8| {
+        let mut d = Disk::blank(BlankFormat::Data);
+        d.tracks[0][0].sectors[0].data[0] = mark;
+        d.to_edsk()
+    };
+    let game = zip::create(&[("Jeu (Face A).dsk", &face(0xAA)), ("Jeu (Face B).dsk", &face(0xBB))]);
+    let fs = MemFs::new("sd")
+        .with("/rusty-cpc/roms/cpc6128.rom", &rom())
+        .with("/rusty-cpc/disks/Jeu.zip", &game)
+        .with("/rusty-cpc/disks/Solo.dsk", &face(0x55));
+    let mut p = FakePlatform::new(Box::new(fs));
+    let cfg = Config { disk_a: Some("sd:/rusty-cpc/disks/Jeu.zip/Jeu (Face A).dsk".into()), ..Config::default() };
+    let mut s = Session::new(&mut p, cfg).unwrap();
+    let flip = |p: &mut FakePlatform| p.input.0.extend([KeyDown(LSHIFT), KeyDown(HID_F10), KeyUp(HID_F10), KeyUp(LSHIFT)]);
+    let mark = |s: &Session| s.machine.hw.fdc.disk(0).map(|d| d.tracks[0][0].sectors[0].data[0]);
+    assert_eq!(mark(&s), Some(0xAA));
+
+    // Maj+F10 : face B, sans menu
+    flip(&mut p);
+    frames(&mut s, &mut p, 1);
+    assert!(!s.is_paused());
+    assert_eq!(s.config.disk_a.as_deref(), Some("sd:/rusty-cpc/disks/Jeu.zip/Jeu (Face B).dsk"));
+    assert_eq!(mark(&s), Some(0xBB));
+    assert_eq!(s.banner(), Some("Disque A : Jeu (Face B).dsk"));
+
+    // Face B modifiée, retour à la face A : B réécrite dans l'archive
+    let mut d = s.machine.eject_disk(0).unwrap();
+    d.tracks[0][0].sectors[0].data[0] = 0xCC;
+    d.modified = true;
+    s.machine.insert_disk(0, d);
+    flip(&mut p);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(mark(&s), Some(0xAA), "retour à la face A");
+    let archive = p.read("/rusty-cpc/disks/Jeu.zip").unwrap();
+    let z = Zip::parse(&archive).unwrap();
+    let b = Disk::parse(&z.extract(z.find("Jeu (Face B).dsk").unwrap()).unwrap()).unwrap();
+    assert_eq!(b.tracks[0][0].sectors[0].data[0], 0xCC, "face B sauvée");
+
+    // Menu Médias -> « Retourner B » sur un lecteur vide
+    p.keys(&[F12, DOWN, DOWN, ENTER]);
+    p.keys(&[DOWN; 5]);
+    p.keys(&[ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.message(), Some("Pas de disquette en B"));
+
+    // Disquette sans autre face
+    let cfg = Config { disk_a: Some("sd:/rusty-cpc/disks/Solo.dsk".into()), ..Config::default() };
+    let mut s = Session::new(&mut p, cfg).unwrap();
+    flip(&mut p);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.banner(), Some("Pas d'autre face pour Solo.dsk"));
+    assert_eq!(mark(&s), Some(0x55));
 }

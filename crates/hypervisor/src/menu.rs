@@ -31,6 +31,8 @@ pub enum Command {
     PowerOn,
     InsertDisk(usize, String),
     EjectDisk(usize),
+    /// Autre face du jeu dans le même lecteur. CD-SES-008.
+    FlipDisk(usize),
     InsertTape(String),
     EjectTape,
     TapePlay,
@@ -121,7 +123,7 @@ pub enum PageId {
 }
 
 /// Raccourcis affichés par la page d'aide (CD-HOT-003).
-pub const HELP: [&str; 13] = [
+pub const HELP: [&str; 14] = [
     "F1      Aide (cette page)",
     "F2      Plein ecran",
     "F3      Capture d'ecran",
@@ -132,6 +134,7 @@ pub const HELP: [&str; 13] = [
     "F8      Joystick au clavier",
     "F9      Accelerer (maintenir)",
     "F10     Medias",
+    "Maj+F10 Retourner la disquette A",
     "F11     Clavier symbolique/positionnel",
     "F12     Menu / reprendre",
     "Maj+F12 STOP du Multiface II",
@@ -278,8 +281,10 @@ impl Menu {
                 vec![
                     item(format!("Disque A : {}", media(&c.disk_a)), Act::Pick(Target::Disk(0))),
                     item("Ejecter A", Act::Cmd(Command::EjectDisk(0))),
+                    item("Retourner A  (Maj+F10)", Act::Cmd(Command::FlipDisk(0))),
                     item(format!("Disque B : {}", media(&c.disk_b)), Act::Pick(Target::Disk(1))),
                     item("Ejecter B", Act::Cmd(Command::EjectDisk(1))),
+                    item("Retourner B", Act::Cmd(Command::FlipDisk(1))),
                     item(format!("Cassette : {}", media(&c.tape)), Act::Pick(Target::Tape)),
                     if st.tape.play {
                         item("Touche PLAY : enfoncee", Act::Cmd(Command::TapeStop))
@@ -693,11 +698,11 @@ mod tests {
         for k in [Nav::Down, Nav::Down, Nav::Enter] {
             m.handle(k, &st, &mut Vfs { fss: &mut empty });
         }
-        assert_eq!(m.view(&st).1[5], "Touche PLAY : enfoncee");
-        assert_eq!(m.view(&st).1[6], "Moteur : -", "pas de cassette");
+        assert_eq!(m.view(&st).1[7], "Touche PLAY : enfoncee");
+        assert_eq!(m.view(&st).1[8], "Moteur : -", "pas de cassette");
         let cfg_t = Config { tape: Some("sd:/rusty-cpc/tapes/a.cdt".into()), ..cfg.clone() };
         let st_t = Status { config: &cfg_t, ..st };
-        assert_eq!(m.view(&st_t).1[6], "Moteur : en marche, bloc 2/3");
+        assert_eq!(m.view(&st_t).1[8], "Moteur : en marche, bloc 2/3");
         let st = Status { config: &cfg, tape: st_t.tape, message: st_t.message, layout: st_t.layout };
         let mut k = Menu::new();
         k.handle(Nav::Down, &st, &mut Vfs { fss: &mut empty });
@@ -709,7 +714,7 @@ mod tests {
         m.handle(Nav::Enter, &st, &mut Vfs { fss: &mut empty });
         assert_eq!(m.page(), Some(PageId::Media));
         assert!(m.view(&st).3.contains("NotFound"));
-        for _ in 0..5 {
+        for _ in 0..7 {
             m.handle(Nav::Down, &st, &mut Vfs { fss: &mut empty });
         }
         assert_eq!(m.handle(Nav::Enter, &st, &mut Vfs { fss: &mut empty }), Some(Command::TapeStop));
