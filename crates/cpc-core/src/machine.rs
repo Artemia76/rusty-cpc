@@ -13,6 +13,7 @@ use crate::asic::{Asic, BORDER};
 use crate::crtc::{video_address, Crtc, CrtcOut};
 use crate::fdc::Fdc;
 use crate::gate_array::{decode_byte, GateArray};
+use crate::monitor::Flywheel;
 use crate::multiface::Multiface;
 use crate::memory::{rom16, Memory, BLOCK};
 use crate::ppi::{Ppi, PsgFunction};
@@ -105,6 +106,9 @@ pub struct Hardware {
     prev: CrtcOut,
     hpos: u32,
     vpos: u32,
+    /// Volant horizontal du moniteur et décalage de la ligne courante (pixels). CD-MAC-012.
+    monitor: Flywheel,
+    hshift: i32,
     pub fb: Vec<u32>,
     pub frame_done: bool,
     pub frames: u64,
@@ -133,6 +137,7 @@ impl Hardware {
             }
             if out.hsync {
                 self.hpos = 0;
+                self.hshift = self.monitor.hsync(self.us * 16);
                 self.vpos += 1;
                 if self.vpos >= MAX_LINES {
                     self.vpos = 0;
@@ -177,19 +182,33 @@ impl Hardware {
         self.frames += 1;
     }
 
+    /// 16 pixels posés à la position du faisceau, décalée par le volant du moniteur.
+    /// CD-MAC-005, CD-MAC-012.
+    fn put(&mut self, px: &[u32; 16]) {
+        if self.vpos < V_OFFSET {
+            return;
+        }
+        let y = (self.vpos - V_OFFSET) as usize;
+        let x0 = (self.hpos as i32 - H_OFFSET as i32) * 16 - self.hshift;
+        if y >= FB_H || x0 <= -16 || x0 >= FB_W as i32 {
+            return;
+        }
+        let row = &mut self.fb[y * FB_W..(y + 1) * FB_W];
+        for (i, &c) in px.iter().enumerate() {
+            if let Some(d) = row.get_mut((x0 + i as i32) as usize) {
+                *d = c;
+            }
+        }
+    }
+
     /// 16 pixels à la position du faisceau. CD-MAC-005.
     fn render(&mut self, out: CrtcOut) {
-        if self.hpos < H_OFFSET || self.vpos < V_OFFSET {
+        if self.vpos < V_OFFSET {
             return;
         }
-        let x = (self.hpos - H_OFFSET) as usize;
-        let y = (self.vpos - V_OFFSET) as usize;
-        if x >= FB_W / 16 || y >= FB_H {
-            return;
-        }
-        let px = &mut self.fb[y * FB_W + x * 16..y * FB_W + x * 16 + 16];
+        let mut px = [0u32; 16]; // noir pendant les synchros
         if out.hsync || out.vsync {
-            px.fill(0);
+            // rien
         } else if out.disp {
             let addr = video_address(out.ma, out.ra);
             let mut pens = [0u8; 8];
@@ -202,6 +221,7 @@ impl Hardware {
         } else {
             px.fill(self.ga.border_rgb());
         }
+        self.put(&px);
     }
 
     /// Fin de HSYNC d'un Plus : interruption raster, DMA, ligne suivante. CD-ASIC-006, 008.
@@ -271,20 +291,10 @@ impl Hardware {
             let x0 = (self.hpos - p.h_start) as i32 * 16;
             self.asic.overlay_sprites(x0, p.vpos, &mut px);
         }
-        if self.hpos < H_OFFSET || self.vpos < V_OFFSET {
-            return;
-        }
-        let x = (self.hpos - H_OFFSET) as usize;
-        let y = (self.vpos - V_OFFSET) as usize;
-        if x >= FB_W / 16 || y >= FB_H {
-            return;
-        }
-        let dst = &mut self.fb[y * FB_W + x * 16..y * FB_W + x * 16 + 16];
         if out.hsync || out.vsync {
-            dst.fill(0);
-        } else {
-            dst.copy_from_slice(&px);
+            px = [0; 16];
         }
+        self.put(&px);
     }
 
     /// ROM basse des Plus selon l'ASIC (CD-ASIC-002).
@@ -498,6 +508,8 @@ impl Machine {
                 prev,
                 hpos: 0,
                 vpos: 0,
+                monitor: Flywheel::default(),
+                hshift: 0,
                 fb: vec![0; FB_W * FB_H],
                 frame_done: false,
                 frames: 0,
