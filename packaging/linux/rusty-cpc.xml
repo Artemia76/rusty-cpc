@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Types de fichiers de l'Amstrad CPC (CD-PKG-004) -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-amstrad-dsk">
+    <comment>Amstrad CPC disk image</comment>
+    <comment xml:lang="fr">Image de disquette Amstrad CPC</comment>
+    <glob pattern="*.dsk"/>
+    <magic priority="60">
+      <match type="string" offset="0" value="MV - CPC"/>
+      <match type="string" offset="0" value="EXTENDED CPC DSK File"/>
+    </magic>
+  </mime-type>
+  <mime-type type="application/x-amstrad-cdt">
+    <comment>Amstrad CPC tape image</comment>
+    <comment xml:lang="fr">Image de cassette Amstrad CPC</comment>
+    <glob pattern="*.cdt"/>
+    <glob pattern="*.tzx"/>
+    <magic priority="50">
+      <match type="string" offset="0" value="ZXTape!"/>
+    </magic>
+  </mime-type>
+  <mime-type type="application/x-amstrad-sna">
+    <comment>Amstrad CPC snapshot</comment>
+    <comment xml:lang="fr">Snapshot Amstrad CPC</comment>
+    <glob pattern="*.sna"/>
+    <magic priority="50">
+      <match type="string" offset="0" value="MV - SNA"/>
+    </magic>
+  </mime-type>
+  <mime-type type="application/x-amstrad-cpr">
+    <comment>Amstrad Plus cartridge</comment>
+    <comment xml:lang="fr">Cartouche Amstrad Plus</comment>
+    <glob pattern="*.cpr"/>
+  </mime-type>
+</mime-info>

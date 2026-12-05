@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Rusty CPC
+GenericName=Amstrad CPC Emulator
+GenericName[fr]=Émulateur Amstrad CPC
+Comment=Amstrad CPC 464, 664, 6128, 464+ and 6128+ emulator
+Comment[fr]=Émulateur Amstrad CPC 464, 664, 6128, 464+ et 6128+
+Exec=rusty-cpc %f
+Icon=io.github.artemia76.RustyCPC
+Terminal=false
+Categories=Game;Emulator;
+Keywords=amstrad;cpc;emulator;retro;8-bit;z80;
+MimeType=application/x-amstrad-dsk;application/x-amstrad-cdt;application/x-amstrad-sna;application/x-amstrad-cpr;application/zip;
+StartupWMClass=rusty-cpc
