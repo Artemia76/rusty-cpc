@@ -74,6 +74,8 @@ pub enum Target {
     Cartridge,
     /// Slot de ROM d'extension (CD-MNU-005).
     Slot(usize),
+    /// ROM du Multiface II (CD-MF2-010).
+    Multiface,
 }
 
 impl Target {
@@ -82,7 +84,7 @@ impl Target {
             Target::Disk(_) => Kind::Disk,
             Target::Tape => Kind::Tape,
             Target::Snapshot => Kind::Snapshot,
-            Target::Rom | Target::Slot(_) => Kind::Rom,
+            Target::Rom | Target::Slot(_) | Target::Multiface => Kind::Rom,
             Target::Cartridge => Kind::Cartridge,
         }
     }
@@ -119,19 +121,20 @@ pub enum PageId {
 }
 
 /// Raccourcis affichés par la page d'aide (CD-HOT-003).
-pub const HELP: [&str; 12] = [
-    "F1     Aide (cette page)",
-    "F2     Plein ecran",
-    "F3     Capture d'ecran",
-    "F4     Touche PLAY de la cassette",
-    "Maj+F5 Reset",
-    "F6     Sauver le snapshot rapide",
-    "F7     Charger le snapshot rapide",
-    "F8     Joystick au clavier",
-    "F9     Accelerer (maintenir)",
-    "F10    Medias",
-    "F11    Clavier symbolique/positionnel",
-    "F12    Menu / reprendre",
+pub const HELP: [&str; 13] = [
+    "F1      Aide (cette page)",
+    "F2      Plein ecran",
+    "F3      Capture d'ecran",
+    "F4      Touche PLAY de la cassette",
+    "Maj+F5  Reset",
+    "F6      Sauver le snapshot rapide",
+    "F7      Charger le snapshot rapide",
+    "F8      Joystick au clavier",
+    "F9      Accelerer (maintenir)",
+    "F10     Medias",
+    "F11     Clavier symbolique/positionnel",
+    "F12     Menu / reprendre",
+    "Maj+F12 STOP du Multiface II",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,8 +151,8 @@ enum Act {
     Back,
     /// Entrée du navigateur : `..` ou un nom.
     Up,
-    /// Navigateur d'un slot : le vider (CD-MNU-005).
-    ClearSlot,
+    /// Navigateur d'un slot ou du Multiface : le vider (CD-MNU-005, CD-MF2-010).
+    Clear,
     Entry(DirEntry),
     /// Ligne d'état, sans action.
     Info,
@@ -259,6 +262,7 @@ impl Menu {
                     item(format!("ROM : {}", c.rom.as_deref().map_or("(du modele)", file_name)), Act::Pick(Target::Rom)),
                     item("ROM du modele", Act::Cmd(Command::Config(Box::new(Config { rom: None, ..c.clone() })))),
                     item("ROMs d'extension", Act::Open(PageId::Roms)),
+                    item(format!("Multiface II : {}", c.multiface.as_deref().map_or("(aucun)", file_name)), Act::Pick(Target::Multiface)),
                     item(
                         format!("Cartouche : {}", c.cartridge.as_deref().map_or("(systeme)", file_name)),
                         Act::Pick(Target::Cartridge),
@@ -385,8 +389,10 @@ impl Menu {
             }
             Page::Picker { target, dir, entries } => {
                 let mut v = vec![item("..", Act::Up)];
-                if let Target::Slot(_) = target {
-                    v.insert(0, item("(vider le slot)", Act::ClearSlot));
+                match target {
+                    Target::Slot(_) => v.insert(0, item("(vider le slot)", Act::Clear)),
+                    Target::Multiface => v.insert(0, item("(retirer le Multiface)", Act::Clear)),
+                    _ => {}
                 }
                 v.extend(entries.iter().map(|e| {
                     let label = if e.is_dir { format!("[{}]", e.name) } else { e.name.clone() };
@@ -452,12 +458,16 @@ impl Menu {
             Act::Cmd(c) => return Some(c.clone()),
             Act::Back => return self.back(),
             Act::Pick(t) => self.open_dir(vfs, *t, t.kind().home(), false),
-            Act::ClearSlot => {
-                if let Some((Page::Picker { target: Target::Slot(n), .. }, _)) = self.stack.last() {
-                    let n = *n;
+            Act::Clear => {
+                if let Some((Page::Picker { target, .. }, _)) = self.stack.last() {
+                    let t = *target;
                     self.stack.pop();
                     let mut c = st.config.clone();
-                    c.ext_roms[n] = None;
+                    match t {
+                        Target::Slot(n) => c.ext_roms[n] = None,
+                        Target::Multiface => c.multiface = None,
+                        _ => {}
+                    }
                     return Some(Command::Config(Box::new(c)));
                 }
             }
@@ -485,6 +495,7 @@ impl Menu {
                             c.ext_roms[n] = Some(path);
                             Command::Config(Box::new(c))
                         }
+                        Target::Multiface => Command::Config(Box::new(Config { multiface: Some(path), ..st.config.clone() })),
                     });
                 }
             }
@@ -631,6 +642,24 @@ mod tests {
         assert_eq!((l.len(), l[7].as_str()), (8 + 2, "Slot  7 : (vide)"));
         let plus = Config { model: Model::Cpc6128Plus, ..Config::default() };
         assert_eq!(labels(&m, &plus), ["Plus : ROMs de la cartouche", "Mise sous tension", "Retour"]);
+    }
+
+    /// Vérifie : CD-MF2-010
+    #[test]
+    fn multiface_menu() {
+        let cfg = Config::default();
+        let mut m = Menu::new();
+        press(&mut m, &cfg, &[Nav::Down, Nav::Enter]);
+        assert_eq!(m.page(), Some(PageId::Machine));
+        assert_eq!(labels(&m, &cfg)[4], "Multiface II : (aucun)");
+        press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Down, Nav::Down, Nav::Enter]);
+        assert_eq!(labels(&m, &cfg), ["(retirer le Multiface)", "..", "cpc6128f.rom"]);
+        let Some(Command::Config(c)) = press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Enter]) else { panic!() };
+        assert_eq!(m.page(), Some(PageId::Machine), "retour à la page Machine");
+        assert_eq!(c.multiface.as_deref(), Some("sd:/cpcrpi/roms/cpc6128f.rom"));
+        assert_eq!(labels(&m, &c)[4], "Multiface II : cpc6128f.rom");
+        let Some(Command::Config(c2)) = press(&mut m, &c, &[Nav::Enter, Nav::Enter]) else { panic!() };
+        assert_eq!(c2.multiface, None, "retiré");
     }
 
     /// Vérifie : CD-HOT-003

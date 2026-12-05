@@ -34,6 +34,7 @@ Priorité : **M** (obligatoire), **S** (souhaitable), **C** (confort).
 | EX-EMU-007 | Les snapshots SNA se chargent et se sauvegardent. | S | REC-EMU-007 |
 | EX-EMU-008 | Le son AY-3-8912 est fidèle (enveloppes, bruit, volumes logarithmiques). | M | REC-EMU-008 |
 | EX-EMU-009 | Les extensions mémoire de 256 et 512 Ko (DK'tronics) sont émulées. | C | REC-EMU-009 |
+| EX-EMU-010 | Le Multiface II (Romantic Robot) est émulé : bouton STOP, menu du boîtier, retour au programme. | C | REC-EMU-010 |
 
 ## Hyperviseur (EX-HYP)
 

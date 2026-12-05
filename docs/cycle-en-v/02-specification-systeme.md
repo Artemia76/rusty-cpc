@@ -61,6 +61,14 @@ Comportements observables du système, vérifiés par les tests système (SYS-*)
 | SP-MED-002 | Les cassettes CDT/TZX sont lues à vitesse réelle, pilotées par le moteur (PPI port C bit 4), et le signal est lu sur le PPI port B bit 7. Les chargeurs rapides protégés (Speedlock) se chargent aussi. | EX-EMU-006 | SYS-MED-002, SYS-MED-005 |
 | SP-MED-003 | Les snapshots SNA v1 à v3 se chargent ; la sauvegarde se fait en v2 (registres, puces, 64 ou 128 Ko de RAM). | EX-EMU-007 | SYS-MED-003 |
 
+## Extensions (SP-EXT)
+
+Conception : [04-conception/multiface.md](04-conception/multiface.md).
+
+| ID | Spécification | Exigence | Test |
+|---|---|---|---|
+| SP-EXT-001 | Le Multiface II se branche sur un 464, un 664 ou un 6128 (ROM du boîtier fournie par l'utilisateur, choisie dans le menu Machine). Maj+F12 appuie sur son bouton STOP : le programme est figé et le menu du boîtier s'affiche ; le retour rend la main au programme, qui ne peut plus détecter le boîtier. | EX-EMU-010 | INT-017, SYS-MF2-001 |
+
 ## Hyperviseur (SP-HYP)
 
 Conception : [04-conception/hyperviseur.md](04-conception/hyperviseur.md).

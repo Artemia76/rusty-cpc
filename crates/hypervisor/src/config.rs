@@ -39,6 +39,8 @@ pub struct Config {
     pub rom: Option<String>,
     /// Cartouche des Plus à la place de la cartouche système (chemin VFS).
     pub cartridge: Option<String>,
+    /// ROM du Multiface II branché (CD-MF2-010).
+    pub multiface: Option<String>,
     /// ROMs d'extension par slot (0 à 15), à la place du défaut (0 : BASIC, 7 : AMSDOS). CD-SES-007.
     pub ext_roms: [Option<String>; 16],
     pub disk_a: Option<String>,
@@ -66,6 +68,7 @@ impl Default for Config {
             rom: None,
             cartridge: None,
             ext_roms: Default::default(),
+            multiface: None,
             disk_a: None,
             disk_b: None,
             tape: None,
@@ -170,6 +173,7 @@ impl Config {
                 }
                 ("machine", "rom") => c.rom = path(v),
                 ("machine", "cartridge") => c.cartridge = path(v),
+                ("machine", "multiface") => c.multiface = path(v),
                 ("roms", k) => {
                     if let Some(n) = k.strip_prefix("slot").and_then(|n| n.parse::<usize>().ok()).filter(|&n| n < 16) {
                         c.ext_roms[n] = path(v);
@@ -219,7 +223,7 @@ impl Config {
         }
         format!(
             "; CPCRPI — configuration\n\
-             [machine]\nmodel = {}\nrom = {}\ncartridge = {}\n\n\
+             [machine]\nmodel = {}\nrom = {}\ncartridge = {}\nmultiface = {}\n\n\
              [roms]\n{}\n\
              [media]\ndisk_a = {}\ndisk_b = {}\ntape = {}\n\n\
              [keyboard]\nlayout = {}\nmode = {}\njoystick_keys = {}\n\n\
@@ -228,6 +232,7 @@ impl Config {
             model_name(self.model),
             o(&self.rom),
             o(&self.cartridge),
+            o(&self.multiface),
             roms,
             o(&self.disk_a),
             o(&self.disk_b),
@@ -264,6 +269,7 @@ mod tests {
             rom: Some("sd:/cpcrpi/roms/cpc6128f.rom".into()),
             cartridge: Some("sd:/cpcrpi/cartridges/plus_en.cpr".into()),
             ext_roms: core::array::from_fn(|n| [3, 7, 15].contains(&n).then(|| format!("sd:/cpcrpi/roms/r{n}.rom"))),
+            multiface: Some("sd:/cpcrpi/roms/multface.rom".into()),
             disk_a: Some("sd:/cpcrpi/disks/Sorcery.dsk".into()),
             disk_b: None,
             tape: Some("file:/tmp/a b.cdt".into()),

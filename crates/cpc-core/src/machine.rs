@@ -13,6 +13,7 @@ use crate::asic::{Asic, BORDER};
 use crate::crtc::{video_address, Crtc, CrtcOut};
 use crate::fdc::Fdc;
 use crate::gate_array::{decode_byte, GateArray};
+use crate::multiface::Multiface;
 use crate::memory::{rom16, Memory, BLOCK};
 use crate::ppi::{Ppi, PsgFunction};
 use crate::psg::{KeyboardMatrix, Psg};
@@ -95,6 +96,8 @@ pub struct Hardware {
     /// Son de la cassette dans le haut-parleur (464, réglable par l'hyperviseur). CD-TAP-005.
     pub tape_sound: bool,
     pub asic: Asic,
+    /// Multiface II branché (CD-MF2-007).
+    pub mf2: Option<Multiface>,
     plus: PlusVideo,
     pub profile: Profile,
     /// Temps (µs) jusqu'auquel les puces ont été avancées.
@@ -312,6 +315,9 @@ impl Hardware {
 impl Bus for Hardware {
     #[inline]
     fn mem_read(&mut self, addr: u16) -> u8 {
+        if let Some(v) = self.mf2.as_ref().and_then(|m| m.read(addr)) {
+            return v;
+        }
         if self.asic_page(addr) {
             return self.asic.read(addr - 0x4000);
         }
@@ -320,10 +326,22 @@ impl Bus for Hardware {
 
     #[inline]
     fn mem_write(&mut self, addr: u16, val: u8) {
+        if self.mf2.as_mut().is_some_and(|m| m.write(addr, val)) {
+            return;
+        }
         if self.asic_page(addr) {
             return self.asic.write(addr - 0x4000, val);
         }
         self.mem.write(addr, val)
+    }
+
+    /// Lecture d'opcode : le Multiface surveille &0065 (CD-MF2-006).
+    #[inline]
+    fn m1_read(&mut self, addr: u16) -> u8 {
+        if let Some(m) = self.mf2.as_mut() {
+            m.m1(addr);
+        }
+        self.mem_read(addr)
     }
 
     /// Décodage des lectures. CD-MAC-002, CD-MAC-008.
@@ -363,6 +381,9 @@ impl Bus for Hardware {
     /// Décodage des écritures. CD-MAC-002.
     fn io_write(&mut self, port: u16, val: u8, t: u64) {
         self.catch_up(t);
+        if let Some(m) = self.mf2.as_mut() {
+            m.io_write(port, val);
+        }
         if port & 0x8000 == 0 && val >> 6 == 3 && self.profile.ram_kb > 64 {
             self.mem.set_config(val);
         }
@@ -470,6 +491,7 @@ impl Machine {
                 tape: Tape::default(),
                 tape_sound: profile.tape_sound,
                 asic: Asic::new(),
+                mf2: None,
                 plus: PlusVideo::default(),
                 profile,
                 us: 0,
@@ -486,8 +508,50 @@ impl Machine {
         m
     }
 
+    /// Branche un Multiface II (modèles classiques) ; faux si la ROM n'en est pas une. CD-MF2-007.
+    pub fn attach_multiface(&mut self, rom: &[u8]) -> bool {
+        if self.hw.profile.plus {
+            return false;
+        }
+        self.hw.mf2 = Multiface::new(rom);
+        self.seed_multiface();
+        self.hw.mf2.is_some()
+    }
+
+    /// Remplit l'espionnage du boîtier depuis l'état des puces. CD-MF2-008.
+    fn seed_multiface(&mut self) {
+        let hw = &mut self.hw;
+        let Some(mf) = hw.mf2.as_mut() else { return };
+        for (pen, &c) in hw.ga.ink.iter().enumerate() {
+            mf.io_write(0x7F00, pen as u8);
+            mf.io_write(0x7F00, 0x40 | c);
+        }
+        mf.io_write(0x7F00, hw.ga.pen_select());
+        mf.io_write(0x7F00, hw.ga.rmr());
+        mf.io_write(0x7F00, 0xC0 | hw.mem.config());
+        for (r, &v) in hw.crtc.regs.iter().enumerate().take(16) {
+            mf.io_write(0xBC00, r as u8);
+            mf.io_write(0xBD00, v);
+        }
+        mf.io_write(0xBC00, hw.crtc.selected());
+        mf.io_write(0xF700, hw.ppi.control);
+        mf.io_write(0xDF00, hw.mem.upper_written());
+    }
+
+    /// Bouton STOP du Multiface : NMI. Faux sans boîtier ou s'il est déjà enfoncé. CD-MF2-005.
+    pub fn multiface_stop(&mut self) -> bool {
+        let pressed = self.hw.mf2.as_mut().is_some_and(|m| m.press_stop());
+        if pressed {
+            self.cpu.nmi();
+        }
+        pressed
+    }
+
     /// Reset (bouton ou mise sous tension) : la RAM est conservée.
     pub fn reset(&mut self) {
+        if let Some(m) = self.hw.mf2.as_mut() {
+            m.reset();
+        }
         self.cpu.reset();
         self.cpu.t = self.hw.us * 4;
         self.hw.ga = GateArray::new();
@@ -623,7 +687,7 @@ impl Machine {
             ram_config: if hw.profile.ram_kb > 64 { hw.mem.config() } else { 0xC0 },
             crtc_sel: hw.crtc.selected(),
             crtc_regs: hw.crtc.regs,
-            rom_sel: hw.mem.upper_select(),
+            rom_sel: hw.mem.upper_written(),
             ppi: [hw.ppi.a, hw.ppi.b, hw.ppi.c, hw.ppi.control],
             psg_sel: hw.psg.selected(),
             psg_regs,
@@ -682,6 +746,7 @@ impl Machine {
             hw.psg.write(v);
         }
         hw.psg.select(s.psg_sel);
+        self.seed_multiface();
     }
 
     /// Échantillons audio produits depuis le dernier appel.
@@ -700,6 +765,80 @@ mod tests {
         r[0] = 0x18;
         r[1] = 0xFE;
         r
+    }
+
+    /// ROM de Multiface de test : signature ; en &0066, pile dans sa RAM, écrit &42 dans sa RAM,
+    /// `CALL &0065` deux fois, puis `OUT (&FEEA)` : la suite (&0076) est lue dans la RAM du CPC.
+    pub(crate) fn mf_rom() -> Vec<u8> {
+        let mut r = vec![0u8; 0x2000];
+        r[0x0D32..0x0D3D].copy_from_slice(b"MULTIFACE 2");
+        r[0x0065] = 0xC9;
+        #[rustfmt::skip]
+        let nmi = [
+            0x31, 0xFE, 0x3E,             // LD SP,&3EFE
+            0x3E, 0x42, 0x32, 0x00, 0x20, // LD A,&42 ; LD (&2000),A
+            0xCD, 0x65, 0x00,             // CALL &0065 (entrée)
+            0xCD, 0x65, 0x00,             // CALL &0065 (sortie)
+            0x01, 0xEA, 0xFE, 0xED, 0x49, // LD BC,&FEEA ; OUT (C),C
+        ];
+        r[0x66..0x66 + nmi.len()].copy_from_slice(&nmi);
+        r
+    }
+
+    /// Vérifie : CD-MF2-002, CD-MF2-005 à 007
+    #[test]
+    fn multiface_attach() {
+        let os = dummy_rom();
+        let mut m = Machine::new(Model::Cpc6128, &Roms { os_basic: &os, amsdos: None, cartridge: None }, 44_100);
+        assert!(!m.multiface_stop(), "sans boîtier");
+        assert!(!m.attach_multiface(&os[..0x2000]), "signature absente");
+        assert!(m.attach_multiface(&mf_rom()));
+        // après l'OUT (&0079) : JR $ dans la RAM du CPC, ROM basse coupée par le programme
+        m.hw.mem.ram_mut()[0x79..0x7B].copy_from_slice(&[0x18, 0xFE]);
+        m.hw.mem.lower_enabled = false;
+        m.run_frame();
+        assert!(m.multiface_stop());
+        assert!(!m.multiface_stop(), "déjà enfoncé");
+        m.run_frame();
+        let mf = m.hw.mf2.as_ref().unwrap();
+        assert_eq!(mf.ram()[0], 0x42, "code du boîtier exécuté après la NMI");
+        assert!(!mf.paged && !mf.visible && !mf.stop, "retour : désactivé, invisible, bouton réarmé ({} {} {}, PC {:04X})", mf.paged, mf.visible, mf.stop, m.cpu.pc);
+        assert_eq!(m.cpu.pc, 0x0079, "PC = {:04X}", m.cpu.pc);
+        // Plus : refusé
+        let mut p = Machine::new(Model::Cpc6128Plus, &Roms { os_basic: &[], amsdos: None, cartridge: None }, 44_100);
+        assert!(!p.attach_multiface(&mf_rom()));
+    }
+
+    /// Vérifie : CD-MF2-008
+    #[test]
+    fn multiface_seed() {
+        let os = dummy_rom();
+        let mut m = Machine::new(Model::Cpc6128, &Roms { os_basic: &os, amsdos: None, cartridge: None }, 44_100);
+        for (port, v) in [(0x7F00, 0x03), (0x7F00, 0x54), (0x7F00, 0x10), (0x7F00, 0x4B), (0x7F00, 0x8D), (0x7F00, 0xC4)] {
+            m.hw.io_write(port, v, 0);
+        }
+        for (r, v) in [(0, 0x3F), (12, 0x30), (13, 0x00)] {
+            m.hw.io_write(0xBC00, r, 0);
+            m.hw.io_write(0xBD00, v, 0);
+        }
+        m.hw.io_write(0xBC00, 12, 0);
+        m.hw.io_write(0xF782, 0x82, 0);
+        m.hw.io_write(0xDF00, 7, 0);
+        let check = |m: &Machine| {
+            let mf = m.hw.mf2.as_ref().unwrap();
+            let ram = |a: usize| mf.ram()[a - 0x2000];
+            assert_eq!((ram(0x3F93), ram(0x3FD0), ram(0x3FCF)), (0x54, 0x4B, 0x10), "encres, bordure, sélection");
+            assert_eq!((ram(0x3FEF), ram(0x3FFF)), (0x8D, 0xC4), "mode/ROMs, RAM");
+            assert_eq!((ram(0x3DB0), ram(0x3DBC), ram(0x3CFF)), (0x3F, 0x30, 12), "CRTC");
+            assert_eq!((ram(0x37FF), ram(0x3AAC)), (0x82, 7), "PPI, ROM haute");
+        };
+        assert!(m.attach_multiface(&mf_rom()));
+        check(&m);
+        // snapshot restauré avec le boîtier présent : l'espionnage suit l'état restauré
+        let sna = m.snapshot();
+        m.hw.mf2.as_mut().unwrap().io_write(0xDF00, 0);
+        m.restore(&sna);
+        check(&m);
     }
 
     /// Vérifie : CD-TAP-005

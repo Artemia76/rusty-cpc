@@ -9,6 +9,7 @@ pub mod gate_array;
 pub mod keys;
 pub mod machine;
 pub mod memory;
+pub mod multiface;
 pub mod ppi;
 pub mod psg;
 pub mod tape;

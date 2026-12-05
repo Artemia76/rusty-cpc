@@ -374,3 +374,51 @@ fn int_016_rom_with_amsdos_header() {
     let head: Vec<u8> = (0..4).map(|i| s.machine.hw.mem.read(0xC000 + i)).collect();
     assert_eq!(head, [0x01, 0xAB, 0xCD, 0xEF], "en-tête retiré");
 }
+
+/// Vérifie : INT-017 (CD-MF2-010, CD-MF2-011)
+#[test]
+fn int_017_multiface_stop() {
+    use platform_api::InputEvent::{KeyDown, KeyUp};
+    const LSHIFT: u8 = 0xE1;
+    let mut mf = vec![0u8; 0x2000];
+    mf[0x0D32..0x0D3D].copy_from_slice(b"MULTIFACE 2");
+    mf[0x66..0x68].copy_from_slice(&[0x18, 0xFE]); // NMI : JR $
+    let fs = MemFs::new("sd").with("/cpcrpi/roms/cpc6128.rom", &rom()).with("/cpcrpi/roms/mf2.rom", &mf);
+    let mut p = FakePlatform::new(Box::new(fs));
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+    let stop = |p: &mut FakePlatform| p.input.0.extend([KeyDown(LSHIFT), KeyDown(F12), KeyUp(F12), KeyUp(LSHIFT)]);
+
+    // Sans boîtier : bandeau, pas de menu
+    stop(&mut p);
+    frames(&mut s, &mut p, 1);
+    assert!(!s.is_paused());
+    assert_eq!(s.banner(), Some("Pas de Multiface (menu Machine)"));
+
+    // Machine -> Multiface II -> mf2.rom, puis « Mise sous tension »
+    p.keys(&[F12, DOWN, ENTER]);
+    p.keys(&[DOWN; 4]);
+    p.keys(&[ENTER, DOWN, DOWN, DOWN, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.config.multiface.as_deref(), Some("sd:/cpcrpi/roms/mf2.rom"));
+    assert!(s.machine.hw.mf2.is_none(), "effet à la mise sous tension seulement");
+    p.keys(&[DOWN, DOWN, DOWN, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert!(!s.is_paused() && s.machine.hw.mf2.is_some());
+    assert!(Session::load_config(&mut p).multiface.is_some(), "enregistré");
+
+    // Maj+F12 : NMI, le Z80 tourne dans la ROM du boîtier
+    stop(&mut p);
+    frames(&mut s, &mut p, 1);
+    assert!(!s.is_paused(), "Maj+F12 n'ouvre pas le menu");
+    assert_eq!(s.machine.cpu.pc, 0x0066, "PC {:04X}", s.machine.cpu.pc);
+    assert!(s.machine.hw.mf2.as_ref().unwrap().paged);
+    stop(&mut p);
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.banner(), Some("Multiface deja actif"));
+
+    // ROM sans signature : la machine démarre sans boîtier, message
+    let cfg = Config { multiface: Some("sd:/cpcrpi/roms/cpc6128.rom".into()), ..Config::default() };
+    let s = Session::new(&mut p, cfg).unwrap();
+    assert!(s.machine.hw.mf2.is_none());
+    assert_eq!(s.message(), Some("cpc6128.rom : pas une ROM de Multiface II"));
+}

@@ -61,6 +61,14 @@ pub fn build_machine(vfs: &mut Vfs, cfg: &Config, rate: u32) -> Result<(Machine,
                 Err(e) => warnings.push(format!("slot {n} : {} : {e:?}", file_name(p))),
             }
         }
+        // CD-MF2-010 : Multiface II
+        if let Some(p) = &cfg.multiface {
+            match vfs.read(p) {
+                Ok(d) if m.attach_multiface(&d) => {}
+                Ok(_) => warnings.push(format!("{} : pas une ROM de Multiface II", file_name(p))),
+                Err(e) => warnings.push(format!("{} : {e:?}", file_name(p))),
+            }
+        }
         Ok((m, warnings))
     }
 }
@@ -407,6 +415,21 @@ impl Session {
         self.notify(text);
     }
 
+    /// Maj+F12 : bouton STOP du Multiface II. CD-MF2-011.
+    fn multiface_stop(&mut self) {
+        self.resume();
+        let text = match &self.machine.hw.mf2 {
+            None => "Pas de Multiface (menu Machine)",
+            Some(m) if m.stop => "Multiface deja actif",
+            Some(_) => {
+                self.machine.multiface_stop();
+                self.keyboard.release_all();
+                "STOP du Multiface  (Maj+F12)"
+            }
+        };
+        self.notify(text.into());
+    }
+
     /// Touches F1 à F10. CD-HOT-003 à 011.
     fn hotkey<P: Platform>(&mut self, p: &mut P, hid: u8) {
         let on_off = |b: bool| if b { "oui" } else { "non" };
@@ -541,6 +564,7 @@ impl Session {
                 }
                 InputEvent::KeyDown(HID_MODE_KEY) => self.toggle_kb_mode(),
                 InputEvent::KeyUp(HID_MODE_KEY) => {}
+                InputEvent::KeyDown(HID_MENU_KEY) if self.shift != 0 => self.multiface_stop(),
                 InputEvent::KeyDown(HID_MENU_KEY) => {
                     if self.paused {
                         self.resume();
