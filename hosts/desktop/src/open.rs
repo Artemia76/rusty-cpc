@@ -95,8 +95,7 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
 
         // cartouche : le modèle passe en 6128+ s'il n'est pas un Plus
-        let mut cfg = Config::default();
-        cfg.model = Model::Cpc464;
+        let mut cfg = Config { model: Model::Cpc464, ..Default::default() };
         assert_eq!(into_config(&mut cfg, Kind::Cartridge, "c.cpr".into()), None);
         assert_eq!((cfg.model, cfg.cartridge.as_deref()), (Model::Cpc6128Plus, Some("c.cpr")));
         cfg.model = Model::Cpc464Plus;

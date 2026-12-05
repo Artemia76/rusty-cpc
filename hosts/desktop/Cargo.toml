@@ -1,8 +1,12 @@
 [package]
 name = "rusty-cpc"
+description = "Émulateur Amstrad CPC 464, 664, 6128, 464+ et 6128+"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+homepage = "https://github.com/Artemia76/rusty-cpc"
+repository = "https://github.com/Artemia76/rusty-cpc"
+build = "build.rs"
 
 [dependencies]
 cpc-core = { path = "../../crates/cpc-core" }
@@ -11,3 +15,13 @@ platform-api = { path = "../../crates/platform-api" }
 hypervisor = { path = "../../crates/hypervisor" }
 sdl2 = "0.38"
 dirs = "6"
+png = "0.17"
+
+[features]
+# CD-DSK-020 : SDL2 compilé depuis ses sources et lié dans l'exécutable (Windows, macOS)
+static-sdl = ["sdl2/bundled", "sdl2/static-link"]
+# CD-DSK-020 : Windows, application sans fenêtre console
+gui = []
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

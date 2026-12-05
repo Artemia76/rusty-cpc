@@ -1,0 +1,4 @@
+[env]
+# SDL2 compilé depuis ses sources (feature static-sdl) : son CMakeLists.txt demande une version de
+# CMake que CMake 4 n'accepte plus sans cette politique.
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"

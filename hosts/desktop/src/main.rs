@@ -2,6 +2,10 @@
 //! l'hyperviseur. Conception : docs/cycle-en-v/04-conception/clavier-desktop.md (CD-DSK) et
 //! hyperviseur.md (CD-DSK-011, CD-DSK-012).
 
+// CD-DSK-020 : version installée sous Windows, sans fenêtre console
+#![cfg_attr(all(windows, feature = "gui"), windows_subsystem = "windows")]
+
+mod art;
 mod fs;
 mod open;
 mod paths;
@@ -351,12 +355,18 @@ fn run() -> Result<(), String> {
 
     // CD-DSK-002
     let title = format!("Rusty CPC — {}   [F1 : aide, F12 : menu]", model_name(s.machine.model));
-    let window = video
+    let mut window = video
         .window(&title, OUT_W as u32, OUT_H as u32)
         .position_centered()
         .resizable()
         .build()
         .map_err(|e| e.to_string())?;
+    // CD-DSK-019 : icône de la fenêtre
+    if let Ok((w, h, mut rgba)) = art::decode(art::ICON) {
+        if let Ok(icon) = sdl2::surface::Surface::from_data(&mut rgba, w as u32, h as u32, w as u32 * 4, PixelFormatEnum::ABGR8888) {
+            window.set_icon(icon);
+        }
+    }
     let mut canvas = window.into_canvas().build().map_err(|e| e.to_string())?;
     canvas.set_logical_size(OUT_W as u32, OUT_H as u32).map_err(|e| e.to_string())?;
     let tc = canvas.texture_creator();
@@ -366,6 +376,27 @@ fn run() -> Result<(), String> {
 
     let mut events = sdl.event_pump()?;
     let mut pixels = vec![0u8; OUT_W * OUT_H * 4];
+    // CD-DSK-019 : écran d'accueil, 1,5 s ou jusqu'à une touche (pas en test)
+    if opt.frames.is_none() {
+        for (i, px) in art::splash_frame(OUT_W, OUT_H).iter().enumerate() {
+            pixels[i * 4..i * 4 + 4].copy_from_slice(&px.to_le_bytes());
+        }
+        tex.update(None, &pixels, OUT_W * 4).map_err(|e| e.to_string())?;
+        let until = Instant::now() + Duration::from_millis(1500);
+        'splash: while Instant::now() < until {
+            for e in events.poll_iter() {
+                match e {
+                    Event::Quit { .. } => return Ok(()),
+                    Event::KeyDown { .. } | Event::MouseButtonDown { .. } => break 'splash,
+                    _ => {}
+                }
+            }
+            canvas.clear();
+            canvas.copy(&tex, None, None)?;
+            canvas.present();
+            std::thread::sleep(Duration::from_millis(16));
+        }
+    }
     let mut typist = Typist { chars: opt.type_text.clone().unwrap_or_default().chars().collect() };
     let headless = opt.frames.is_some();
     let mut frame: u64 = 0;

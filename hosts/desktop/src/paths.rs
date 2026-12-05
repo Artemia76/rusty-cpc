@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 pub enum Os {
     Linux,
     Windows,
-    MacOs,
+    Mac,
 }
 
 impl Os {
@@ -15,7 +15,7 @@ impl Os {
         if cfg!(target_os = "windows") {
             Os::Windows
         } else if cfg!(target_os = "macos") {
-            Os::MacOs
+            Os::Mac
         } else {
             Os::Linux
         }
@@ -25,7 +25,7 @@ impl Os {
     fn app_dir(self) -> &'static str {
         match self {
             Os::Linux => "rusty-cpc",
-            Os::Windows | Os::MacOs => "Rusty CPC",
+            Os::Windows | Os::Mac => "Rusty CPC",
         }
     }
 }
@@ -164,7 +164,7 @@ mod tests {
         let (config, data, docs) = match os {
             Os::Linux => ("/home/u/.config", "/home/u/.local/share", "/home/u/Documents"),
             Os::Windows => (r"C:\Users\u\AppData\Roaming", r"C:\Users\u\AppData\Roaming", r"C:\Users\u\Documents"),
-            Os::MacOs => ("/Users/u/Library/Application Support", "/Users/u/Library/Application Support", "/Users/u/Documents"),
+            Os::Mac => ("/Users/u/Library/Application Support", "/Users/u/Library/Application Support", "/Users/u/Documents"),
         };
         Env {
             os,
@@ -194,7 +194,7 @@ mod tests {
         assert_eq!(l.data, l.config, "configuration et ROMs dans %APPDATA%\\Rusty CPC");
         assert_eq!(l.docs, Path::new(r"C:\Users\u\Documents").join("Rusty CPC"));
 
-        let l = layout(&env(Os::MacOs, &none)).unwrap();
+        let l = layout(&env(Os::Mac, &none)).unwrap();
         assert_eq!(l.config, Path::new("/Users/u/Library/Application Support/Rusty CPC"));
         assert_eq!(l.roms(), Path::new("/Users/u/Library/Application Support/Rusty CPC/roms"));
         assert_eq!(l.docs, Path::new("/Users/u/Documents/Rusty CPC"));
