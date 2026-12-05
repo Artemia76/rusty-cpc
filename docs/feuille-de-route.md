@@ -22,7 +22,7 @@ Un seul code d'émulation (`cpc-core`, `cpc-formats`) et un seul hyperviseur (`h
 | 2 | CPC 464, 664, 6128 sur PC | ✅ `phase-2` |
 | 3 | Médias : DSK/EDSK + FDC, CDT/TZX + cassette, SNA | ✅ `phase-3` |
 | 4 | 464+ et 6128+ : ASIC, cartouches CPR | ✅ `phase-4` |
-| 5 | **Hyperviseur commun** (pause F12, menus, configuration, navigateur de médias, agencements clavier) ; le frontal PC passe par `platform-api` | |
+| 5 | **Hyperviseur commun** (pause F12, menus, configuration, navigateur de médias, agencements clavier) ; le frontal PC passe par `platform-api` | ✅ `phase-5` |
 | 6 | **Application PC** : paquets Linux et Windows (macOS si possible), réglages par défaut, documentation utilisateur | |
 | 7 | **Pi sous Linux** : compilation croisée aarch64, Raspberry Pi OS Lite, démarrage direct sur l'émulateur, image SD préparée | |
 | 8 | **Exactitude du CRTC** : suite Shaker (types 0 à 4), démos à effets de raster | |

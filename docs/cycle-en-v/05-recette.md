@@ -13,7 +13,12 @@ Statut : ⬜ non jouée, ✅ passée, ❌ échouée.
 | REC-EMU-006 | EX-EMU-006 | Charger `media/tapes/Sapiens…cdt` et `Krakout…cdt` (`cpcrpi-desktop 464 --tape F`, puis `RUN"`) | Le jeu démarre et est jouable | 🟡 chargement complet des deux jeux vérifié (SYS-MED-002, captures de l'écran titre) ; jouabilité à vérifier par l'utilisateur ; option turbo reportée |
 | REC-EMU-007 | EX-EMU-007 | `--save-sna` puis `--sna` sur un programme BASIC | Le programme est restauré | ✅ phase 3 (SYS-MED-003 + test de fumée) |
 | REC-EMU-002 | EX-EMU-002 | `cpcrpi-desktop 6128+` (cartouche `AmstradPlus.f4.cpr`) : menu, F1 pour le BASIC, F2 pour Burnin' Rubber | Menu de la cartouche système, puis BASIC ; le jeu s'affiche comme sur la référence | 🟡 menu et BASIC automatisés (SYS-PLS-001/002) ; Burnin' Rubber : écran titre et image en course identiques à MAME `cpc6128p` (sprites, partage d'écran, palette 12 bits) ; son DMA et jouabilité à vérifier par l'utilisateur |
-| REC-HYP-001 | EX-HYP-001 | Appuyer sur F12 en cours de jeu | Pause immédiate, menu affiché, puis reprise à l'identique | ⬜ phase 5 |
+| REC-HYP-001 | EX-HYP-001 | Appuyer sur F12 en cours de jeu | Pause immédiate, menu affiché, puis reprise à l'identique | 🟡 automatisé (INT-009, SYS-HYP-001) ; essai interactif par l'utilisateur à faire |
+| REC-HYP-002 | EX-HYP-002 | Menu Machine : passer en 464, « Mise sous tension » ; puis Reset | Le 464 démarre ; le reset revient à l'écran de démarrage | ⬜ essai interactif |
+| REC-HYP-003 | EX-HYP-003 | Menu Médias : insérer `Sorcery.dsk` en A:, `CAT` ; insérer une cassette, `RUN"` ; sauver puis charger un snapshot | Catalogue affiché ; la cassette se charge ; le snapshot restaure l'état | 🟡 insertion, éjection, réécriture et snapshot automatisés (INT-009) ; essai interactif à faire |
+| REC-HYP-004 | EX-HYP-004 | Menu Clavier : agencement de son clavier, mode symbolique ; taper `print "a+b=@"` | Les caractères tapés sur le PC s'affichent à l'identique | 🟡 automatisé AZERTY et ROM française (SYS-HYP-002) ; QWERTZ et UK à essayer |
+| REC-HYP-005 | EX-HYP-005 | Menu Vidéo : moniteur vert, scanlines | Image verte, lignes alternées assombries | ⬜ essai interactif |
+| REC-HYP-006 | EX-HYP-006 | Menu Système : sauver la configuration, quitter, relancer `cpcrpi-desktop` sans option | Modèle, médias et réglages retrouvés | 🟡 automatisé (INT-010) ; essai interactif à faire |
 | REC-PLT-001 | EX-PLT-001 | Démarrer le Pi 4 avec l'image SD | Écran BASIC affiché en HDMI | ⬜ phase 6-7 |
 
 _Les autres procédures sont ajoutées au démarrage de la phase qui les concerne._

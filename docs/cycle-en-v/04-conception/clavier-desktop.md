@@ -20,11 +20,11 @@ Les codes de touche de l'hôte sont des **usages HID** (page 0x07). SDL les util
 | ID | Élément | Vérification |
 |---|---|---|
 | CD-DSK-001 | Ligne de commande : `cpcrpi-desktop [464|664|6128] [--media DIR]`. Les ROMs sont lues dans `DIR/roms/` (`cpc<modèle>.rom`, `amsdos.rom`). | Recette REC-EMU-001 |
-| CD-DSK-002 | Fenêtre SDL2 avec une texture 768 × 280 affichée en 768 × 560 (lignes doublées), mise à l'échelle avec bandes noires. | Recette |
+| CD-DSK-002 | Fenêtre SDL2 avec une texture 768 × 560 (image doublée par la session, CD-UI-003), mise à l'échelle avec bandes noires. | Recette |
 | CD-DSK-003 | Audio : file SDL en i16 stéréo à 44,1 kHz. Si plus de 150 ms d'audio sont en attente, la file est vidée (pas de dérive). | Recette |
 | CD-DSK-004 | Cadence : une trame CPC toutes les 19,968 ms, mesurée à l'horloge de l'hôte. | Recette |
 | CD-DSK-006 | Options de test : `--frames N` quitte après N trames, `--dump F.ppm` enregistre la dernière image en PPM, `--type TEXTE` tape le texte après le démarrage. Elles servent à une vérification sans affichage (`SDL_VIDEODRIVER=dummy`). | Test de fumée |
-| CD-DSK-007 | Médias en ligne de commande (phase 3) : `--disk F` (ou `--disk-a`) et `--disk-b F` pour les lecteurs A: et B: (DSK ou EDSK), `--tape F` pour une cassette CDT/TZX (insérée en lecture, le moteur reste piloté par le CPC), `--sna F` pour restaurer un snapshot au démarrage. F9 rembobine la cassette. | Test de fumée |
+| CD-DSK-007 | Médias en ligne de commande (phase 3) : `--disk F` (ou `--disk-a`) et `--disk-b F` pour les lecteurs A: et B: (DSK ou EDSK), `--tape F` pour une cassette CDT/TZX (insérée en lecture, le moteur reste piloté par le CPC), `--sna F` pour restaurer un snapshot au démarrage. Le rembobinage est dans le menu F12 (CD-DSK-012). | Test de fumée |
 | CD-DSK-008 | À la sortie, un disque modifié est réécrit en EDSK dans son fichier ; `--save-sna F` enregistre un snapshot v2 de l'état final. | Test de fumée |
 | CD-DSK-009 | Plus (phase 4) : modèles `464+` et `6128+` ; `--cart F.cpr` choisit la cartouche, par défaut `DIR/cartridges/AmstradPlus.f4.cpr`. Les touches F1-F9 du PC sont les touches f1-f9 du pavé du CPC (menu de la cartouche). | Test de fumée |
 | CD-DSK-010 | `--rom F.rom` : ROM OS + BASIC de 32 Ko à la place de `DIR/roms/cpc<modèle>.rom` (versions nationales). | Test de fumée |
