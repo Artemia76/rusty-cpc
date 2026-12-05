@@ -3,6 +3,7 @@
 //! hyperviseur.md (CD-DSK-011, CD-DSK-012).
 
 mod fs;
+mod open;
 mod paths;
 
 use std::collections::VecDeque;
@@ -37,6 +38,8 @@ struct Options {
     save_sna: Option<PathBuf>,
     cart: Option<PathBuf>,
     rom: Option<PathBuf>,
+    /// Média sans option (CD-DSK-017).
+    file: Option<PathBuf>,
 }
 
 /// CD-DSK-001, CD-DSK-006, CD-DSK-007, CD-DSK-009, CD-DSK-010
@@ -53,6 +56,7 @@ fn parse_args() -> Result<Options, String> {
         save_sna: None,
         cart: None,
         rom: None,
+        file: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -75,11 +79,12 @@ fn parse_args() -> Result<Options, String> {
             "--tape" => o.tape = Some(it.next().ok_or("--tape F.cdt")?.into()),
             "--sna" => o.sna = Some(it.next().ok_or("--sna F.sna")?.into()),
             "--save-sna" => o.save_sna = Some(it.next().ok_or("--save-sna F.sna")?.into()),
+            f if !f.starts_with('-') && o.file.is_none() => o.file = Some(f.into()),
             _ => {
                 return Err(format!(
                     "argument inconnu : {a}\nusage : rusty-cpc [464|664|6128|464+|6128+] [--cart F.cpr] [--rom F.rom] [--media DIR] \
                      [--frames N] [--dump F.ppm] [--type TEXTE] [--disk F.dsk] [--disk-b F.dsk] \
-                     [--tape F.cdt] [--sna F.sna] [--save-sna F.sna]"
+                     [--tape F.cdt] [--sna F.sna] [--save-sna F.sna] [FICHIER.dsk|cdt|tzx|sna|cpr|zip]"
                 ))
             }
         }
@@ -306,7 +311,12 @@ fn run() -> Result<(), String> {
     if let Some(t) = &opt.tape {
         cfg.tape = Some(url(t, Kind::Tape)?);
     }
-    let sna = opt.sna.as_ref().map(|f| url(f, Kind::Snapshot)).transpose()?;
+    let mut sna = opt.sna.as_ref().map(|f| url(f, Kind::Snapshot)).transpose()?;
+    // CD-DSK-017 : média sans option, reconnu par son extension
+    if let Some(f) = &opt.file {
+        let (kind, path) = open::media_kind(&mut Vfs { fss: &mut p.fss }, &fs::file_url(f))?;
+        sna = open::into_config(&mut cfg, kind, path).or(sna);
+    }
     // CD-DSK-016 : ROM ou cartouche manquante : où les déposer
     let mut s = Session::new(&mut p, cfg).map_err(|e| {
         format!(
@@ -370,6 +380,19 @@ fn run() -> Result<(), String> {
                     Some(InputEvent::KeyDown(sc as i32 as u8))
                 }
                 Event::KeyUp { scancode: Some(sc), .. } if (sc as i32) < 256 => Some(InputEvent::KeyUp(sc as i32 as u8)),
+                // CD-DSK-018 : fichier déposé sur la fenêtre (ou ouvert depuis le Finder)
+                Event::DropFile { filename, .. } => {
+                    let url = fs::file_url(std::path::Path::new(&filename));
+                    match open::media_kind(&mut Vfs { fss: &mut p.fss }, &url) {
+                        Ok((kind, path)) => {
+                            for cmd in open::commands(&s.config, kind, path) {
+                                s.apply(&mut p, cmd);
+                            }
+                        }
+                        Err(e) => s.notify(e),
+                    }
+                    None
+                }
                 _ => None,
             };
             p.input.0.extend(ev);

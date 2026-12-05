@@ -487,8 +487,8 @@ impl Session {
         self.banner = Some((format!("Clavier : {name}  (F11)"), BANNER_FRAMES));
     }
 
-    /// Retour d'un raccourci : bandeau en marche, pied du menu en pause. CD-HOT-002.
-    fn notify(&mut self, text: String) {
+    /// Retour d'un raccourci : bandeau en marche, pied du menu en pause. CD-HOT-002 (aussi pour les fichiers déposés, CD-DSK-018).
+    pub fn notify(&mut self, text: String) {
         if self.paused {
             self.message = Some(text);
         } else {
