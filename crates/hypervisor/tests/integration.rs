@@ -356,3 +356,21 @@ fn int_016_extension_rom_slots() {
     assert!(s.is_paused());
     assert!(s.message().unwrap().starts_with("slot 3 : absente.rom"), "{:?}", s.message());
 }
+
+/// Vérifie : INT-016 (CD-FMT-040) — une ROM précédée d'un en-tête AMSDOS est chargée sans lui
+#[test]
+fn int_016_rom_with_amsdos_header() {
+    let mut ext = vec![0u8; 128 + 0x4000];
+    ext[1..12].copy_from_slice(b"MAXAM   ROM");
+    let sum: u16 = ext[..67].iter().map(|&b| b as u16).sum();
+    ext[67..69].copy_from_slice(&sum.to_le_bytes());
+    ext[128..132].copy_from_slice(&[0x01, 0xAB, 0xCD, 0xEF]);
+    let fs = MemFs::new("sd").with("/cpcrpi/roms/cpc6128.rom", &rom()).with("/cpcrpi/roms/maxam.rom", &ext);
+    let mut p = FakePlatform::new(Box::new(fs));
+    let cfg = Config { ext_roms: core::array::from_fn(|n| (n == 6).then(|| "sd:/cpcrpi/roms/maxam.rom".into())), ..Config::default() };
+    let mut s = Session::new(&mut p, cfg).unwrap();
+    s.machine.hw.mem.select_upper(6);
+    s.machine.hw.mem.upper_enabled = true;
+    let head: Vec<u8> = (0..4).map(|i| s.machine.hw.mem.read(0xC000 + i)).collect();
+    assert_eq!(head, [0x01, 0xAB, 0xCD, 0xEF], "en-tête retiré");
+}

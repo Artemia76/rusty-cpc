@@ -5,6 +5,7 @@ extern crate alloc;
 
 pub mod cpr;
 pub mod dsk;
+pub mod rom;
 pub mod sna;
 pub mod tzx;
 

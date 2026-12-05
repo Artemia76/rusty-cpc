@@ -18,6 +18,7 @@ use cpc_core::memory::rom16;
 use cpc_core::tape::Tape;
 use cpc_formats::cpr::Cartridge;
 use cpc_formats::dsk::Disk;
+use cpc_formats::rom::strip_amsdos_header;
 use cpc_formats::sna::SnaState;
 use cpc_formats::tzx;
 use platform_api::{Audio, FsError, Input, InputEvent, Platform, Video};
@@ -41,20 +42,22 @@ pub fn rom_path(m: Model) -> String {
 /// Renvoie la machine et les messages des ROMs d'extension illisibles (non bloquants).
 pub fn build_machine(vfs: &mut Vfs, cfg: &Config, rate: u32) -> Result<(Machine, Vec<String>), String> {
     let read = |vfs: &mut Vfs, p: &str| vfs.read(p).map_err(|e| format!("{p} : {e:?}"));
+    // CD-FMT-040 : ROMs sans leur éventuel en-tête AMSDOS
+    let rom = |d: Vec<u8>| strip_amsdos_header(&d).to_vec();
     if cfg.model.profile().plus {
         let path = cfg.cartridge.clone().unwrap_or_else(|| join(&Kind::Cartridge.home(), SYSTEM_CART));
         let cart = Cartridge::parse(&read(vfs, &path)?).map_err(|e| format!("{path} : {e:?}"))?;
         Ok((Machine::new(cfg.model, &Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) }, rate), Vec::new()))
     } else {
         let path = cfg.rom.clone().unwrap_or_else(|| rom_path(cfg.model));
-        let os = read(vfs, &path)?;
-        let ams = vfs.read(&join(&Kind::Rom.home(), "amsdos.rom")).ok();
+        let os = rom(read(vfs, &path)?);
+        let ams = vfs.read(&join(&Kind::Rom.home(), "amsdos.rom")).ok().map(rom);
         let mut m = Machine::new(cfg.model, &Roms { os_basic: &os, amsdos: ams.as_deref(), cartridge: None }, rate);
         let mut warnings = Vec::new();
         for (n, slot) in cfg.ext_roms.iter().enumerate().take(rom_slots(cfg.model)) {
             let Some(p) = slot else { continue };
             match vfs.read(p) {
-                Ok(d) => m.hw.mem.set_upper_rom(n, rom16(&d)),
+                Ok(d) => m.hw.mem.set_upper_rom(n, rom16(strip_amsdos_header(&d))),
                 Err(e) => warnings.push(format!("slot {n} : {} : {e:?}", file_name(p))),
             }
         }
