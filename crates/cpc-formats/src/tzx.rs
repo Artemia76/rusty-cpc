@@ -26,11 +26,14 @@ pub struct TapeImage {
 struct Gen {
     img: TapeImage,
     level: bool,
+    /// Le signal est dans une pause (aucune impulsion à terminer).
+    paused: bool,
 }
 
 impl Gen {
     /// Front puis maintien pendant `t`.
     fn edge(&mut self, t: u32) {
+        self.paused = false;
         self.level = !self.level;
         self.img.pulses.push(Pulse { t, level: self.level, stop: false });
     }
@@ -43,16 +46,23 @@ impl Gen {
         }
     }
 
+    /// Pause de `ms` ms. CD-FMT-014 : après des impulsions, un front termine la dernière
+    /// (1 ms au niveau opposé), puis niveau bas.
     fn pause(&mut self, ms: u32) {
         if ms == 0 {
             self.img.pulses.push(Pulse { t: 0, level: self.level, stop: true });
-        } else {
-            // 1 ms au niveau courant (fin du dernier front), puis niveau bas.
-            self.hold(MS, self.level);
-            if ms > 1 {
-                self.hold((ms - 1) * MS, false);
-            }
+            return;
         }
+        let low = if self.paused {
+            ms
+        } else {
+            self.edge(MS);
+            ms - 1
+        };
+        if low > 0 {
+            self.hold(low * MS, false);
+        }
+        self.paused = true;
     }
 
     fn data(&mut self, zero: u32, one: u32, used_bits: u8, bytes: &[u8]) {
@@ -111,7 +121,7 @@ pub fn parse(d: &[u8]) -> Result<TapeImage, FormatError> {
     if major != 1 {
         return Err(FormatError::Unsupported(major));
     }
-    let mut g = Gen { img: TapeImage::default(), level: false };
+    let mut g = Gen { img: TapeImage::default(), level: false, paused: true };
     let mut loop_stack: Vec<(usize, u32)> = Vec::new();
     while r.p < d.len() {
         let id = r.u8()?;
@@ -190,6 +200,7 @@ pub fn parse(d: &[u8]) -> Result<TapeImage, FormatError> {
                         g.hold(tps, b & (0x80 >> k) != 0);
                     }
                 }
+                g.paused = false;
                 g.pause(pause);
             }
             0x20 => {
@@ -334,11 +345,19 @@ mod tests {
         // boucle x3 autour d'un son pur de 2 impulsions, puis pause de 10 ms
         let b = [0x24, 3, 0, 0x12, 50, 0, 2, 0, 0x25, 0x20, 10, 0];
         let p = parse(&tzx(&b)).unwrap().pulses;
-        // la 1re ms de pause prolonge la dernière impulsion (même niveau)
-        assert_eq!(p.iter().filter(|x| x.t == 50).count(), 5);
-        let total: u32 = p.iter().map(|x| x.t).sum();
-        assert_eq!(total, 6 * 50 + 10 * MS);
-        assert!(!p.last().unwrap().level, "niveau bas après une pause");
+        // 6 impulsions (bas après la dernière), puis un front : 1 ms haute, puis 9 ms basses
+        let seg: Vec<(u32, bool)> = p.iter().map(|x| (x.t, x.level)).collect();
+        assert_eq!(seg.len(), 8);
+        assert_eq!(seg[5], (50, false));
+        assert_eq!(seg[6..], [(MS, true), (9 * MS, false)], "front qui termine la dernière impulsion");
+        // dernière impulsion haute : le front de la pause passe au niveau bas pour les 10 ms
+        let p = parse(&tzx(&[0x12, 50, 0, 1, 0, 0x20, 10, 0])).unwrap().pulses;
+        let seg: Vec<(u32, bool)> = p.iter().map(|x| (x.t, x.level)).collect();
+        assert_eq!(seg, [(50, true), (10 * MS, false)]);
+        // une pause après une pause (ou en début de bande) reste basse, sans front
+        let p = parse(&tzx(&[0x20, 5, 0, 0x12, 50, 0, 1, 0, 0x20, 2, 0, 0x20, 3, 0])).unwrap().pulses;
+        let seg: Vec<(u32, bool)> = p.iter().map(|x| (x.t, x.level)).collect();
+        assert_eq!(seg, [(5 * MS, false), (50, true), (5 * MS, false)]);
         // niveau imposé par 0x2B
         let p = parse(&tzx(&[0x2B, 1, 0, 0, 0, 1, 0x12, 10, 0, 1, 0])).unwrap().pulses;
         assert!(!p[0].level, "front depuis le niveau haut imposé");
