@@ -1,6 +1,7 @@
-//! Systèmes de fichiers du PC : `sd:` = dossier `media/` monté en `/rusty-cpc`, `file:` = chemins
-//! absolus de l'hôte. CD-VFS-003.
+//! Systèmes de fichiers du PC : `sd:` = dossiers de l'utilisateur montés en `/rusty-cpc` (CD-DSK-014),
+//! `file:` = chemins absolus de l'hôte. CD-VFS-003.
 
+use crate::paths::Layout;
 use platform_api::{DirEntry, FileSystem, FsError};
 use std::path::{Path, PathBuf};
 
@@ -30,9 +31,10 @@ fn write_file(p: &Path, data: &[u8]) -> Result<(), FsError> {
     std::fs::write(p, data).map_err(io)
 }
 
-/// `sd:/rusty-cpc/…` → `<media>/…` ; la racine `sd:/` ne contient que `rusty-cpc`.
+/// `sd:/rusty-cpc/…` → dossiers de l'utilisateur ; la racine `sd:/` ne contient que `rusty-cpc`.
+/// CD-VFS-003, CD-DSK-014.
 pub struct SdFs {
-    pub media: PathBuf,
+    pub layout: Layout,
 }
 
 impl SdFs {
@@ -41,7 +43,14 @@ impl SdFs {
         if !(rest.is_empty() || rest.starts_with('/')) || rest.split('/').any(|c| c == "..") {
             return Err(FsError::NotFound);
         }
-        Ok(self.media.join(rest.trim_start_matches('/')))
+        let rest = rest.trim_start_matches('/');
+        let first = rest.split('/').next().unwrap_or("");
+        let root = match first {
+            "config.ini" => &self.layout.config,
+            "roms" => &self.layout.data,
+            _ => &self.layout.docs,
+        };
+        Ok(root.join(rest))
     }
 }
 
@@ -53,7 +62,19 @@ impl FileSystem for SdFs {
         if path.trim_end_matches('/').is_empty() {
             return Ok(vec![DirEntry { name: "rusty-cpc".into(), is_dir: true, size: 0 }]);
         }
-        list_dir(&self.host(path)?)
+        if path.trim_end_matches('/') != "/rusty-cpc" {
+            return list_dir(&self.host(path)?);
+        }
+        // racine : documents, plus `roms` (données) et `config.ini` (configuration)
+        let l = &self.layout;
+        let mut out = list_dir(&l.docs).or_else(|e| if l.docs == l.data { Err(e) } else { Ok(Vec::new()) })?;
+        let pick = |dir: &Path, name: &str| list_dir(dir).unwrap_or_default().into_iter().filter(|e| e.name == name).collect::<Vec<_>>();
+        for e in pick(&l.data, "roms").into_iter().chain(pick(&l.config, "config.ini")) {
+            if !out.iter().any(|o| o.name == e.name) {
+                out.push(e);
+            }
+        }
+        Ok(out)
     }
     fn read(&mut self, path: &str) -> Result<Vec<u8>, FsError> {
         std::fs::read(self.host(path)?).map_err(io)
@@ -90,12 +111,13 @@ pub fn file_url(p: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paths::Origin;
 
     /// Vérifie : CD-VFS-003
     #[test]
     fn desktop_fs() {
         let root = std::env::temp_dir().join(format!("rusty-cpc-fs-{}", std::process::id()));
-        let mut sd = SdFs { media: root.clone() };
+        let mut sd = SdFs { layout: Layout::single(root.clone(), Origin::Argument) };
         sd.write("/rusty-cpc/snapshots/s.sna", b"abc").unwrap();
         assert_eq!(std::fs::read(root.join("snapshots/s.sna")).unwrap(), b"abc");
         assert_eq!(sd.read("/rusty-cpc/snapshots/s.sna").unwrap(), b"abc");
@@ -108,6 +130,29 @@ mod tests {
         let url = file_url(&root.join("snapshots/s.sna"));
         assert!(url.starts_with("file:/"));
         assert_eq!(HostFs.read(url.strip_prefix("file:").unwrap()).unwrap(), b"abc");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Vérifie : CD-DSK-014
+    #[test]
+    fn sd_routing() {
+        let root = std::env::temp_dir().join(format!("rusty-cpc-route-{}", std::process::id()));
+        let layout = Layout { config: root.join("c"), data: root.join("d"), docs: root.join("p"), origin: Origin::System };
+        let mut sd = SdFs { layout };
+        sd.write("/rusty-cpc/config.ini", b"[machine]").unwrap();
+        sd.write("/rusty-cpc/roms/cpc6128.rom", b"rom").unwrap();
+        sd.write("/rusty-cpc/disks/jeu.dsk", b"dsk").unwrap();
+        assert!(root.join("c/config.ini").is_file());
+        assert!(root.join("d/roms/cpc6128.rom").is_file());
+        assert!(root.join("p/disks/jeu.dsk").is_file());
+        assert_eq!(sd.read("/rusty-cpc/roms/cpc6128.rom").unwrap(), b"rom");
+        // la racine réunit les trois dossiers, sans doublon
+        std::fs::create_dir_all(root.join("p/roms")).unwrap();
+        let mut names: Vec<String> = sd.list("/rusty-cpc").unwrap().into_iter().map(|e| e.name).collect();
+        names.sort();
+        assert_eq!(names, ["config.ini", "disks", "roms"]);
+        assert_eq!(sd.list("/rusty-cpc/roms").unwrap()[0].name, "cpc6128.rom");
+        assert_eq!(sd.read("/rusty-cpc/roms/../../x"), Err(FsError::NotFound));
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

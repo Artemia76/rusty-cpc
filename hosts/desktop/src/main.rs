@@ -3,6 +3,7 @@
 //! hyperviseur.md (CD-DSK-011, CD-DSK-012).
 
 mod fs;
+mod paths;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -26,7 +27,7 @@ const OUT_H: usize = FB_H * 2;
 
 struct Options {
     model: Option<Model>,
-    media: PathBuf,
+    media: Option<PathBuf>,
     frames: Option<u64>,
     dump: Option<PathBuf>,
     type_text: Option<String>,
@@ -42,7 +43,7 @@ struct Options {
 fn parse_args() -> Result<Options, String> {
     let mut o = Options {
         model: None,
-        media: PathBuf::from("media"),
+        media: None,
         frames: None,
         dump: None,
         type_text: None,
@@ -63,7 +64,7 @@ fn parse_args() -> Result<Options, String> {
             "6128+" => o.model = Some(Model::Cpc6128Plus),
             "--cart" => o.cart = Some(it.next().ok_or("--cart F.cpr")?.into()),
             "--rom" => o.rom = Some(it.next().ok_or("--rom F.rom")?.into()),
-            "--media" => o.media = it.next().ok_or("--media DIR")?.into(),
+            "--media" => o.media = Some(it.next().ok_or("--media DIR")?.into()),
             "--frames" => {
                 o.frames = Some(it.next().and_then(|v| v.parse().ok()).ok_or("--frames N")?)
             }
@@ -244,8 +245,23 @@ fn write_ppm(path: &PathBuf, fb: &[u32]) -> std::io::Result<()> {
     std::fs::write(path, out)
 }
 
-fn main() -> Result<(), String> {
+/// CD-DSK-016 : une erreur de démarrage s'affiche aussi dans une fenêtre (application sans console).
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("{e}");
+        if !std::env::args().any(|a| a == "--frames") {
+            use sdl2::messagebox::{show_simple_message_box, MessageBoxFlag};
+            let _ = show_simple_message_box(MessageBoxFlag::ERROR, "Rusty CPC", &e, None);
+        }
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), String> {
     let opt = parse_args()?;
+    // CD-DSK-013 / CD-DSK-015 : emplacements et premier lancement
+    let places = paths::detect(opt.media.clone())?;
+    paths::first_run(&places).map_err(|e| format!("{} : {e}", places.data.display()))?;
     let sdl = sdl2::init()?;
     let audio = sdl.audio()?;
     // CD-DSK-003
@@ -262,7 +278,7 @@ fn main() -> Result<(), String> {
         audio: DesktopAudio { queue },
         input: DesktopInput(VecDeque::new(), Some(layout), None),
         clock: DesktopClock(Instant::now()),
-        fss: vec![Box::new(fs::SdFs { media: opt.media.clone() }), Box::new(fs::HostFs)],
+        fss: vec![Box::new(fs::SdFs { layout: places.clone() }), Box::new(fs::HostFs)],
     };
 
     // CD-DSK-012 : la ligne de commande remplace la configuration enregistrée
@@ -291,7 +307,15 @@ fn main() -> Result<(), String> {
         cfg.tape = Some(url(t, Kind::Tape)?);
     }
     let sna = opt.sna.as_ref().map(|f| url(f, Kind::Snapshot)).transpose()?;
-    let mut s = Session::new(&mut p, cfg)?;
+    // CD-DSK-016 : ROM ou cartouche manquante : où les déposer
+    let mut s = Session::new(&mut p, cfg).map_err(|e| {
+        format!(
+            "{e}\n\nROMs : {}\nCartouches : {}\n\n{}",
+            places.roms().display(),
+            places.docs.join("cartridges").display(),
+            paths::README_ROMS
+        )
+    })?;
     // CD-CFG-003 / CD-DSK-012 : options de ligne de commande = choix temporaires, non enregistrés
     let overrides = opt.model.is_some()
         || opt.rom.is_some()
