@@ -46,6 +46,27 @@ struct Options {
     file: Option<PathBuf>,
 }
 
+const USAGE: &str = "\
+usage : rusty-cpc [MODÈLE] [OPTIONS] [FICHIER]
+
+  MODÈLE              464, 664, 6128, 464+ ou 6128+
+  FICHIER             média ouvert selon son extension : .dsk, .cdt, .tzx, .sna, .cpr, .zip
+
+  --disk F, --disk-b F  disquette en A: ou B: (.dsk ou .zip)
+  --tape F            cassette (.cdt, .tzx ou .zip)
+  --sna F             snapshot restauré au démarrage
+  --cart F            cartouche des Plus (.cpr)
+  --rom F             ROM OS + BASIC de 32 Ko à la place de celle du modèle
+  --media DIR         dossier unique pour la configuration, les ROMs et les médias
+  --save-sna F        snapshot de l'état final, à la sortie
+  --frames N          quitte après N trames (tests)
+  --dump F.ppm        image finale en PPM (tests)
+  --type TEXTE        tape le texte après le démarrage (\\n : Entrée)
+  -h, --help          cette aide
+
+Les options (sauf FICHIER) ne modifient pas la configuration enregistrée.
+F12 : menu, F1 : aide des raccourcis.";
+
 /// CD-DSK-001, CD-DSK-006, CD-DSK-007, CD-DSK-009, CD-DSK-010
 fn parse_args() -> Result<Options, String> {
     let mut o = Options {
@@ -84,13 +105,16 @@ fn parse_args() -> Result<Options, String> {
             "--sna" => o.sna = Some(it.next().ok_or("--sna F.sna")?.into()),
             "--save-sna" => o.save_sna = Some(it.next().ok_or("--save-sna F.sna")?.into()),
             f if !f.starts_with('-') && o.file.is_none() => o.file = Some(f.into()),
-            _ => {
-                return Err(format!(
-                    "argument inconnu : {a}\nusage : rusty-cpc [464|664|6128|464+|6128+] [--cart F.cpr] [--rom F.rom] [--media DIR] \
-                     [--frames N] [--dump F.ppm] [--type TEXTE] [--disk F.dsk] [--disk-b F.dsk] \
-                     [--tape F.cdt] [--sna F.sna] [--save-sna F.sna] [FICHIER.dsk|cdt|tzx|sna|cpr|zip]"
-                ))
+            "-h" | "--help" => {
+                // CD-DSK-001 : aide (fenêtre d'information pour la version Windows sans console)
+                println!("{USAGE}");
+                if cfg!(all(windows, feature = "gui")) {
+                    use sdl2::messagebox::{show_simple_message_box, MessageBoxFlag};
+                    let _ = show_simple_message_box(MessageBoxFlag::INFORMATION, "Rusty CPC", USAGE, None);
+                }
+                std::process::exit(0);
             }
+            _ => return Err(format!("argument inconnu : {a}\n\n{USAGE}")),
         }
     }
     Ok(o)

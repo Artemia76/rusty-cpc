@@ -19,7 +19,7 @@ Les codes de touche de l'hôte sont des **usages HID** (page 0x07). SDL les util
 
 | ID | Élément | Vérification |
 |---|---|---|
-| CD-DSK-001 | Ligne de commande : `rusty-cpc [464|664|6128] [--media DIR] [FICHIER]`. Les ROMs sont lues dans `roms/` (dossier choisi par CD-DSK-013) (`cpc<modèle>.rom`, `amsdos.rom`). Une archive `.zip` passée à `--disk`, `--disk-b`, `--tape`, `--sna`, `--cart` ou `--rom` est remplacée par sa première entrée du type (CD-VFS-005). | Recette REC-EMU-001 |
+| CD-DSK-001 | Ligne de commande : `rusty-cpc [464|664|6128] [--media DIR] [FICHIER]` ; `-h` ou `--help` affiche l'aide des options (fenêtre d'information sous Windows sans console). Les ROMs sont lues dans `roms/` (dossier choisi par CD-DSK-013) (`cpc<modèle>.rom`, `amsdos.rom`). Une archive `.zip` passée à `--disk`, `--disk-b`, `--tape`, `--sna`, `--cart` ou `--rom` est remplacée par sa première entrée du type (CD-VFS-005). | Recette REC-EMU-001 |
 | CD-DSK-002 | Fenêtre SDL2 avec une texture 768 × 560 (image doublée par la session, CD-UI-003), mise à l'échelle avec bandes noires. | Recette |
 | CD-DSK-003 | Audio : file SDL en i16 stéréo à 44,1 kHz, tampon de 1024 échantillons ; réserve et compensation de dérive par la session (CD-SES-009). | SYS-AUD-002 |
 | CD-DSK-004 | Cadence : une trame CPC toutes les 19,968 ms, mesurée à l'horloge de l'hôte ; si `Session::audio_low()`, la trame suivante est émulée sans attendre (5 au plus d'affilée) et l'échéance est recalée. | SYS-AUD-002 |
