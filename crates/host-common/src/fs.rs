@@ -1,7 +1,7 @@
 //! Systèmes de fichiers du PC : `sd:` = dossiers de l'utilisateur montés en `/rusty-cpc` (CD-DSK-014),
-//! `file:` = chemins absolus de l'hôte. CD-VFS-003.
+//! `file:` = chemins absolus de l'hôte. CD-VFS-003, CD-HCO-001.
 
-use crate::paths::Layout;
+use crate::layout::Layout;
 use platform_api::{DirEntry, FileSystem, FsError};
 use std::path::{Path, PathBuf};
 
@@ -24,11 +24,34 @@ fn list_dir(dir: &Path) -> Result<Vec<DirEntry>, FsError> {
         .collect())
 }
 
-fn write_file(p: &Path, data: &[u8]) -> Result<(), FsError> {
-    if let Some(dir) = p.parent() {
+/// Écriture sûre : fichier temporaire vidé sur le support, puis renommé à la place de l'ancien.
+/// Une coupure de courant laisse l'ancienne ou la nouvelle version. CD-HCO-002.
+pub fn write_file(p: &Path, data: &[u8]) -> Result<(), FsError> {
+    use std::io::Write;
+    let dir = p.parent().filter(|d| !d.as_os_str().is_empty());
+    if let Some(dir) = dir {
         std::fs::create_dir_all(dir).map_err(io)?;
     }
-    std::fs::write(p, data).map_err(io)
+    let mut tmp = p.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let result = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, p)?;
+        // le renommage lui-même est vidé sur le support (Unix ; sans objet sous Windows)
+        #[cfg(unix)]
+        if let Some(dir) = dir {
+            std::fs::File::open(dir)?.sync_all()?;
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result.map_err(io)
 }
 
 /// `sd:/rusty-cpc/…` → dossiers de l'utilisateur ; la racine `sd:/` ne contient que `rusty-cpc`.
@@ -111,7 +134,7 @@ pub fn file_url(p: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paths::Origin;
+    use crate::layout::Origin;
 
     /// Vérifie : CD-VFS-003
     #[test]
@@ -131,6 +154,23 @@ mod tests {
         // chemin absolu de l'hôte : file:/… sous Unix, file:C:\… sous Windows
         assert!(std::path::Path::new(url.strip_prefix("file:").unwrap()).is_absolute(), "{url}");
         assert_eq!(HostFs.read(url.strip_prefix("file:").unwrap()).unwrap(), b"abc");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Vérifie : CD-HCO-002
+    #[test]
+    fn atomic_write() {
+        let root = std::env::temp_dir().join(format!("rusty-cpc-atomic-{}", std::process::id()));
+        let f = root.join("a/b/jeu.dsk");
+        write_file(&f, b"premier").unwrap();
+        write_file(&f, b"second").unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"second");
+        let names: Vec<_> = std::fs::read_dir(root.join("a/b")).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(names, ["jeu.dsk"], "aucun fichier temporaire laissé");
+        // échec (le chemin est un dossier) : l'ancien contenu reste, pas de .tmp
+        std::fs::create_dir_all(root.join("d")).unwrap();
+        assert!(write_file(&root.join("d"), b"x").is_err());
+        assert!(!root.join("d.tmp").exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

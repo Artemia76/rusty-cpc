@@ -5,10 +5,10 @@
 // CD-DSK-020 : version installée sous Windows, sans fenêtre console
 #![cfg_attr(all(windows, feature = "gui"), windows_subsystem = "windows")]
 
-mod art;
-mod fs;
-mod open;
 mod paths;
+
+use host_common::pacer::Pacer;
+use host_common::{art, fs, open};
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -26,7 +26,6 @@ use sdl2::event::Event;
 use sdl2::pixels::PixelFormatEnum;
 
 const SAMPLE_RATE: u32 = 44_100;
-const FRAME: Duration = Duration::from_micros(19_968);
 const OUT_W: usize = FB_W;
 const OUT_H: usize = FB_H * 2;
 
@@ -424,8 +423,7 @@ fn run() -> Result<(), String> {
     let mut typist = Typist { chars: opt.type_text.clone().unwrap_or_default().chars().collect() };
     let headless = opt.frames.is_some();
     let mut frame: u64 = 0;
-    let mut next = Instant::now();
-    let mut catch_up = 0;
+    let mut pacer = Pacer::new(Instant::now());
 
     loop {
         for e in events.poll_iter() {
@@ -485,19 +483,8 @@ fn run() -> Result<(), String> {
         }
         // CD-DSK-004 : cadence de 50 Hz à l'horloge de l'hôte ; son en manque : rattrapage
         if !headless {
-            next += FRAME;
-            let now = Instant::now();
-            if catch_up < 5 && s.audio_low(&mut p) {
-                catch_up += 1;
-                next = now;
-            } else {
-                catch_up = 0;
-                if next > now {
-                    std::thread::sleep(next - now);
-                } else if now - next > Duration::from_millis(100) {
-                    next = now;
-                }
-            }
+            let wait = pacer.next(Instant::now(), s.audio_low(&mut p));
+            std::thread::sleep(wait);
         }
     }
 

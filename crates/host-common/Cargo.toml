@@ -1,0 +1,16 @@
+[package]
+name = "host-common"
+description = "Code commun aux frontaux PC et Pi de Rusty CPC"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+platform-api = { path = "../platform-api" }
+hypervisor = { path = "../hypervisor" }
+cpc-core = { path = "../cpc-core" }
+png = "0.17"
+
+[dev-dependencies]
+cpc-formats = { path = "../cpc-formats" }

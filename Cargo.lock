@@ -122,6 +122,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
+name = "host-common"
+version = "0.1.2"
+dependencies = [
+ "cpc-core",
+ "cpc-formats",
+ "hypervisor",
+ "platform-api",
+ "png",
+]
+
+[[package]]
 name = "hypervisor"
 version = "0.1.2"
 dependencies = [
@@ -240,9 +251,9 @@ dependencies = [
  "cpc-core",
  "cpc-formats",
  "dirs",
+ "host-common",
  "hypervisor",
  "platform-api",
- "png",
  "sdl2",
  "winresource",
 ]

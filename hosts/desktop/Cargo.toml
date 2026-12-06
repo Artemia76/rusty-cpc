@@ -12,9 +12,9 @@ cpc-core = { path = "../../crates/cpc-core" }
 cpc-formats = { path = "../../crates/cpc-formats" }
 platform-api = { path = "../../crates/platform-api" }
 hypervisor = { path = "../../crates/hypervisor" }
+host-common = { path = "../../crates/host-common" }
 sdl2 = "0.38"
 dirs = "6"
-png = "0.17"
 
 [features]
 # CD-DSK-020 : SDL2 compilé depuis ses sources et lié dans l'exécutable (Windows, macOS)

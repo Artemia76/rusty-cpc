@@ -5,6 +5,7 @@ members = [
     "crates/cpc-core",
     "crates/cpc-formats",
     "crates/hypervisor",
+    "crates/host-common",
     "hosts/desktop",
 ]
 
