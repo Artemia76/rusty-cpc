@@ -3,9 +3,29 @@ Rusty CPC - carte SD du Raspberry Pi
 Cette partition (RUSTYCPC) contient tout ce que l'emulateur lit et ecrit.
 Elle s'ouvre depuis n'importe quel PC (Windows, macOS, Linux).
 
-  roms/         ROMs systeme du CPC (non fournies) : la liste des fichiers
-                attendus est dans roms/LISEZMOI.txt apres le premier demarrage
-                (cpc464.rom, cpc664.rom, cpc6128.rom, amsdos.rom)
+AVANT LE PREMIER DEMARRAGE
+--------------------------
+1. Ecrivez l'image sur la carte SD avec Raspberry Pi Imager.
+2. Retirez la carte puis remettez-la dans le PC : deux lecteurs
+   apparaissent, BOOT et RUSTYCPC. Ne modifiez pas BOOT.
+   (Si Windows propose de formater un lecteur, refusez.)
+3. Dans RUSTYCPC, copiez les ROMs du CPC dans le dossier roms/ :
+   la liste des fichiers attendus est dans roms/LISEZMOI.txt.
+   Les ROMs ne sont pas fournies (droits d'auteur).
+4. Copiez, si vous voulez, vos disquettes dans disks/, vos cassettes
+   dans tapes/ et vos cartouches dans cartridges/.
+5. Ejectez proprement la carte (clic droit > Ejecter), mettez-la dans
+   le Raspberry Pi et branchez-le : le CPC demarre.
+
+Avant le premier demarrage, la partition fait 64 Mo. Au premier
+demarrage, elle s'agrandit pour occuper toute la carte, sans rien
+effacer de ce que vous y avez copie. Si les ROMs manquent, un ecran
+l'indique : eteignez, ajoutez-les depuis le PC, et rallumez.
+
+LES DOSSIERS
+------------
+  roms/         ROMs systeme du CPC (cpc464.rom, cpc664.rom,
+                cpc6128.rom, amsdos.rom)
   cartridges/   cartouches .cpr (AmstradPlus.f4.cpr pour le 464+ et le 6128+)
   disks/        disquettes .dsk (et archives .zip)
   tapes/        cassettes .cdt / .tzx
@@ -14,5 +34,5 @@ Elle s'ouvre depuis n'importe quel PC (Windows, macOS, Linux).
   config.ini    configuration (ecrite par l'emulateur)
   wifi.txt      reseau Wi-Fi : voir wifi-exemple.txt
 
-Au premier demarrage, la partition s'agrandit pour occuper toute la carte.
+Pour eteindre, utilisez le menu (F12) > Systeme > Eteindre.
 Pour mesurer le temps de demarrage, creez un fichier vide nomme bootlog.

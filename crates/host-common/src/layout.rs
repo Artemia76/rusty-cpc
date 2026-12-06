@@ -75,6 +75,16 @@ pub fn first_run(l: &Layout) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    /// L'image du Pi contient déjà `roms/LISEZMOI.txt` : même texte. Vérifie : CD-PIS-005
+    #[test]
+    fn pi_image_roms_readme_matches() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../pi/board/rusty-cpc/rustycpc/roms/LISEZMOI.txt");
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return; // sources sans l'arbre pi/ (paquet)
+        };
+        assert_eq!(text.replace("\r\n", "\n"), README_ROMS);
+    }
+
     /// Vérifie : CD-DSK-015
     #[test]
     fn first_run_creates_folders() {
