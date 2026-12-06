@@ -115,6 +115,10 @@ impl Fdc {
         self.drives[drive & 1].disk.as_ref()
     }
 
+    pub fn disk_mut(&mut self, drive: usize) -> Option<&mut Disk> {
+        self.drives[drive & 1].disk.as_mut()
+    }
+
     /// Registre d'état principal. CD-FDC-001.
     pub fn msr(&self) -> u8 {
         match self.phase {

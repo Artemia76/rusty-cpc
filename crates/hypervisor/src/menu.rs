@@ -2,10 +2,11 @@
 //! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-MNU).
 
 use crate::config::{layout_name, model_name, rom_slots, Config, KbMode, Layout, Monitor, LAYOUTS, MODELS};
-use crate::vfs::{file_name, join, parent, Kind, Vfs};
+use crate::ui::{fit_left, Line, Style, View};
+use crate::vfs::{file_name, join, parent, zip_split, Kind, Vfs, ROOT};
 use alloc::boxed::Box;
 use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use cpc_formats::dsk::BlankFormat;
@@ -20,6 +21,10 @@ pub enum Nav {
     Right,
     Enter,
     Back,
+    /// Caractère tapé (saisie d'un nom). CD-MNU-006.
+    Char(char),
+    /// Retour arrière : efface dans une saisie, revient en arrière ailleurs.
+    Erase,
 }
 
 /// Ce que le menu demande à la session. CD-MNU-004.
@@ -34,6 +39,8 @@ pub enum Command {
     EjectDisk(usize),
     /// Autre face du jeu dans le même lecteur. CD-SES-008.
     FlipDisk(usize),
+    /// Protection en écriture de la disquette insérée. CD-SES-011.
+    ProtectDisk(usize, bool),
     InsertTape(String),
     /// Disquette vierge créée au chemin donné puis insérée ; refusée si le fichier existe. CD-MNU-006.
     NewDisk(usize, String, BlankFormat),
@@ -47,6 +54,9 @@ pub enum Command {
     TapeRewind,
     LoadSnapshot(String),
     SaveSnapshot,
+    /// Snapshot rapide (F6, F7). CD-HOT-008.
+    QuickSave,
+    QuickLoad,
     SaveConfig,
     Quit,
     /// Redémarrer l'appareil (Pi). CD-API-006.
@@ -68,15 +78,44 @@ pub struct TapeStatus {
     pub at_end: bool,
 }
 
+/// État d'un lecteur de disquette montré par le menu.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DriveStatus {
+    /// Écrite par le CPC depuis l'insertion (réécrite à l'éjection).
+    pub modified: bool,
+    pub protected: bool,
+}
+
 /// État de la session montré par le menu.
 pub struct Status<'a> {
     pub config: &'a Config,
     pub tape: TapeStatus,
+    pub drives: [DriveStatus; 2],
+    /// Modèle ou ROMs changés depuis la dernière mise sous tension.
+    pub power_pending: bool,
+    /// Nom sous lequel « Sauver » écrira le prochain snapshot.
+    pub next_snapshot: Option<&'a str>,
     pub message: Option<&'a str>,
     /// Agencement effectif (celui de la plate-forme si le réglage est `auto`).
     pub layout: Layout,
     /// Éteindre et Redémarrer au lieu de Quitter (Pi). CD-API-006.
     pub power_menu: bool,
+}
+
+impl<'a> Status<'a> {
+    /// État au repos : rien en marche, pas de message.
+    pub fn new(config: &'a Config) -> Status<'a> {
+        Status {
+            config,
+            tape: TapeStatus::default(),
+            drives: [DriveStatus::default(); 2],
+            power_pending: false,
+            next_snapshot: None,
+            message: None,
+            layout: Layout::Us,
+            power_menu: false,
+        }
+    }
 }
 
 /// Destination d'un fichier choisi.
@@ -123,8 +162,13 @@ enum Field {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageId {
     Main,
-    Machine,
     Media,
+    /// Lecteur de disquette A (0) ou B (1).
+    Drive(usize),
+    /// Platine cassette.
+    Tape,
+    Snapshots,
+    Machine,
     Keyboard,
     Video,
     Audio,
@@ -153,10 +197,15 @@ pub const HELP: [&str; 14] = [
     "Maj+F12 STOP du Multiface II",
 ];
 
+/// Longueur maximale d'un nom saisi. CD-MNU-006.
+pub const NAME_MAX: usize = 32;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Page {
     Fixed(PageId),
     Picker { target: Target, dir: String, entries: Vec<DirEntry> },
+    /// Dialogue « nouvelle disquette / cassette ». CD-MNU-006.
+    NewMedia { target: Target, dir: String, name: String, format: BlankFormat },
 }
 
 enum Act {
@@ -165,22 +214,84 @@ enum Act {
     Choice(Field),
     Pick(Target),
     Back,
-    /// Entrée du navigateur : `..` ou un nom.
+    /// Entrée du navigateur : `..`, un dossier ou un fichier.
     Up,
-    /// Navigateur d'un slot ou du Multiface : le vider (CD-MNU-005, CD-MF2-010).
+    /// Navigateur d'une ROM, d'une cartouche, d'un slot ou du Multiface : revenir au défaut.
     Clear,
     Entry(DirEntry),
+    /// Ouvre le dialogue de création d'un média vierge. CD-MNU-006.
+    NewMedia(Target),
+    /// Choix de la platine : arrêt, lecture, enregistrement.
+    Deck,
+    /// Choix de la protection en écriture.
+    Protect(usize),
+    /// Saisie du nom, format et création (dialogue).
+    Name,
+    Format,
+    Create,
+    /// Action impossible : la note est affichée au pied.
+    Note(&'static str),
     /// Ligne d'état, sans action.
     Info,
 }
 
 struct Item {
-    label: String,
+    line: Line,
     act: Act,
+    hint: &'static str,
 }
 
-fn item(label: impl Into<String>, act: Act) -> Item {
-    Item { label: label.into(), act }
+const HINT_OPEN: &str = "Entree : ouvrir     Echap : retour";
+const HINT_CHOICE: &str = "<- -> : changer     Echap : retour";
+const HINT_PICK: &str = "Entree : parcourir     Echap : retour";
+
+fn line(label: impl Into<String>, value: impl Into<String>, sub: bool, style: Style) -> Line {
+    Line { label: label.into(), value: value.into(), sub, style }
+}
+
+/// Action, avec sa valeur à droite.
+fn it(label: impl Into<String>, value: impl Into<String>, act: Act) -> Item {
+    Item { line: line(label, value, false, Style::Item), act, hint: "Entree : valider     F12 : reprendre" }
+}
+
+fn sub(label: impl Into<String>, value: impl Into<String>, page: PageId) -> Item {
+    Item { line: line(label, value, true, Style::Item), act: Act::Open(page), hint: HINT_OPEN }
+}
+
+/// Navigateur de fichiers (`...`).
+fn pick(label: &str, value: impl Into<String>, t: Target) -> Item {
+    Item { line: line(format!("{label}..."), value, false, Style::Item), act: Act::Pick(t), hint: HINT_PICK }
+}
+
+fn choice(label: impl Into<String>, value: &str, act: Act) -> Item {
+    Item { line: line(label, format!("< {value} >"), false, Style::Choice), act, hint: HINT_CHOICE }
+}
+
+fn info(label: impl Into<String>, value: impl Into<String>) -> Item {
+    Item { line: line(label, value, false, Style::Info), act: Act::Info, hint: "Echap : retour" }
+}
+
+fn head(label: &str) -> Item {
+    Item { line: line(label, "", false, Style::Head), act: Act::Info, hint: "" }
+}
+
+fn blank() -> Item {
+    Item { line: line("", "", false, Style::Blank), act: Act::Info, hint: "" }
+}
+
+fn retour() -> Item {
+    it("Retour", "", Act::Back).hint("Entree : revenir")
+}
+
+impl Item {
+    fn hint(mut self, h: &'static str) -> Item {
+        self.hint = h;
+        self
+    }
+
+    fn selectable(&self) -> bool {
+        self.line.style.selectable()
+    }
 }
 
 fn on_off(b: bool) -> &'static str {
@@ -193,6 +304,88 @@ fn on_off(b: bool) -> &'static str {
 
 fn media(p: &Option<String>) -> &str {
     p.as_deref().map_or("(vide)", file_name)
+}
+
+fn letter(d: usize) -> char {
+    if d == 0 {
+        'A'
+    } else {
+        'B'
+    }
+}
+
+/// Dossier d'un média : celui de l'archive ZIP s'il en vient une.
+fn media_dir(path: &str) -> String {
+    parent(zip_split(path).map_or(path, |(archive, _)| archive))
+}
+
+/// Chemin montré à l'écran, relatif à la racine de Rusty CPC.
+fn short(dir: &str) -> String {
+    match dir.strip_prefix(ROOT) {
+        Some("") => "/".into(),
+        Some(rest) => rest.into(),
+        None => dir.into(),
+    }
+}
+
+/// Taille d'un fichier (`191K`) ; rien si elle est inconnue (0).
+fn size(n: u64) -> String {
+    match n {
+        0 => String::new(),
+        1..=1023 => format!("{n}"),
+        1024..=10_485_759 => format!("{}K", n.div_ceil(1024)),
+        _ => format!("{}M", n.div_ceil(1 << 20)),
+    }
+}
+
+/// Premier nom libre `stemNNN` (sans l'extension `ext`) du dossier. CD-MNU-006.
+fn free_name(vfs: &mut Vfs, dir: &str, stem: &str, ext: &str) -> String {
+    let names: Vec<String> = vfs.list(dir).unwrap_or_default().into_iter().map(|e| e.name).collect();
+    (1..1000)
+        .map(|i| format!("{stem}{i:03}"))
+        .find(|n| !names.iter().any(|x| x.eq_ignore_ascii_case(&format!("{n}{ext}"))))
+        .unwrap_or_else(|| stem.into())
+}
+
+fn exists(vfs: &mut Vfs, dir: &str, name: &str) -> bool {
+    vfs.list(dir).is_ok_and(|v| v.iter().any(|e| e.name.eq_ignore_ascii_case(name)))
+}
+
+/// Caractères acceptés dans un nom de fichier. CD-MNU-006.
+fn name_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || " _.-".contains(c)
+}
+
+fn ext(t: Target) -> &'static str {
+    if t == Target::Tape {
+        ".cdt"
+    } else {
+        ".dsk"
+    }
+}
+
+/// Position de la platine : arrêt, lecture ou enregistrement.
+fn tape_state(st: &Status) -> String {
+    let t = &st.tape;
+    if st.config.tape.is_none() {
+        "-".into()
+    } else if t.blocks == 0 && !t.recording {
+        "vierge".into()
+    } else if t.at_end {
+        "fin de bande".into()
+    } else {
+        format!("bloc {}/{}", t.block + 1, t.blocks)
+    }
+}
+
+fn deck_name(t: &TapeStatus) -> &'static str {
+    if t.recording {
+        "enregistrement"
+    } else if t.play {
+        "lecture"
+    } else {
+        "arret"
+    }
 }
 
 /// Valeur suivante (ou précédente) d'un réglage. CD-MNU-002.
@@ -217,6 +410,15 @@ fn cycle(cfg: &Config, f: Field, fwd: bool) -> Config {
         Field::TapeSound => c.tape_sound = !c.tape_sound,
     }
     c
+}
+
+/// Ligne choisie : la ligne demandée si la navigation peut s'y arrêter, sinon la première qui le peut.
+fn fix(sel: usize, items: &[Item]) -> usize {
+    if items.get(sel).is_some_and(Item::selectable) {
+        sel
+    } else {
+        items.iter().position(Item::selectable).unwrap_or(0)
+    }
 }
 
 /// Le menu : une pile de pages, chacune avec son entrée choisie.
@@ -247,143 +449,273 @@ impl Menu {
         self.stack.push((Page::Fixed(page), 0));
     }
 
+    /// Page affichée (None pour le navigateur et le dialogue).
     pub fn page(&self) -> Option<PageId> {
         match &self.stack.last()?.0 {
             Page::Fixed(p) => Some(*p),
-            Page::Picker { .. } => None,
+            _ => None,
         }
     }
 
-    fn items(&self, st: &Status) -> (String, Vec<Item>) {
+    /// Une saisie de nom a la main : les touches de l'hôte sont des caractères. CD-MNU-006.
+    pub fn wants_text(&self) -> bool {
+        matches!(self.stack.last(), Some((Page::NewMedia { .. }, 0)))
+    }
+
+    fn items(&self, st: &Status) -> (String, String, Vec<Item>) {
         let c = st.config;
+        let t = &st.tape;
         let (page, _) = self.stack.last().expect("pile non vide");
-        let retour = || item("Retour", Act::Back);
+        let drive_name = |d: usize| {
+            let p = if d == 0 { &c.disk_a } else { &c.disk_b };
+            let star = if p.is_some() && st.drives[d].modified { " *" } else { "" };
+            format!("{}{star}", media(p))
+        };
         match page {
             Page::Fixed(PageId::Main) => (
                 "Rusty CPC".into(),
+                format!("CPC {}", model_name(c.model)),
                 vec![
-                    item("Reprendre", Act::Cmd(Command::Resume)),
-                    item("Machine", Act::Open(PageId::Machine)),
-                    item("Medias", Act::Open(PageId::Media)),
-                    item("Clavier", Act::Open(PageId::Keyboard)),
-                    item("Video", Act::Open(PageId::Video)),
-                    item("Audio", Act::Open(PageId::Audio)),
-                    item("Systeme", Act::Open(PageId::System)),
-                ],
-            ),
-            Page::Fixed(PageId::Machine) => (
-                "Machine".into(),
-                vec![
-                    item(format!("Modele : {}", model_name(c.model)), Act::Choice(Field::Model)),
-                    item(format!("ROM : {}", c.rom.as_deref().map_or("(du modele)", file_name)), Act::Pick(Target::Rom)),
-                    item("ROM du modele", Act::Cmd(Command::Config(Box::new(Config { rom: None, ..c.clone() })))),
-                    item("ROMs d'extension", Act::Open(PageId::Roms)),
-                    item(format!("Multiface II : {}", c.multiface.as_deref().map_or("(aucun)", file_name)), Act::Pick(Target::Multiface)),
-                    item(
-                        format!("Cartouche : {}", c.cartridge.as_deref().map_or("(systeme)", file_name)),
-                        Act::Pick(Target::Cartridge),
+                    it("Reprendre", "F12", Act::Cmd(Command::Resume)).hint("Entree : reprendre l'emulation"),
+                    blank(),
+                    sub("Medias", "", PageId::Media),
+                    sub("Machine", if st.power_pending { "a rallumer" } else { "" }, PageId::Machine),
+                    sub("Clavier", "", PageId::Keyboard),
+                    sub("Video", "", PageId::Video),
+                    sub("Audio", "", PageId::Audio),
+                    sub("Systeme", "", PageId::System),
+                    blank(),
+                    head("Dans les lecteurs"),
+                    info("A", drive_name(0)),
+                    info("B", drive_name(1)),
+                    info("Cassette", media(&c.tape)),
+                    info(
+                        "",
+                        match (c.tape.is_some(), t.recording, t.play) {
+                            (false, _, _) => String::new(),
+                            (true, true, _) => format!("REC {}", tape_state(st)),
+                            (true, _, true) => format!("PLAY {}", tape_state(st)),
+                            _ => tape_state(st),
+                        },
                     ),
-                    item("Cartouche systeme", Act::Cmd(Command::Config(Box::new(Config { cartridge: None, ..c.clone() })))),
-                    item("Mise sous tension", Act::Cmd(Command::PowerOn)),
-                    item("Reset", Act::Cmd(Command::Reset)),
-                    retour(),
                 ],
             ),
             Page::Fixed(PageId::Media) => (
                 "Medias".into(),
+                String::new(),
                 vec![
-                    item(format!("Disque A : {}", media(&c.disk_a)), Act::Pick(Target::Disk(0))),
-                    item("Ejecter A", Act::Cmd(Command::EjectDisk(0))),
-                    item("Retourner A  (Maj+F10)", Act::Cmd(Command::FlipDisk(0))),
-                    item(format!("Disque B : {}", media(&c.disk_b)), Act::Pick(Target::Disk(1))),
-                    item("Ejecter B", Act::Cmd(Command::EjectDisk(1))),
-                    item("Retourner B", Act::Cmd(Command::FlipDisk(1))),
-                    item(format!("Cassette : {}", media(&c.tape)), Act::Pick(Target::Tape)),
-                    if st.tape.play {
-                        item("Touche PLAY : enfoncee", Act::Cmd(Command::TapeStop))
-                    } else {
-                        item("Touche PLAY : relevee", Act::Cmd(Command::TapePlay))
-                    },
-                    item(
-                        match (c.tape.is_some(), st.tape.at_end) {
-                            (false, _) => String::from("Moteur : -"),
-                            (true, true) => format!(
-                                "Moteur : {}, fin de bande",
-                                if st.tape.motor { "en marche" } else { "arrete" }
-                            ),
-                            (true, false) => format!(
-                                "Moteur : {}, bloc {}/{}",
-                                if st.tape.motor { "en marche" } else { "arrete" },
-                                st.tape.block + 1,
-                                st.tape.blocks
-                            ),
+                    head("Disquettes"),
+                    sub("Lecteur A", drive_name(0), PageId::Drive(0)),
+                    sub("Lecteur B", drive_name(1), PageId::Drive(1)),
+                    blank(),
+                    head("Cassette"),
+                    sub("Platine", media(&c.tape), PageId::Tape),
+                    info(
+                        "",
+                        if c.tape.is_none() {
+                            String::new()
+                        } else if t.recording || t.play {
+                            format!("{}, {}", deck_name(t), tape_state(st))
+                        } else {
+                            tape_state(st)
                         },
-                        Act::Info,
                     ),
-                    item("Rembobiner", Act::Cmd(Command::TapeRewind)),
-                    item("Ejecter la cassette", Act::Cmd(Command::EjectTape)),
-                    item("Charger un snapshot", Act::Pick(Target::Snapshot)),
-                    item("Sauver un snapshot", Act::Cmd(Command::SaveSnapshot)),
+                    blank(),
+                    head("Instantanes"),
+                    sub("Snapshots", "", PageId::Snapshots),
+                    blank(),
                     retour(),
                 ],
             ),
+            Page::Fixed(PageId::Drive(d)) => {
+                let d = *d;
+                let (path, l) = (if d == 0 { &c.disk_a } else { &c.disk_b }, letter(d));
+                let right = match (path, st.drives[d].modified) {
+                    (None, _) => "vide",
+                    (Some(_), true) => "modifiee",
+                    _ => "",
+                };
+                (
+                    format!("Lecteur {l}"),
+                    right.into(),
+                    vec![
+                        info("Disquette", media(path)),
+                        info("Dossier", path.as_deref().map_or("-".into(), |p| fit_left(&short(&media_dir(p)), 26))),
+                        blank(),
+                        pick("Inserer", "", Target::Disk(d)),
+                        it("Nouvelle disquette...", "", Act::NewMedia(Target::Disk(d)))
+                            .hint("Entree : creer une disquette vierge"),
+                        it("Retourner (autre face)", if d == 0 { "Maj+F10" } else { "" }, Act::Cmd(Command::FlipDisk(d)))
+                            .hint("Entree : inserer l'autre face"),
+                        it(
+                            "Ejecter",
+                            "",
+                            if path.is_some() {
+                                Act::Cmd(Command::EjectDisk(d))
+                            } else {
+                                Act::Note(if d == 0 { "Lecteur A deja vide" } else { "Lecteur B deja vide" })
+                            },
+                        )
+                        .hint("Entree : ejecter (sauvee si modifiee)"),
+                        blank(),
+                        choice("Protegee en ecriture", on_off(st.drives[d].protected), Act::Protect(d)),
+                        blank(),
+                        retour(),
+                    ],
+                )
+            }
+            Page::Fixed(PageId::Tape) => {
+                let right = match (c.tape.is_some(), t.recording && t.motor) {
+                    (_, true) => "* REC *".into(),
+                    (true, _) => tape_state(st),
+                    _ => "vide".into(),
+                };
+                let no_tape = Act::Note("Pas de cassette");
+                (
+                    "Cassette".into(),
+                    right,
+                    vec![
+                        info("Bande", media(&c.tape)),
+                        info("Position", tape_state(st)),
+                        info(
+                            "Moteur",
+                            match (c.tape.is_some(), t.motor) {
+                                (false, _) => "-",
+                                (_, true) => "en marche",
+                                _ => "arrete",
+                            },
+                        ),
+                        blank(),
+                        head("Touches de la platine"),
+                        choice("Platine (F4 : PLAY)", deck_name(t), Act::Deck)
+                            .hint("<- -> : arret / lecture / enregistrement"),
+                        it("Rembobiner", "", if c.tape.is_some() { Act::Cmd(Command::TapeRewind) } else { Act::Note("Pas de cassette") })
+                            .hint("Entree : retour au debut de la bande"),
+                        blank(),
+                        head("Bande"),
+                        pick("Inserer", "", Target::Tape),
+                        it("Nouvelle cassette...", "", Act::NewMedia(Target::Tape)).hint("Entree : creer une cassette vierge"),
+                        it("Ejecter", "", if c.tape.is_some() { Act::Cmd(Command::EjectTape) } else { no_tape })
+                            .hint("Entree : ejecter (sauvee si enregistree)"),
+                        blank(),
+                        retour(),
+                    ],
+                )
+            }
+            Page::Fixed(PageId::Snapshots) => (
+                "Snapshots".into(),
+                String::new(),
+                vec![
+                    pick("Charger", "", Target::Snapshot),
+                    it("Sauver", st.next_snapshot.unwrap_or("snapNNN.sna"), Act::Cmd(Command::SaveSnapshot))
+                        .hint("Entree : sauver sous le nom affiche"),
+                    blank(),
+                    head("Snapshot rapide"),
+                    it("Sauver le rapide", "F6", Act::Cmd(Command::QuickSave)),
+                    it("Charger le rapide", "F7", Act::Cmd(Command::QuickLoad)),
+                    blank(),
+                    retour(),
+                ],
+            ),
+            Page::Fixed(PageId::Machine) => {
+                let plus = c.model.profile().plus;
+                let added = c.ext_roms.iter().take(rom_slots(c.model)).filter(|r| r.is_some()).count();
+                (
+                    "Machine".into(),
+                    if st.power_pending { "a rallumer" } else { "" }.into(),
+                    vec![
+                        head("Modele et ROMs"),
+                        choice("Modele", model_name(c.model), Act::Choice(Field::Model)),
+                        if plus {
+                            pick("Cartouche", c.cartridge.as_deref().map_or("(systeme)", file_name), Target::Cartridge)
+                        } else {
+                            pick("ROM systeme", c.rom.as_deref().map_or("(du modele)", file_name), Target::Rom)
+                        },
+                        if plus {
+                            info("ROMs d'extension", "cartouche")
+                        } else {
+                            sub("ROMs d'extension", format!("{added} ajoutee(s)"), PageId::Roms)
+                        },
+                        blank(),
+                        head("Peripheriques"),
+                        pick("Multiface II", c.multiface.as_deref().map_or("(aucun)", file_name), Target::Multiface),
+                        blank(),
+                        head("Alimentation"),
+                        it("Reset", "Maj+F5", Act::Cmd(Command::Reset)),
+                        it("Mise sous tension", if st.power_pending { "(requise)" } else { "" }, Act::Cmd(Command::PowerOn))
+                            .hint("Entree : rallumer (modele et ROMs)"),
+                        blank(),
+                        retour(),
+                    ],
+                )
+            }
             Page::Fixed(PageId::Keyboard) => (
                 "Clavier".into(),
+                String::new(),
                 vec![
-                    item(
-                        if c.layout == Layout::Auto {
-                            format!("Agencement : auto ({})", layout_name(st.layout))
+                    choice(
+                        "Agencement",
+                        &if c.layout == Layout::Auto {
+                            format!("auto ({})", layout_name(st.layout))
                         } else {
-                            format!("Agencement : {}", layout_name(c.layout))
+                            layout_name(c.layout).to_string()
                         },
                         Act::Choice(Field::Layout),
                     ),
-                    item(
-                        format!(
-                            "Mode : {}",
-                            if c.kb_mode == KbMode::Symbolic { "symbolique" } else { "positionnel" }
-                        ),
+                    choice(
+                        "Mode (F11)",
+                        if c.kb_mode == KbMode::Symbolic { "symbolique" } else { "positionnel" },
                         Act::Choice(Field::KbMode),
                     ),
-                    item(format!("Joystick au clavier : {}", on_off(c.joy_keys)), Act::Choice(Field::JoyKeys)),
+                    choice("Joystick au clavier (F8)", on_off(c.joy_keys), Act::Choice(Field::JoyKeys)),
+                    blank(),
                     retour(),
                 ],
             ),
             Page::Fixed(PageId::Video) => (
                 "Video".into(),
+                String::new(),
                 vec![
-                    item(
-                        format!("Moniteur : {}", if c.monitor == Monitor::Green { "vert" } else { "couleur" }),
-                        Act::Choice(Field::Monitor),
-                    ),
-                    item(format!("Scanlines : {}", on_off(c.scanlines)), Act::Choice(Field::Scanlines)),
-                    item(format!("Taille de la fenetre : x{}", c.scale), Act::Choice(Field::Scale)),
-                    item(format!("Plein ecran : {}", on_off(c.fullscreen)), Act::Choice(Field::Fullscreen)),
+                    choice("Moniteur", if c.monitor == Monitor::Green { "vert" } else { "couleur" }, Act::Choice(Field::Monitor)),
+                    choice("Scanlines", on_off(c.scanlines), Act::Choice(Field::Scanlines)),
+                    choice("Taille de la fenetre", &format!("x{}", c.scale), Act::Choice(Field::Scale)),
+                    choice("Plein ecran (F2)", on_off(c.fullscreen), Act::Choice(Field::Fullscreen)),
+                    blank(),
                     retour(),
                 ],
             ),
-            Page::Fixed(PageId::Audio) => (
-                "Audio".into(),
-                vec![
-                    item(format!("Volume : {}", c.volume), Act::Choice(Field::Volume)),
-                    item(format!("Stereo : {}", on_off(c.stereo)), Act::Choice(Field::Stereo)),
-                    item(format!("Son de la cassette (464) : {}", on_off(c.tape_sound)), Act::Choice(Field::TapeSound)),
-                    retour(),
-                ],
-            ),
+            Page::Fixed(PageId::Audio) => {
+                let v = c.volume.min(10) as usize;
+                (
+                    "Audio".into(),
+                    String::new(),
+                    vec![
+                        choice("Volume", &format!("{}{} {v:>2}", "#".repeat(v), ".".repeat(10 - v)), Act::Choice(Field::Volume)),
+                        choice("Stereo", on_off(c.stereo), Act::Choice(Field::Stereo)),
+                        choice("Son de la cassette (464)", on_off(c.tape_sound), Act::Choice(Field::TapeSound)),
+                        blank(),
+                        retour(),
+                    ],
+                )
+            }
             Page::Fixed(PageId::System) => (
                 "Systeme".into(),
+                String::new(),
                 {
-                    let mut v = vec![item("Sauver la configuration", Act::Cmd(Command::SaveConfig))];
+                    let mut v = vec![
+                        it("Sauver la configuration", "", Act::Cmd(Command::SaveConfig)),
+                        info("", "(sauvee aussi a chaque changement)"),
+                        sub("Raccourcis", "F1", PageId::Help),
+                        blank(),
+                    ];
                     // CD-API-006
                     if st.power_menu {
-                        v.push(item("Eteindre", Act::Cmd(Command::Quit)));
-                        v.push(item("Redemarrer", Act::Cmd(Command::Reboot)));
+                        v.push(it("Eteindre", "", Act::Cmd(Command::Quit)).hint("Entree : eteindre l'appareil"));
+                        v.push(it("Redemarrer", "", Act::Cmd(Command::Reboot)).hint("Entree : redemarrer l'appareil"));
                     } else {
-                        v.push(item("Quitter", Act::Cmd(Command::Quit)));
+                        v.push(it("Quitter", "", Act::Cmd(Command::Quit)).hint("Entree : quitter Rusty CPC"));
                     }
-                    v.push(item("Raccourcis (F1)", Act::Open(PageId::Help)));
-                    v.push(retour());
+                    v.extend([blank(), retour()]);
                     v
                 },
             ),
@@ -397,43 +729,122 @@ impl Menu {
                             (None, 7) if c.model.profile().fdc => "AMSDOS".into(),
                             (None, _) => "(vide)".into(),
                         };
-                        item(format!("Slot {i:>2} : {name}"), Act::Pick(Target::Slot(i)))
+                        pick(&format!("Slot {i:>2}"), name, Target::Slot(i))
                     })
                     .collect();
                 if n == 0 {
-                    v.push(item("Plus : ROMs de la cartouche", Act::Info));
+                    v.push(info("Plus : ROMs de la cartouche", ""));
                 }
-                v.push(item("Mise sous tension", Act::Cmd(Command::PowerOn)));
+                v.push(blank());
+                v.push(
+                    it("Mise sous tension", if st.power_pending { "(requise)" } else { "" }, Act::Cmd(Command::PowerOn))
+                        .hint("Entree : rallumer (modele et ROMs)"),
+                );
                 v.push(retour());
-                ("ROMs d'extension".into(), v)
+                ("ROMs d'extension".into(), format!("CPC {}", model_name(c.model)), v)
             }
             Page::Fixed(PageId::Help) => {
-                let mut v: Vec<Item> = HELP.iter().map(|&l| item(l, Act::Info)).collect();
-                v.push(retour());
-                ("Raccourcis".into(), v)
+                let mut v: Vec<Item> = HELP.iter().map(|&l| info(l, "")).collect();
+                v.extend([blank(), retour()]);
+                ("Raccourcis".into(), String::new(), v)
             }
-            Page::Picker { target, dir, entries } => {
-                let mut v = vec![item("..", Act::Up)];
-                match target {
-                    Target::Slot(_) => v.insert(0, item("(vider le slot)", Act::Clear)),
-                    Target::Multiface => v.insert(0, item("(retirer le Multiface)", Act::Clear)),
-                    _ => {}
+            Page::Picker { target, dir, entries } => self.picker(st, *target, dir, entries),
+            Page::NewMedia { target, dir, name, format } => {
+                let disk = *target != Target::Tape;
+                let mut v = vec![Item {
+                    line: line("Nom", format!("[{name}]{}", ext(*target)), false, Style::Input),
+                    act: Act::Name,
+                    hint: "Taper le nom     Retour arriere : effacer",
+                }];
+                if disk {
+                    let f = if *format == BlankFormat::Data { "DATA 178K" } else { "SYSTEM 169K" };
+                    v.push(choice("Format", f, Act::Format));
                 }
-                v.extend(entries.iter().map(|e| {
-                    let label = if e.is_dir { format!("[{}]", e.name) } else { e.name.clone() };
-                    item(label, Act::Entry(e.clone()))
-                }));
-                (dir.clone(), v)
+                v.push(info("Dossier", fit_left(&short(dir), 28)));
+                v.push(blank());
+                let create = match target {
+                    Target::Disk(d) => format!("Creer et inserer en {}", letter(*d)),
+                    _ => "Creer et inserer".into(),
+                };
+                v.push(it(create, "", Act::Create).hint("Entree : creer le fichier"));
+                v.push(it("Annuler", "", Act::Back).hint("Entree : annuler"));
+                if !disk {
+                    v.extend([blank(), info("La bande vierge attend REC :", ""), info("Platine > enregistrement", "")]);
+                }
+                let (title, right) = match target {
+                    Target::Disk(d) => ("Nouvelle disquette", format!("-> lecteur {}", letter(*d))),
+                    _ => ("Nouvelle cassette", "-> platine".into()),
+                };
+                (title.into(), right, v)
             }
         }
     }
 
-    /// Titre, libellés, entrée choisie et pied de page pour l'affichage.
-    pub fn view(&self, st: &Status) -> (String, Vec<String>, usize, String) {
-        let (title, items) = self.items(st);
-        let sel = self.stack.last().map_or(0, |s| s.1).min(items.len().saturating_sub(1));
-        let footer = self.note.clone().or(st.message.map(String::from)).unwrap_or_else(|| "F12 : reprendre".into());
-        (title, items.into_iter().map(|i| i.label).collect(), sel, footer)
+    /// Navigateur de fichiers. CD-MNU-003.
+    fn picker(&self, st: &Status, target: Target, dir: &str, entries: &[DirEntry]) -> (String, String, Vec<Item>) {
+        let c = st.config;
+        let title = match target {
+            Target::Disk(d) => format!("Inserer en {}", letter(d)),
+            Target::Tape => "Inserer une cassette".into(),
+            Target::Snapshot => "Charger un snapshot".into(),
+            Target::Rom => "ROM systeme".into(),
+            Target::Cartridge => "Cartouche".into(),
+            Target::Slot(n) => format!("ROM du slot {n}"),
+            Target::Multiface => "ROM du Multiface II".into(),
+        };
+        let mut v = vec![info("", fit_left(dir, 40))];
+        let in_zip = zip_split(dir).is_some();
+        match target {
+            Target::Disk(_) if !in_zip => {
+                v.push(it("(nouvelle disquette ici...)", "", Act::NewMedia(target)).hint("Entree : creer dans ce dossier"))
+            }
+            Target::Tape if !in_zip => {
+                v.push(it("(nouvelle cassette ici...)", "", Act::NewMedia(target)).hint("Entree : creer dans ce dossier"))
+            }
+            Target::Rom => v.push(it("(ROM du modele)", "", Act::Clear)),
+            Target::Cartridge => v.push(it("(cartouche systeme)", "", Act::Clear)),
+            Target::Slot(_) => v.push(it("(vider le slot)", "", Act::Clear)),
+            Target::Multiface => v.push(it("(retirer le Multiface)", "", Act::Clear)),
+            _ => {}
+        }
+        if parent(dir) != dir {
+            v.push(it("..", "", Act::Up).hint("Entree : dossier parent"));
+        }
+        let inserted: Vec<(&Option<String>, &str)> = match target {
+            Target::Disk(_) => vec![(&c.disk_a, "A"), (&c.disk_b, "B")],
+            Target::Tape => vec![(&c.tape, "K7")],
+            _ => vec![],
+        };
+        for e in entries {
+            if e.is_dir {
+                v.push(it(format!("[{}]", e.name), "", Act::Entry(e.clone())).hint("Entree : ouvrir le dossier"));
+                continue;
+            }
+            let full = join(dir, &e.name);
+            let marks: Vec<&str> = inserted.iter().filter(|(p, _)| p.as_deref() == Some(full.as_str())).map(|(_, m)| *m).collect();
+            let value = if marks.is_empty() { size(e.size) } else { format!("<{}", marks.join(" ")) };
+            let hint = if target == Target::Snapshot { "Entree : charger" } else { "Entree : inserer     Echap : annuler" };
+            v.push(it(e.name.clone(), value, Act::Entry(e.clone())).hint(hint));
+        }
+        if entries.is_empty() {
+            v.push(info("(aucun fichier)", ""));
+        }
+        (title, String::new(), v)
+    }
+
+    /// Titre, lignes, ligne choisie et pied de page pour l'affichage. CD-UI-002.
+    pub fn view(&self, st: &Status) -> View {
+        let (title, right, items) = self.items(st);
+        let selected = fix(self.stack.last().map_or(0, |s| s.1), &items);
+        let msg = self.note.clone().or(st.message.map(String::from));
+        let footer = msg.clone().unwrap_or_else(|| items.get(selected).map_or("", |i| i.hint).into());
+        let mut lines: Vec<Line> = items.into_iter().map(|i| i.line).collect();
+        if let Some(l) = lines.get_mut(selected).filter(|l| l.style == Style::Input) {
+            if let Some(i) = l.value.rfind(']') {
+                l.value.insert(i, '_'); // curseur
+            }
+        }
+        View { title, right, lines, selected, footer, message: msg.is_some() }
     }
 
     fn open_dir(&mut self, vfs: &mut Vfs, target: Target, dir: String, replace: bool) {
@@ -450,39 +861,153 @@ impl Menu {
         }
     }
 
+    /// Dossier du média inséré pour cette cible, s'il y en a un.
+    fn inserted_dir(st: &Status, t: Target) -> Option<String> {
+        let c = st.config;
+        let p = match t {
+            Target::Disk(0) => &c.disk_a,
+            Target::Disk(_) => &c.disk_b,
+            Target::Tape => &c.tape,
+            _ => return None,
+        };
+        p.as_deref().map(media_dir)
+    }
+
+    /// Choix de la platine : arrêt → lecture → enregistrement (lecture sautée sur une bande vierge ou finie).
+    fn deck(&mut self, st: &Status, fwd: bool) -> Option<Command> {
+        if st.config.tape.is_none() {
+            self.note = Some("Pas de cassette".into());
+            return None;
+        }
+        let t = &st.tape;
+        let cur = if t.recording { 2 } else { usize::from(t.play) };
+        let step = if fwd { 1 } else { 2 };
+        let mut next = (cur + step) % 3;
+        if next == 1 && (t.blocks == 0 || t.at_end) {
+            next = (next + step) % 3;
+        }
+        Some([Command::TapeStop, Command::TapePlay, Command::TapeRecord][next].clone())
+    }
+
+    /// Bouton « Créer » du dialogue : vérifie le nom puis revient au lecteur ou à la platine. CD-MNU-006.
+    fn create(&mut self, vfs: &mut Vfs) -> Option<Command> {
+        let Some((Page::NewMedia { target, dir, name, format }, _)) = self.stack.last() else { return None };
+        let (target, dir, format, x) = (*target, dir.clone(), *format, ext(*target));
+        let mut stem = name.trim().to_string();
+        if stem.to_ascii_lowercase().ends_with(x) {
+            stem.truncate(stem.len() - x.len());
+        }
+        let file = format!("{stem}{x}");
+        let err = if stem.is_empty() {
+            Some("Nom vide".into())
+        } else if exists(vfs, &dir, &file) {
+            Some(format!("{file} existe deja"))
+        } else {
+            None
+        };
+        if let Some(e) = err {
+            self.note = Some(e);
+            self.stack.last_mut().expect("pile non vide").1 = 0;
+            return None;
+        }
+        while self.stack.len() > 1 && !matches!(self.page(), Some(PageId::Drive(_) | PageId::Tape)) {
+            self.stack.pop();
+        }
+        let path = join(&dir, &file);
+        Some(match target {
+            Target::Disk(d) => Command::NewDisk(d, path, format),
+            _ => Command::NewTape(path),
+        })
+    }
+
     /// Traite une touche ; renvoie la commande produite. CD-MNU-002, CD-MNU-003.
     pub fn handle(&mut self, nav: Nav, st: &Status, vfs: &mut Vfs) -> Option<Command> {
-        let (_, items) = self.items(st);
+        let (_, _, items) = self.items(st);
         let n = items.len();
         let top = self.stack.last_mut().expect("pile non vide");
-        top.1 = top.1.min(n.saturating_sub(1));
-        let sel = top.1;
-        match nav {
-            Nav::Up => {
-                top.1 = (sel + n - 1) % n;
-                return None;
+        let sel = fix(top.1, &items);
+        top.1 = sel;
+        if matches!(nav, Nav::Up | Nav::Down) {
+            // les en-têtes, informations et lignes vides sont sautés
+            let step = if nav == Nav::Up { n - 1 } else { 1 };
+            let mut s = sel;
+            for _ in 0..n {
+                s = (s + step) % n;
+                if items[s].selectable() {
+                    break;
+                }
             }
-            Nav::Down => {
-                top.1 = (sel + 1) % n;
-                return None;
+            top.1 = s;
+            self.note = None;
+            return None;
+        }
+        let act = &items[sel].act;
+        if let (Act::Name, Some((Page::NewMedia { name, .. }, _))) = (act, self.stack.last_mut()) {
+            match nav {
+                Nav::Char(c) if name_char(c) && name.chars().count() < NAME_MAX => name.push(c),
+                Nav::Erase => {
+                    name.pop();
+                }
+                Nav::Enter | Nav::Right => {
+                    self.stack.last_mut().expect("pile non vide").1 =
+                        items.iter().position(|i| matches!(i.act, Act::Create)).unwrap_or(sel);
+                }
+                Nav::Back | Nav::Left => return self.back(),
+                _ => {}
             }
-            _ => {}
+            return None;
+        }
+        if let Nav::Char(_) = nav {
+            return None;
         }
         self.note = None;
-        let act = &items[sel].act;
-        if let Act::Choice(f) = act {
-            if matches!(nav, Nav::Enter | Nav::Right | Nav::Left) {
-                return Some(Command::Config(Box::new(cycle(st.config, *f, nav != Nav::Left))));
+        if matches!(nav, Nav::Enter | Nav::Right | Nav::Left) {
+            let fwd = nav != Nav::Left;
+            match act {
+                Act::Choice(f) => return Some(Command::Config(Box::new(cycle(st.config, *f, fwd)))),
+                Act::Deck => return self.deck(st, fwd),
+                Act::Protect(d) => {
+                    let inserted = if *d == 0 { &st.config.disk_a } else { &st.config.disk_b };
+                    if inserted.is_none() {
+                        self.note = Some(format!("Pas de disquette en {}", letter(*d)));
+                        return None;
+                    }
+                    return Some(Command::ProtectDisk(*d, !st.drives[*d].protected));
+                }
+                Act::Format => {
+                    if let Some((Page::NewMedia { format, .. }, _)) = self.stack.last_mut() {
+                        *format = if *format == BlankFormat::Data { BlankFormat::System } else { BlankFormat::Data };
+                    }
+                    return None;
+                }
+                _ => {}
             }
         }
-        if matches!(nav, Nav::Back | Nav::Left) {
+        if matches!(nav, Nav::Back | Nav::Left | Nav::Erase) {
             return self.back();
         }
         match act {
             Act::Open(p) => self.stack.push((Page::Fixed(*p), 0)),
             Act::Cmd(c) => return Some(c.clone()),
             Act::Back => return self.back(),
-            Act::Pick(t) => self.open_dir(vfs, *t, t.kind().home(), false),
+            Act::Note(t) => self.note = Some((*t).into()),
+            Act::Pick(t) => {
+                let home = t.kind().home();
+                match Self::inserted_dir(st, *t) {
+                    Some(d) if vfs.browse(&d, t.kind()).is_ok() => self.open_dir(vfs, *t, d, false),
+                    _ => self.open_dir(vfs, *t, home, false),
+                }
+            }
+            Act::NewMedia(t) => {
+                let dir = match self.stack.last() {
+                    Some((Page::Picker { dir, .. }, _)) => dir.clone(),
+                    _ => Self::inserted_dir(st, *t).unwrap_or_else(|| t.kind().home()),
+                };
+                let stem = if *t == Target::Tape { "cassette" } else { "disque" };
+                let name = free_name(vfs, &dir, stem, ext(*t));
+                self.stack.push((Page::NewMedia { target: *t, dir, name, format: BlankFormat::Data }, 0));
+            }
+            Act::Create => return self.create(vfs),
             Act::Clear => {
                 if let Some((Page::Picker { target, .. }, _)) = self.stack.last() {
                     let t = *target;
@@ -491,6 +1016,8 @@ impl Menu {
                     match t {
                         Target::Slot(n) => c.ext_roms[n] = None,
                         Target::Multiface => c.multiface = None,
+                        Target::Rom => c.rom = None,
+                        Target::Cartridge => c.cartridge = None,
                         _ => {}
                     }
                     return Some(Command::Config(Box::new(c)));
@@ -524,7 +1051,7 @@ impl Menu {
                     });
                 }
             }
-            Act::Choice(_) | Act::Info => {}
+            Act::Choice(_) | Act::Deck | Act::Protect(_) | Act::Format | Act::Name | Act::Info => {}
         }
         None
     }
@@ -545,29 +1072,46 @@ mod tests {
     use crate::vfs::MemFs;
     use cpc_core::machine::Model;
     use platform_api::FileSystem;
+    use Nav::{Back, Down, Enter, Erase, Left, Right, Up};
 
     fn fss() -> Vec<Box<dyn FileSystem>> {
         vec![Box::new(
             MemFs::new("sd")
-                .with("/rusty-cpc/disks/b.dsk", &[0])
+                .with("/rusty-cpc/disks/b.dsk", &[0; 2000])
                 .with("/rusty-cpc/disks/jeux/a.dsk", &[0])
                 .with("/rusty-cpc/disks/lisez.txt", &[0])
                 .with("/rusty-cpc/roms/cpc6128f.rom", &[0]),
         )]
     }
 
-    fn press(m: &mut Menu, cfg: &Config, keys: &[Nav]) -> Option<Command> {
-        let mut fs = fss();
+    fn press_st(m: &mut Menu, st: &Status, fs: &mut Vec<Box<dyn FileSystem>>, keys: &[Nav]) -> Option<Command> {
         let mut out = None;
         for &k in keys {
-            let st = Status { config: cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us, power_menu: false };
-            out = m.handle(k, &st, &mut Vfs { fss: &mut fs });
+            out = m.handle(k, st, &mut Vfs { fss: fs });
         }
         out
     }
 
+    fn press(m: &mut Menu, cfg: &Config, keys: &[Nav]) -> Option<Command> {
+        press_st(m, &Status::new(cfg), &mut fss(), keys)
+    }
+
+    fn view(m: &Menu, cfg: &Config) -> View {
+        m.view(&Status::new(cfg))
+    }
+
     fn labels(m: &Menu, cfg: &Config) -> Vec<String> {
-        m.view(&Status { config: cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us, power_menu: false }).1
+        view(m, cfg).lines.into_iter().map(|l| l.label).collect()
+    }
+
+    /// Valeur de la ligne `label`.
+    fn value(v: &View, label: &str) -> String {
+        v.lines.iter().find(|l| l.label == label).map(|l| l.value.clone()).unwrap_or_else(|| panic!("{label} absent"))
+    }
+
+    fn selected(m: &Menu, cfg: &Config) -> String {
+        let v = view(m, cfg);
+        v.lines[v.selected].label.clone()
     }
 
     /// Vérifie : CD-MNU-001
@@ -575,22 +1119,38 @@ mod tests {
     fn menu_tree() {
         let cfg = Config::default();
         let mut m = Menu::new();
-        assert_eq!(labels(&m, &cfg), ["Reprendre", "Machine", "Medias", "Clavier", "Video", "Audio", "Systeme"]);
-        for (i, page) in
-            [PageId::Machine, PageId::Media, PageId::Keyboard, PageId::Video, PageId::Audio, PageId::System]
-                .into_iter()
-                .enumerate()
+        let v = view(&m, &cfg);
+        assert_eq!((v.title.as_str(), v.right.as_str()), ("Rusty CPC", "CPC 6128"));
+        let items: Vec<&str> = v.lines.iter().filter(|l| l.style.selectable()).map(|l| l.label.as_str()).collect();
+        assert_eq!(items, ["Reprendre", "Medias", "Machine", "Clavier", "Video", "Audio", "Systeme"]);
+        assert!(v.lines[2].sub, "sous-menu : >");
+        assert_eq!(value(&v, "A"), "(vide)");
+        for (i, page) in [PageId::Media, PageId::Machine, PageId::Keyboard, PageId::Video, PageId::Audio, PageId::System]
+            .into_iter()
+            .enumerate()
         {
             m.reset();
-            let mut keys = vec![Nav::Down; i + 1];
-            keys.push(Nav::Enter);
+            let mut keys = vec![Down; i + 1];
+            keys.push(Enter);
             press(&mut m, &cfg, &keys);
             assert_eq!(m.page(), Some(page));
             assert_eq!(labels(&m, &cfg).last().map(String::as_str), Some("Retour"));
         }
-        m.reset();
-        press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Enter]);
-        assert!(labels(&m, &cfg)[0].starts_with("Disque A : (vide)"));
+        // Médias : lecteurs, platine, snapshots
+        m.open(PageId::Media);
+        let v = view(&m, &cfg);
+        assert_eq!(v.lines[0].style, Style::Head);
+        assert_eq!((value(&v, "Lecteur A"), value(&v, "Platine")), ("(vide)".into(), "(vide)".into()));
+        for (keys, page) in [
+            (&[Enter][..], PageId::Drive(0)),
+            (&[Down, Enter], PageId::Drive(1)),
+            (&[Down, Down, Enter], PageId::Tape),
+            (&[Down, Down, Down, Enter], PageId::Snapshots),
+        ] {
+            m.open(PageId::Media);
+            press(&mut m, &cfg, keys);
+            assert_eq!(m.page(), Some(page));
+        }
     }
 
     /// Vérifie : CD-MNU-002
@@ -598,23 +1158,38 @@ mod tests {
     fn navigation() {
         let cfg = Config::default();
         let mut m = Menu::new();
-        assert_eq!(press(&mut m, &cfg, &[Nav::Enter]), Some(Command::Resume));
-        assert_eq!(press(&mut m, &cfg, &[Nav::Up, Nav::Enter]), None, "haut boucle sur Systeme");
+        assert_eq!(press(&mut m, &cfg, &[Enter]), Some(Command::Resume));
+        assert_eq!(press(&mut m, &cfg, &[Up, Enter]), None, "haut boucle sur Systeme");
         assert_eq!(m.page(), Some(PageId::System));
-        assert_eq!(press(&mut m, &cfg, &[Nav::Down, Nav::Enter]), Some(Command::Quit));
-        assert_eq!(press(&mut m, &cfg, &[Nav::Back]), None);
+        assert_eq!(press(&mut m, &cfg, &[Down, Down, Enter]), Some(Command::Quit));
+        assert_eq!(press(&mut m, &cfg, &[Back]), None);
         assert_eq!(m.page(), Some(PageId::Main));
-        assert_eq!(press(&mut m, &cfg, &[Nav::Back]), Some(Command::Resume), "Échap sur l'accueil : reprendre");
+        assert_eq!(press(&mut m, &cfg, &[Erase]), Some(Command::Resume), "retour arrière sur l'accueil : reprendre");
+        // en-têtes et lignes vides sautés, dans les deux sens
+        m.open(PageId::Media);
+        assert_eq!(selected(&m, &cfg), "Lecteur A", "l'en-tête n'est pas choisi");
+        let mut seen = vec![];
+        for _ in 0..5 {
+            press(&mut m, &cfg, &[Down]);
+            seen.push(selected(&m, &cfg));
+        }
+        assert_eq!(seen, ["Lecteur B", "Platine", "Snapshots", "Retour", "Lecteur A"]);
+        press(&mut m, &cfg, &[Up]);
+        assert_eq!(selected(&m, &cfg), "Retour");
         // Choix : droite et Entrée avancent, gauche recule
         m.reset();
-        let c = press(&mut m, &cfg, &[Nav::Down, Nav::Right, Nav::Right]);
+        let c = press(&mut m, &cfg, &[Down, Down, Enter, Right]);
         assert_eq!(m.page(), Some(PageId::Machine));
         assert_eq!(c, Some(Command::Config(Box::new(Config { model: Model::Cpc464Plus, ..cfg.clone() }))));
-        let c = press(&mut m, &cfg, &[Nav::Left]);
+        let c = press(&mut m, &cfg, &[Left]);
         assert_eq!(c, Some(Command::Config(Box::new(Config { model: Model::Cpc664, ..cfg.clone() }))));
         m.reset();
-        let c = press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Down, Nav::Down, Nav::Down, Nav::Enter, Nav::Left]);
+        let c = press(&mut m, &cfg, &[Down, Down, Down, Down, Down, Enter, Left]);
         assert_eq!(c, Some(Command::Config(Box::new(Config { volume: 7, ..cfg.clone() }))));
+        assert_eq!(value(&view(&m, &cfg), "Volume"), "< ########..  8 >");
+        // pied : aide de la ligne choisie
+        let v = view(&m, &cfg);
+        assert_eq!((v.footer.as_str(), v.message), ("<- -> : changer     Echap : retour", false));
     }
 
     /// Vérifie : CD-API-006
@@ -624,17 +1199,13 @@ mod tests {
         let mut fs = fss();
         let mut m = Menu::new();
         m.open(PageId::System);
-        let st = Status { config: &cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us, power_menu: true };
-        let names: Vec<String> = m.view(&st).1;
+        let st = Status { power_menu: true, ..Status::new(&cfg) };
+        let names: Vec<String> = m.view(&st).lines.into_iter().map(|l| l.label).collect();
         assert!(names.iter().any(|n| n == "Eteindre") && names.iter().any(|n| n == "Redemarrer"), "{names:?}");
         assert!(!names.iter().any(|n| n == "Quitter"));
-        assert_eq!(m.handle(Nav::Down, &st, &mut Vfs { fss: &mut fs }), None);
-        assert_eq!(m.handle(Nav::Enter, &st, &mut Vfs { fss: &mut fs }), Some(Command::Quit));
+        assert_eq!(press_st(&mut m, &st, &mut fs, &[Down, Down, Enter]), Some(Command::Quit));
         m.open(PageId::System);
-        for k in [Nav::Down, Nav::Down] {
-            m.handle(k, &st, &mut Vfs { fss: &mut fs });
-        }
-        assert_eq!(m.handle(Nav::Enter, &st, &mut Vfs { fss: &mut fs }), Some(Command::Reboot));
+        assert_eq!(press_st(&mut m, &st, &mut fs, &[Down, Down, Down, Enter]), Some(Command::Reboot));
         // sur PC : Quitter seulement
         m.open(PageId::System);
         assert!(labels(&m, &cfg).iter().any(|n| n == "Quitter"));
@@ -646,21 +1217,37 @@ mod tests {
     fn file_picker() {
         let cfg = Config::default();
         let mut m = Menu::new();
-        press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Enter, Nav::Enter]);
-        assert_eq!(labels(&m, &cfg), ["..", "[jeux]", "b.dsk"], "dossiers d'abord, .txt filtré");
-        assert_eq!(m.view(&Status { config: &cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us, power_menu: false }).0, "sd:/rusty-cpc/disks");
-        let c = press(&mut m, &cfg, &[Nav::Down, Nav::Enter, Nav::Down, Nav::Enter]);
+        // Médias -> Lecteur A -> Insérer...
+        press(&mut m, &cfg, &[Down, Enter, Enter, Enter]);
+        let v = view(&m, &cfg);
+        assert_eq!(v.title, "Inserer en A");
+        assert_eq!(v.lines[0].value, "sd:/rusty-cpc/disks", "chemin en tête");
+        assert_eq!(labels(&m, &cfg)[1..], ["(nouvelle disquette ici...)", "..", "[jeux]", "b.dsk"], "dossiers d'abord, .txt filtré");
+        assert_eq!(value(&v, "b.dsk"), "2K", "taille");
+        let c = press(&mut m, &cfg, &[Down, Down, Enter, Down, Down, Enter]);
         assert_eq!(c, Some(Command::InsertDisk(0, "sd:/rusty-cpc/disks/jeux/a.dsk".into())));
-        assert_eq!(m.page(), Some(PageId::Media), "retour à la page Médias");
+        assert_eq!(m.page(), Some(PageId::Drive(0)), "retour à la page du lecteur");
+        // inséré : le navigateur s'ouvre dans son dossier et le marque
+        let cfg_a = Config { disk_a: Some("sd:/rusty-cpc/disks/jeux/a.dsk".into()), ..cfg.clone() };
+        press(&mut m, &cfg_a, &[Enter]);
+        assert_eq!(view(&m, &cfg_a).lines[0].value, "sd:/rusty-cpc/disks/jeux");
+        assert_eq!(value(&view(&m, &cfg_a), "a.dsk"), "<A");
         // « .. » remonte, Échap referme le navigateur
-        press(&mut m, &cfg, &[Nav::Enter, Nav::Enter]);
-        assert_eq!(labels(&m, &cfg), ["..", "[disks]", "[roms]"]);
-        press(&mut m, &cfg, &[Nav::Back]);
-        assert_eq!(m.page(), Some(PageId::Media));
-        // ROM : la commande porte la nouvelle configuration
+        press(&mut m, &cfg, &[Down, Enter, Down, Enter]);
+        assert_eq!(labels(&m, &cfg)[1..], ["(nouvelle disquette ici...)", "..", "[disks]", "[roms]"]);
+        press(&mut m, &cfg, &[Back]);
+        assert_eq!(m.page(), Some(PageId::Drive(0)));
+        // ROM système : la commande porte la nouvelle configuration ; « (ROM du modele) » la retire
         m.reset();
-        let c = press(&mut m, &cfg, &[Nav::Down, Nav::Enter, Nav::Down, Nav::Enter, Nav::Down, Nav::Enter]);
-        assert_eq!(c, Some(Command::Config(Box::new(Config { rom: Some("sd:/rusty-cpc/roms/cpc6128f.rom".into()), ..cfg }))));
+        let c = press(&mut m, &cfg, &[Down, Down, Enter, Down, Enter]);
+        assert_eq!(labels(&m, &cfg)[1..], ["(ROM du modele)", "..", "cpc6128f.rom"]);
+        assert_eq!(c, None);
+        let c = press(&mut m, &cfg, &[Down, Down, Enter]);
+        let rom = Config { rom: Some("sd:/rusty-cpc/roms/cpc6128f.rom".into()), ..cfg.clone() };
+        assert_eq!(c, Some(Command::Config(Box::new(rom.clone()))));
+        assert_eq!(value(&view(&m, &rom), "ROM systeme..."), "cpc6128f.rom");
+        let c = press(&mut m, &rom, &[Enter, Enter]);
+        assert_eq!(c, Some(Command::Config(Box::new(cfg))));
     }
 
     /// Vérifie : CD-MNU-005
@@ -668,29 +1255,40 @@ mod tests {
     fn rom_slots_page() {
         let cfg = Config::default(); // 6128
         let mut m = Menu::new();
-        press(&mut m, &cfg, &[Nav::Down, Nav::Enter, Nav::Down, Nav::Down, Nav::Down, Nav::Enter]);
+        press(&mut m, &cfg, &[Down, Down, Enter, Down, Down, Enter]);
         assert_eq!(m.page(), Some(PageId::Roms));
-        let l = labels(&m, &cfg);
-        assert_eq!(l.len(), 16 + 2);
-        assert_eq!((l[0].as_str(), l[7].as_str(), l[5].as_str()), ("Slot  0 : BASIC", "Slot  7 : AMSDOS", "Slot  5 : (vide)"));
-        assert_eq!(l[16], "Mise sous tension");
+        let v = view(&m, &cfg);
+        assert_eq!(v.lines.len(), 16 + 3);
+        assert_eq!((v.lines[0].value.as_str(), v.lines[7].value.as_str(), v.lines[5].value.as_str()), ("BASIC", "AMSDOS", "(vide)"));
+        assert_eq!(v.lines[5].label, "Slot  5...");
+        assert_eq!(v.lines[17].label, "Mise sous tension");
         // Slot 5 : navigateur des ROMs, « (vider le slot) » en tête
-        press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Down, Nav::Down, Nav::Down, Nav::Enter]);
-        assert_eq!(labels(&m, &cfg), ["(vider le slot)", "..", "cpc6128f.rom"]);
-        let c = press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Enter]).unwrap();
+        press(&mut m, &cfg, &[Down, Down, Down, Down, Down, Enter]);
+        assert_eq!(labels(&m, &cfg)[1..], ["(vider le slot)", "..", "cpc6128f.rom"]);
+        let c = press(&mut m, &cfg, &[Down, Down, Enter]).unwrap();
         assert_eq!(m.page(), Some(PageId::Roms), "retour à la page des slots");
         let Command::Config(c) = c else { panic!("{c:?}") };
         assert_eq!(c.ext_roms[5].as_deref(), Some("sd:/rusty-cpc/roms/cpc6128f.rom"));
-        assert_eq!(labels(&m, &c)[5], "Slot  5 : cpc6128f.rom");
+        assert_eq!(view(&m, &c).lines[5].value, "cpc6128f.rom");
+        m.open(PageId::Machine);
+        assert_eq!(value(&view(&m, &c), "ROMs d'extension"), "1 ajoutee(s)");
         // Vider : défaut rendu
-        let Some(Command::Config(c2)) = press(&mut m, &c, &[Nav::Enter, Nav::Enter]) else { panic!() };
+        m.open(PageId::Roms);
+        let Some(Command::Config(c2)) = press(&mut m, &c, &[Down, Down, Down, Down, Down, Enter, Enter]) else { panic!() };
         assert_eq!(c2.ext_roms[5], None);
         // 464 : 8 slots, slot 7 sans AMSDOS ; Plus : ROMs de la cartouche
         let c464 = Config { model: Model::Cpc464, ..Config::default() };
-        let l = labels(&m, &c464);
-        assert_eq!((l.len(), l[7].as_str()), (8 + 2, "Slot  7 : (vide)"));
+        let v = view(&m, &c464);
+        assert_eq!((v.lines.len(), v.lines[7].value.as_str()), (8 + 3, "(vide)"));
         let plus = Config { model: Model::Cpc6128Plus, ..Config::default() };
-        assert_eq!(labels(&m, &plus), ["Plus : ROMs de la cartouche", "Mise sous tension", "Retour"]);
+        assert_eq!(labels(&m, &plus), ["Plus : ROMs de la cartouche", "", "Mise sous tension", "Retour"]);
+        m.open(PageId::Machine);
+        let v = view(&m, &plus);
+        assert_eq!((value(&v, "Cartouche..."), value(&v, "ROMs d'extension")), ("(systeme)".into(), "cartouche".into()));
+        // mise sous tension requise
+        let st = Status { power_pending: true, ..Status::new(&cfg) };
+        assert_eq!(m.view(&st).right, "a rallumer");
+        assert_eq!(value(&m.view(&st), "Mise sous tension"), "(requise)");
     }
 
     /// Vérifie : CD-MF2-010
@@ -698,16 +1296,16 @@ mod tests {
     fn multiface_menu() {
         let cfg = Config::default();
         let mut m = Menu::new();
-        press(&mut m, &cfg, &[Nav::Down, Nav::Enter]);
+        press(&mut m, &cfg, &[Down, Down, Enter]);
         assert_eq!(m.page(), Some(PageId::Machine));
-        assert_eq!(labels(&m, &cfg)[4], "Multiface II : (aucun)");
-        press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Down, Nav::Down, Nav::Enter]);
-        assert_eq!(labels(&m, &cfg), ["(retirer le Multiface)", "..", "cpc6128f.rom"]);
-        let Some(Command::Config(c)) = press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Enter]) else { panic!() };
+        assert_eq!(value(&view(&m, &cfg), "Multiface II..."), "(aucun)");
+        press(&mut m, &cfg, &[Down, Down, Down, Enter]);
+        assert_eq!(labels(&m, &cfg)[1..], ["(retirer le Multiface)", "..", "cpc6128f.rom"]);
+        let Some(Command::Config(c)) = press(&mut m, &cfg, &[Down, Down, Enter]) else { panic!() };
         assert_eq!(m.page(), Some(PageId::Machine), "retour à la page Machine");
         assert_eq!(c.multiface.as_deref(), Some("sd:/rusty-cpc/roms/cpc6128f.rom"));
-        assert_eq!(labels(&m, &c)[4], "Multiface II : cpc6128f.rom");
-        let Some(Command::Config(c2)) = press(&mut m, &c, &[Nav::Enter, Nav::Enter]) else { panic!() };
+        assert_eq!(value(&view(&m, &c), "Multiface II..."), "cpc6128f.rom");
+        let Some(Command::Config(c2)) = press(&mut m, &c, &[Enter, Enter]) else { panic!() };
         assert_eq!(c2.multiface, None, "retiré");
     }
 
@@ -719,48 +1317,160 @@ mod tests {
         m.open(PageId::Help);
         assert_eq!(m.page(), Some(PageId::Help));
         let l = labels(&m, &cfg);
-        assert_eq!(l.len(), HELP.len() + 1);
+        assert_eq!(l.len(), HELP.len() + 2);
         assert!(l[4].starts_with("Maj+F5"));
-        assert_eq!(press(&mut m, &cfg, &[Nav::Enter]), None, "ligne d'information");
-        assert_eq!(press(&mut m, &cfg, &[Nav::Back]), None);
+        assert_eq!(selected(&m, &cfg), "Retour", "les raccourcis sont des informations");
+        assert_eq!(press(&mut m, &cfg, &[Enter]), None);
         assert_eq!(m.page(), Some(PageId::Main), "retour à l'accueil");
         // depuis Système
-        press(&mut m, &cfg, &[Nav::Up, Nav::Enter, Nav::Down, Nav::Down, Nav::Enter]);
+        press(&mut m, &cfg, &[Up, Enter, Down, Enter]);
         assert_eq!(m.page(), Some(PageId::Help));
         // largeur : tient dans la fenêtre du menu
-        assert!(HELP.iter().all(|l| l.len() <= crate::ui::WIN_W - 2));
+        assert!(HELP.iter().all(|l| l.len() <= crate::ui::INNER));
     }
 
-    /// Vérifie : CD-MNU-004
+    /// Vérifie : CD-MNU-004, CD-MNU-001 (platine)
     #[test]
     fn commands_only() {
         let cfg = Config::default();
         let mut m = Menu::new();
         // Dossier absent : une note, pas de navigateur
         let mut empty: Vec<Box<dyn FileSystem>> = vec![Box::new(MemFs::new("sd"))];
-        let st = Status { config: &cfg, tape: TapeStatus { play: true, recording: false, motor: true, block: 1, blocks: 3, at_end: false }, message: Some("ROM absente"), layout: Layout::Fr, power_menu: false };
-        for k in [Nav::Down, Nav::Down, Nav::Enter] {
-            m.handle(k, &st, &mut Vfs { fss: &mut empty });
-        }
-        assert_eq!(m.view(&st).1[7], "Touche PLAY : enfoncee");
-        assert_eq!(m.view(&st).1[8], "Moteur : -", "pas de cassette");
+        let playing = TapeStatus { play: true, recording: false, motor: true, block: 1, blocks: 3, at_end: false };
+        let st = Status { tape: playing, message: Some("ROM absente"), layout: Layout::Fr, ..Status::new(&cfg) };
+        assert_eq!(m.view(&st).footer, "ROM absente");
+        assert!(m.view(&st).message);
+        press_st(&mut m, &st, &mut empty, &[Down, Enter, Enter, Enter]);
+        assert_eq!(m.page(), Some(PageId::Drive(0)));
+        assert!(m.view(&st).footer.contains("NotFound"));
+        // Platine sans cassette
+        m.open(PageId::Tape);
+        assert_eq!(value(&m.view(&st), "Position"), "-");
+        assert_eq!(m.view(&st).right, "vide");
+        assert_eq!(selected_st(&m, &st), "Platine (F4 : PLAY)");
+        assert_eq!(press_st(&mut m, &st, &mut empty, &[Right]), None);
+        assert_eq!(m.view(&st).footer, "Pas de cassette");
+        assert_eq!(press_st(&mut m, &st, &mut empty, &[Down, Enter]), None, "rembobiner : rien");
+        // Cassette en lecture : position, choix de la platine
         let cfg_t = Config { tape: Some("sd:/rusty-cpc/tapes/a.cdt".into()), ..cfg.clone() };
-        let st_t = Status { config: &cfg_t, ..st };
-        assert_eq!(m.view(&st_t).1[8], "Moteur : en marche, bloc 2/3");
-        let st = Status { config: &cfg, tape: st_t.tape, message: st_t.message, layout: st_t.layout, power_menu: false };
+        let st = Status { config: &cfg_t, ..st };
+        m.open(PageId::Tape);
+        let v = m.view(&st);
+        assert_eq!((value(&v, "Position"), value(&v, "Moteur"), value(&v, "Platine (F4 : PLAY)")),
+            ("bloc 2/3".into(), "en marche".into(), "< lecture >".into()));
+        assert_eq!(press_st(&mut m, &st, &mut empty, &[Right]), Some(Command::TapeRecord));
+        assert_eq!(press_st(&mut m, &st, &mut empty, &[Left]), Some(Command::TapeStop));
+        assert_eq!(press_st(&mut m, &st, &mut empty, &[Down, Enter]), Some(Command::TapeRewind));
+        // bande vierge : la lecture est sautée ; enregistrement en cours : * REC *
+        let blank_tape = Status { tape: TapeStatus::default(), ..Status::new(&cfg_t) };
+        m.open(PageId::Tape);
+        assert_eq!(value(&m.view(&blank_tape), "Position"), "vierge");
+        assert_eq!(press_st(&mut m, &blank_tape, &mut empty, &[Right]), Some(Command::TapeRecord));
+        let rec = Status { tape: TapeStatus { recording: true, motor: true, ..TapeStatus::default() }, ..Status::new(&cfg_t) };
+        assert_eq!(m.view(&rec).right, "* REC *");
+        assert_eq!(press_st(&mut m, &rec, &mut empty, &[Right]), Some(Command::TapeStop));
+        m.open(PageId::Media);
+        let v = m.view(&rec);
+        assert_eq!((value(&v, "Platine"), v.lines[6].value.as_str()), ("a.cdt".into(), "enregistrement, bloc 1/0"));
+        // agencement automatique
         let mut k = Menu::new();
-        k.handle(Nav::Down, &st, &mut Vfs { fss: &mut empty });
-        k.handle(Nav::Down, &st, &mut Vfs { fss: &mut empty });
-        k.handle(Nav::Down, &st, &mut Vfs { fss: &mut empty });
-        k.handle(Nav::Enter, &st, &mut Vfs { fss: &mut empty });
-        assert_eq!(k.view(&st).1[0], "Agencement : auto (fr)");
-        assert_eq!(m.view(&st).3, "ROM absente");
-        m.handle(Nav::Enter, &st, &mut Vfs { fss: &mut empty });
-        assert_eq!(m.page(), Some(PageId::Media));
-        assert!(m.view(&st).3.contains("NotFound"));
-        for _ in 0..7 {
-            m.handle(Nav::Down, &st, &mut Vfs { fss: &mut empty });
+        press_st(&mut k, &st, &mut empty, &[Down, Down, Down, Enter]);
+        assert_eq!(k.view(&st).lines[0].value, "< auto (fr) >");
+    }
+
+    fn selected_st(m: &Menu, st: &Status) -> String {
+        let v = m.view(st);
+        v.lines[v.selected].label.clone()
+    }
+
+    /// Vérifie : CD-MNU-006
+    #[test]
+    fn new_media_dialog() {
+        let cfg = Config::default();
+        let mut fs: Vec<Box<dyn FileSystem>> =
+            vec![Box::new(MemFs::new("sd").with("/rusty-cpc/disks/disque001.dsk", &[0]).with("/rusty-cpc/disks/jeux/x.dsk", &[0]))];
+        let st = Status::new(&cfg);
+        let mut m = Menu::new();
+        m.open(PageId::Drive(0));
+        press_st(&mut m, &st, &mut fs, &[Down, Enter]);
+        assert!(m.wants_text(), "saisie du nom");
+        let v = m.view(&st);
+        assert_eq!((v.title.as_str(), v.right.as_str()), ("Nouvelle disquette", "-> lecteur A"));
+        assert_eq!(v.lines[0].value, "[disque002_].dsk", "premier nom libre, curseur");
+        assert_eq!(value(&v, "Format"), "< DATA 178K >");
+        assert_eq!(value(&v, "Dossier"), "/disks");
+        // saisie : effacer, taper, caractère refusé, longueur bornée
+        press_st(&mut m, &st, &mut fs, &[Erase, Erase, Erase, Nav::Char('X'), Nav::Char('!'), Nav::Char('é')]);
+        assert_eq!(m.view(&st).lines[0].value, "[disqueX_].dsk");
+        press_st(&mut m, &st, &mut fs, &[Nav::Char('9'); 40]);
+        assert_eq!(m.view(&st).lines[0].value.len(), NAME_MAX + 7);
+        for _ in 0..NAME_MAX - 7 {
+            press_st(&mut m, &st, &mut fs, &[Erase]);
         }
-        assert_eq!(m.handle(Nav::Enter, &st, &mut Vfs { fss: &mut empty }), Some(Command::TapeStop));
+        // Entrée : vers « Créer » ; le format se choisit au passage
+        press_st(&mut m, &st, &mut fs, &[Enter]);
+        assert!(!m.wants_text());
+        assert_eq!(selected_st(&m, &st), "Creer et inserer en A");
+        press_st(&mut m, &st, &mut fs, &[Up, Right]);
+        assert_eq!(value(&m.view(&st), "Format"), "< SYSTEM 169K >");
+        let c = press_st(&mut m, &st, &mut fs, &[Down, Enter]);
+        assert_eq!(c, Some(Command::NewDisk(0, "sd:/rusty-cpc/disks/disqueX.dsk".into(), BlankFormat::System)));
+        assert_eq!(m.page(), Some(PageId::Drive(0)), "retour au lecteur");
+        // nom pris (casse ignorée), nom vide, extension tapée
+        press_st(&mut m, &st, &mut fs, &[Enter]); // sur « Nouvelle disquette... »
+        press_st(&mut m, &st, &mut fs, &[Erase; 9]);
+        let typed = |m: &mut Menu, fs: &mut Vec<Box<dyn FileSystem>>, s: &str| {
+            for c in s.chars() {
+                m.handle(Nav::Char(c), &st, &mut Vfs { fss: fs });
+            }
+        };
+        typed(&mut m, &mut fs, "DISQUE001");
+        assert_eq!(press_st(&mut m, &st, &mut fs, &[Enter, Enter]), None);
+        assert_eq!(m.view(&st).footer, "DISQUE001.dsk existe deja");
+        assert!(m.wants_text(), "retour à la saisie");
+        press_st(&mut m, &st, &mut fs, &[Erase; 9]);
+        assert_eq!(press_st(&mut m, &st, &mut fs, &[Enter, Enter]), None);
+        assert_eq!(m.view(&st).footer, "Nom vide");
+        typed(&mut m, &mut fs, "jeu.DSK");
+        assert_eq!(press_st(&mut m, &st, &mut fs, &[Enter, Enter]), Some(Command::NewDisk(0, "sd:/rusty-cpc/disks/jeu.dsk".into(), BlankFormat::Data)));
+        // Échap : annule
+        press_st(&mut m, &st, &mut fs, &[Enter, Back]);
+        assert_eq!(m.page(), Some(PageId::Drive(0)));
+        // depuis le navigateur : dans le dossier affiché
+        press_st(&mut m, &st, &mut fs, &[Up, Enter, Down, Down, Enter, Enter]);
+        assert_eq!(m.view(&st).lines[0].value, "[disque001_].dsk");
+        assert_eq!(value(&m.view(&st), "Dossier"), "/disks/jeux");
+        assert_eq!(press_st(&mut m, &st, &mut fs, &[Enter, Enter]), Some(Command::NewDisk(0, "sd:/rusty-cpc/disks/jeux/disque001.dsk".into(), BlankFormat::Data)));
+        // cassette : pas de format
+        m.open(PageId::Tape);
+        press_st(&mut m, &st, &mut fs, &[Down, Down, Down, Enter]);
+        let v = m.view(&st);
+        assert_eq!((v.title.as_str(), v.lines[0].value.as_str()), ("Nouvelle cassette", "[cassette001_].cdt"));
+        assert!(!v.lines.iter().any(|l| l.label == "Format"));
+        assert_eq!(press_st(&mut m, &st, &mut fs, &[Enter, Enter]), Some(Command::NewTape("sd:/rusty-cpc/tapes/cassette001.cdt".into())));
+        assert_eq!(m.page(), Some(PageId::Tape));
+    }
+
+    /// Vérifie : CD-MNU-001 (lecteur), CD-SES-011
+    #[test]
+    fn drive_page() {
+        let cfg = Config::default();
+        let mut m = Menu::new();
+        m.open(PageId::Drive(1));
+        let v = view(&m, &cfg);
+        assert_eq!((v.title.as_str(), v.right.as_str(), value(&v, "Disquette")), ("Lecteur B", "vide", "(vide)".into()));
+        assert_eq!(press(&mut m, &cfg, &[Down, Down, Down, Enter]), None, "éjecter un lecteur vide");
+        assert_eq!(view(&m, &cfg).footer, "Lecteur B deja vide");
+        assert_eq!(press(&mut m, &cfg, &[Down, Right]), None);
+        assert_eq!(view(&m, &cfg).footer, "Pas de disquette en B");
+        let cfg_b = Config { disk_b: Some("sd:/rusty-cpc/disks/Jeu.zip/Jeu (Face A).dsk".into()), ..cfg.clone() };
+        let st = Status { drives: [DriveStatus::default(), DriveStatus { modified: true, protected: false }], ..Status::new(&cfg_b) };
+        let v = m.view(&st);
+        assert_eq!((v.right.as_str(), value(&v, "Dossier"), value(&v, "Protegee en ecriture")),
+            ("modifiee", "/disks".into(), "< non >".into()), "dossier de l'archive");
+        assert_eq!(press_st(&mut m, &st, &mut fss(), &[Right]), Some(Command::ProtectDisk(1, true)));
+        assert_eq!(press_st(&mut m, &st, &mut fss(), &[Up, Enter]), Some(Command::EjectDisk(1)));
+        m.reset();
+        assert_eq!(value(&m.view(&st), "B"), "Jeu (Face A).dsk *");
     }
 }

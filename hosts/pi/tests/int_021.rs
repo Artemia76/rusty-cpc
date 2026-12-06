@@ -116,8 +116,8 @@ fn int_021_pi_loop_and_power_menu() {
     run_loop(&mut s, &mut p, Pace::Clock, Some(10));
     assert!(t.elapsed() >= Duration::from_micros(9 * 19_968), "{:?}", t.elapsed());
 
-    // F12, Systeme (haut depuis l'accueil), puis Redemarrer : Sauver, Eteindre, Redemarrer
-    for k in [F12, UP, ENTER, DOWN, DOWN, ENTER] {
+    // F12, Systeme (haut depuis l'accueil), puis Redemarrer : Sauver, Raccourcis, Eteindre, Redemarrer
+    for k in [F12, UP, ENTER, DOWN, DOWN, DOWN, ENTER] {
         p.i.0.push_back(InputEvent::KeyDown(k));
         p.i.0.push_back(InputEvent::KeyUp(k));
     }

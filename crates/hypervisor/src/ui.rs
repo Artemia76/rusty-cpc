@@ -2,6 +2,9 @@
 //! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-UI).
 
 use crate::config::Monitor;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
 use cpc_core::machine::{FB_H, FB_W};
 
 pub const COLS: usize = FB_W / 16;
@@ -70,52 +73,163 @@ pub fn dim(fb: &mut [u32]) {
     }
 }
 
-/// Contenu d'une fenêtre de menu.
-pub struct MenuView<'a> {
-    pub title: &'a str,
-    pub items: &'a [alloc::string::String],
-    pub selected: usize,
-    pub footer: &'a str,
+/// Nature d'une ligne du menu : couleur, et si la navigation s'y arrête. CD-UI-002.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    /// Action, sous-menu, navigateur ou dialogue.
+    Item,
+    /// Réglage qui défile (`< valeur >`).
+    Choice,
+    /// Saisie d'un nom.
+    Input,
+    /// Information, non sélectionnable.
+    Info,
+    /// En-tête de section, non sélectionnable.
+    Head,
+    Blank,
 }
 
-/// Fenêtre : colonnes 4 à 43, lignes 3 à 31. CD-UI-002.
-pub const WIN_COL: usize = 4;
-pub const WIN_W: usize = 40;
+impl Style {
+    pub fn selectable(self) -> bool {
+        matches!(self, Style::Item | Style::Choice | Style::Input)
+    }
+}
+
+/// Une ligne : libellé à gauche, valeur alignée à droite, `>` pour un sous-menu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub label: String,
+    pub value: String,
+    pub sub: bool,
+    pub style: Style,
+}
+
+/// Contenu d'une fenêtre de menu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct View {
+    pub title: String,
+    /// État affiché à droite du titre.
+    pub right: String,
+    pub lines: Vec<Line>,
+    pub selected: usize,
+    /// Aide de la ligne choisie, ou message.
+    pub footer: String,
+    /// Le pied est un message (blanc) et non l'aide (cyan pâle).
+    pub message: bool,
+}
+
+pub const CYAN: u32 = 0x00_00_FF_FF;
+pub const PALE: u32 = 0x00_80_FF_FF;
+
+/// Fenêtre : colonnes 2 à 45, lignes 3 à 31. CD-UI-002.
+pub const WIN_COL: usize = 2;
+pub const WIN_W: usize = 44;
 pub const WIN_ROW: usize = 3;
 pub const WIN_H: usize = 29;
-/// Lignes d'entrées visibles (titre, séparateur et pied exclus).
+/// Largeur utile (une colonne de marge de chaque côté).
+pub const INNER: usize = WIN_W - 2;
+/// Lignes visibles (titre, filets et pied exclus).
 pub const VISIBLE: usize = WIN_H - 4;
 
+/// Raccourcit au milieu avec `~` (`Batman~ce A).dsk`). CD-UI-002.
+pub fn fit(s: &str, n: usize) -> String {
+    let c: Vec<char> = s.chars().collect();
+    if c.len() <= n {
+        return s.into();
+    }
+    if n <= 3 {
+        return c[..n].iter().collect();
+    }
+    let b = (n - 1).div_ceil(2);
+    let a = n - 1 - b;
+    c[..a].iter().chain(core::iter::once(&'~')).chain(&c[c.len() - b..]).collect()
+}
+
+/// Raccourcit par la gauche avec `...` (chemins).
+pub fn fit_left(s: &str, n: usize) -> String {
+    let c: Vec<char> = s.chars().collect();
+    if c.len() <= n {
+        return s.into();
+    }
+    let keep = n.saturating_sub(3);
+    "...".chars().chain(c[c.len() - keep..].iter().copied()).take(n).collect()
+}
+
+/// Libellé (complété d'espaces) et valeur d'une ligne, sur `INNER + 1` et 1 + valeur colonnes. CD-UI-002.
+pub fn layout(l: &Line) -> (String, String) {
+    if l.style == Style::Head {
+        return (format!(" {:<w$}", l.label, w = INNER), " ".into());
+    }
+    let arrow = if l.sub { " >" } else { "" };
+    let mut v = format!("{}{arrow}", l.value);
+    let max_v = INNER.saturating_sub(l.label.chars().count().min(14) + 2);
+    if v.chars().count() > max_v {
+        v = format!("{}{arrow}", fit(&l.value, max_v.saturating_sub(arrow.len())));
+    }
+    let vl = v.chars().count();
+    let lab = fit(&l.label, INNER - if vl > 0 { vl + 1 } else { 0 });
+    let pad = INNER - lab.chars().count() - vl;
+    (format!(" {lab}{}", " ".repeat(pad)), format!("{v} "))
+}
+
+/// Filet horizontal au milieu d'une ligne de la grille.
+fn rule(fb: &mut [u32], row: usize, colour: u32) {
+    let y = row * 8 + 3;
+    fb[y * FB_W + (WIN_COL + 1) * 16..y * FB_W + (WIN_COL + WIN_W - 1) * 16].fill(colour);
+}
+
 /// Dessine le menu par-dessus l'image (déjà assombrie). CD-UI-002.
-pub fn draw_menu(fb: &mut [u32], font: Font, v: &MenuView) {
+pub fn draw_menu(fb: &mut [u32], font: Font, v: &View) {
     for r in WIN_ROW..WIN_ROW + WIN_H {
         for c in WIN_COL..WIN_COL + WIN_W {
             draw_char(fb, font, c, r, b' ', YELLOW, BLUE);
         }
     }
-    let fit = |s: &str| -> alloc::string::String { s.chars().take(WIN_W - 2).collect() };
-    draw_text(fb, font, WIN_COL + 1, WIN_ROW, &fit(v.title), WHITE, BLUE);
-    let first = v.selected.saturating_sub(VISIBLE - 1);
-    for (i, item) in v.items.iter().enumerate().skip(first).take(VISIBLE) {
+    // titre, état à droite
+    let right = fit(&v.right, INNER / 2);
+    let rn = right.chars().count();
+    let title = fit(&v.title, INNER - if rn > 0 { rn + 1 } else { 0 });
+    draw_text(fb, font, WIN_COL + 1, WIN_ROW, &title, WHITE, BLUE);
+    draw_text(fb, font, WIN_COL + WIN_W - 1 - rn, WIN_ROW, &right, CYAN, BLUE);
+    rule(fb, WIN_ROW + 1, CYAN);
+    rule(fb, WIN_ROW + WIN_H - 2, CYAN);
+    let n = v.lines.len();
+    let first = v.selected.saturating_sub(VISIBLE - 1).min(n.saturating_sub(VISIBLE));
+    for (i, l) in v.lines.iter().enumerate().skip(first).take(VISIBLE) {
         let row = WIN_ROW + 2 + i - first;
-        let text = fit(item);
-        if i == v.selected {
-            for c in WIN_COL..WIN_COL + WIN_W {
-                draw_char(fb, font, c, row, b' ', BLUE, YELLOW);
-            }
-            draw_text(fb, font, WIN_COL + 1, row, &text, BLUE, YELLOW);
-        } else {
-            draw_text(fb, font, WIN_COL + 1, row, &text, YELLOW, BLUE);
-        }
+        let on = i == v.selected;
+        let bg = if on { YELLOW } else { BLUE };
+        let fg = match (on, l.style) {
+            (true, _) => BLUE,
+            (_, Style::Head) => CYAN,
+            (_, Style::Info) => PALE,
+            _ => YELLOW,
+        };
+        let vfg = match (on, l.style) {
+            (true, _) => BLUE,
+            (_, Style::Head) => CYAN,
+            _ => WHITE,
+        };
+        let (pre, val) = layout(l);
+        draw_text(fb, font, WIN_COL, row, &pre, fg, bg);
+        draw_text(fb, font, WIN_COL + pre.chars().count(), row, &val, vfg, bg);
     }
-    draw_text(fb, font, WIN_COL + 1, WIN_ROW + WIN_H - 1, &fit(v.footer), WHITE, BLUE);
+    // plus haut, plus bas
+    if first > 0 {
+        draw_char(fb, font, WIN_COL + WIN_W - 3, WIN_ROW + 1, b'^', CYAN, BLUE);
+    }
+    if first + VISIBLE < n {
+        draw_char(fb, font, WIN_COL + WIN_W - 3, WIN_ROW + WIN_H - 2, b'v', CYAN, BLUE);
+    }
+    let fg = if v.message { WHITE } else { PALE };
+    draw_text(fb, font, WIN_COL + 1, WIN_ROW + WIN_H - 1, &fit(&v.footer, INNER), fg, BLUE);
 }
 
 /// Bandeau bref en haut de l'image (ligne 1). CD-UI-004.
 pub fn draw_banner(fb: &mut [u32], font: Font, text: &str) {
     let n = text.chars().count().min(COLS - 2);
     draw_char(fb, font, 1, 1, b' ', YELLOW, BLUE);
-    draw_text(fb, font, 2, 1, &text.chars().take(n).collect::<alloc::string::String>(), YELLOW, BLUE);
+    draw_text(fb, font, 2, 1, &text.chars().take(n).collect::<String>(), YELLOW, BLUE);
     draw_char(fb, font, 2 + n, 1, b' ', YELLOW, BLUE);
 }
 
@@ -200,12 +314,38 @@ mod tests {
         let mut fb = vec![0x00_80_40_20u32; FB_W * FB_H];
         dim(&mut fb);
         assert_eq!(fb[0], 0x00_40_20_10);
-        let items: Vec<String> = (0..40).map(|i| alloc::format!("entree {i}")).collect();
-        draw_menu(&mut fb, Font::from_os_rom(&rom), &MenuView { title: "T", items: &items, selected: 30, footer: "" });
+        let line = |i: usize| Line { label: format!("entree {i}"), value: String::new(), sub: false, style: Style::Item };
+        let v = View {
+            title: "T".into(),
+            right: "A".into(),
+            lines: (0..40).map(line).collect(),
+            selected: 30,
+            footer: String::new(),
+            message: false,
+        };
+        draw_menu(&mut fb, Font::from_os_rom(&rom), &v);
         let cell = |c: usize, r: usize| fb[r * 8 * FB_W + c * 16 + 8];
-        assert_eq!(cell(WIN_COL + 20, WIN_ROW + 1), BLUE, "fond de la fenêtre");
+        assert_eq!(cell(WIN_COL + 20, WIN_ROW + 2), BLUE, "fond de la fenêtre");
         assert_eq!(cell(WIN_COL + 20, WIN_ROW + 2 + VISIBLE - 1), YELLOW, "entrée choisie visible, en inverse");
+        assert_eq!(fb[(WIN_ROW + 1) * 8 * FB_W + 3 * FB_W + (WIN_COL + 5) * 16], CYAN, "filet sous le titre");
+        assert_eq!(fb[WIN_ROW * 8 * FB_W + (WIN_COL + WIN_W - 2) * 16], CYAN, "état à droite du titre (barre du A)");
         assert_eq!(cell(0, 0), 0x00_40_20_10, "image assombrie autour");
+    }
+
+    /// Vérifie : CD-UI-002
+    #[test]
+    fn line_layout() {
+        let l = |label: &str, value: &str, sub: bool| Line { label: label.into(), value: value.into(), sub, style: Style::Item };
+        let (pre, val) = layout(&l("Lecteur A", "jeu.dsk", true));
+        assert_eq!((pre.len() + val.len(), val.as_str()), (WIN_W, "jeu.dsk > "), "valeur alignée à droite");
+        assert!(pre.starts_with(" Lecteur A "));
+        let (pre, val) = layout(&l("Lecteur A", &"x".repeat(60), true));
+        assert_eq!(pre.len() + val.len(), WIN_W);
+        assert!(val.contains('~') && val.ends_with(" > "), "nom raccourci au milieu : {val}");
+        assert_eq!(fit("abcdefghij", 5), "ab~ij");
+        assert_eq!(fit_left("sd:/rusty-cpc/disks", 10), "...c/disks");
+        let (pre, _) = layout(&Line { label: "Bande".into(), value: String::new(), sub: false, style: Style::Head });
+        assert_eq!(pre.len(), INNER + 1);
     }
 
     /// Vérifie : CD-UI-003, CD-API-002

@@ -60,6 +60,8 @@ carte SD du Pi.
   fichier sur la fenêtre, ou `rusty-cpc jeu.dsk`.
 - **F12** ouvre le menu (machine, médias, clavier, vidéo, son), **F1** l'aide des raccourcis,
   **F10** le menu Médias, **Maj+F10** retourne la disquette.
+- Le menu Médias crée des disquettes (DATA ou SYSTEM) et des cassettes vierges ; la platine enregistre
+  (`SAVE` sur cassette, choix « enregistrement »), et la cassette est réécrite en `.cdt` à l'éjection.
 - Options de ligne de commande : `rusty-cpc --help`.
 
 ## Couches
