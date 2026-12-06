@@ -42,6 +42,8 @@ pub enum Command {
     SaveSnapshot,
     SaveConfig,
     Quit,
+    /// Redémarrer l'appareil (Pi). CD-API-006.
+    Reboot,
 }
 
 /// État de la platine cassette montré par le menu (CD-MNU-001).
@@ -64,6 +66,8 @@ pub struct Status<'a> {
     pub message: Option<&'a str>,
     /// Agencement effectif (celui de la plate-forme si le réglage est `auto`).
     pub layout: Layout,
+    /// Éteindre et Redémarrer au lieu de Quitter (Pi). CD-API-006.
+    pub power_menu: bool,
 }
 
 /// Destination d'un fichier choisi.
@@ -360,12 +364,19 @@ impl Menu {
             ),
             Page::Fixed(PageId::System) => (
                 "Systeme".into(),
-                vec![
-                    item("Sauver la configuration", Act::Cmd(Command::SaveConfig)),
-                    item("Quitter", Act::Cmd(Command::Quit)),
-                    item("Raccourcis (F1)", Act::Open(PageId::Help)),
-                    retour(),
-                ],
+                {
+                    let mut v = vec![item("Sauver la configuration", Act::Cmd(Command::SaveConfig))];
+                    // CD-API-006
+                    if st.power_menu {
+                        v.push(item("Eteindre", Act::Cmd(Command::Quit)));
+                        v.push(item("Redemarrer", Act::Cmd(Command::Reboot)));
+                    } else {
+                        v.push(item("Quitter", Act::Cmd(Command::Quit)));
+                    }
+                    v.push(item("Raccourcis (F1)", Act::Open(PageId::Help)));
+                    v.push(retour());
+                    v
+                },
             ),
             Page::Fixed(PageId::Roms) => {
                 let n = rom_slots(c.model);
@@ -540,14 +551,14 @@ mod tests {
         let mut fs = fss();
         let mut out = None;
         for &k in keys {
-            let st = Status { config: cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us };
+            let st = Status { config: cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us, power_menu: false };
             out = m.handle(k, &st, &mut Vfs { fss: &mut fs });
         }
         out
     }
 
     fn labels(m: &Menu, cfg: &Config) -> Vec<String> {
-        m.view(&Status { config: cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us }).1
+        m.view(&Status { config: cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us, power_menu: false }).1
     }
 
     /// Vérifie : CD-MNU-001
@@ -597,6 +608,30 @@ mod tests {
         assert_eq!(c, Some(Command::Config(Box::new(Config { volume: 7, ..cfg.clone() }))));
     }
 
+    /// Vérifie : CD-API-006
+    #[test]
+    fn power_menu() {
+        let cfg = Config::default();
+        let mut fs = fss();
+        let mut m = Menu::new();
+        m.open(PageId::System);
+        let st = Status { config: &cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us, power_menu: true };
+        let names: Vec<String> = m.view(&st).1;
+        assert!(names.iter().any(|n| n == "Eteindre") && names.iter().any(|n| n == "Redemarrer"), "{names:?}");
+        assert!(!names.iter().any(|n| n == "Quitter"));
+        assert_eq!(m.handle(Nav::Down, &st, &mut Vfs { fss: &mut fs }), None);
+        assert_eq!(m.handle(Nav::Enter, &st, &mut Vfs { fss: &mut fs }), Some(Command::Quit));
+        m.open(PageId::System);
+        for k in [Nav::Down, Nav::Down] {
+            m.handle(k, &st, &mut Vfs { fss: &mut fs });
+        }
+        assert_eq!(m.handle(Nav::Enter, &st, &mut Vfs { fss: &mut fs }), Some(Command::Reboot));
+        // sur PC : Quitter seulement
+        m.open(PageId::System);
+        assert!(labels(&m, &cfg).iter().any(|n| n == "Quitter"));
+        assert!(!labels(&m, &cfg).iter().any(|n| n == "Eteindre"));
+    }
+
     /// Vérifie : CD-MNU-003
     #[test]
     fn file_picker() {
@@ -604,7 +639,7 @@ mod tests {
         let mut m = Menu::new();
         press(&mut m, &cfg, &[Nav::Down, Nav::Down, Nav::Enter, Nav::Enter]);
         assert_eq!(labels(&m, &cfg), ["..", "[jeux]", "b.dsk"], "dossiers d'abord, .txt filtré");
-        assert_eq!(m.view(&Status { config: &cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us }).0, "sd:/rusty-cpc/disks");
+        assert_eq!(m.view(&Status { config: &cfg, tape: TapeStatus::default(), message: None, layout: Layout::Us, power_menu: false }).0, "sd:/rusty-cpc/disks");
         let c = press(&mut m, &cfg, &[Nav::Down, Nav::Enter, Nav::Down, Nav::Enter]);
         assert_eq!(c, Some(Command::InsertDisk(0, "sd:/rusty-cpc/disks/jeux/a.dsk".into())));
         assert_eq!(m.page(), Some(PageId::Media), "retour à la page Médias");
@@ -694,7 +729,7 @@ mod tests {
         let mut m = Menu::new();
         // Dossier absent : une note, pas de navigateur
         let mut empty: Vec<Box<dyn FileSystem>> = vec![Box::new(MemFs::new("sd"))];
-        let st = Status { config: &cfg, tape: TapeStatus { play: true, motor: true, block: 1, blocks: 3, at_end: false }, message: Some("ROM absente"), layout: Layout::Fr };
+        let st = Status { config: &cfg, tape: TapeStatus { play: true, motor: true, block: 1, blocks: 3, at_end: false }, message: Some("ROM absente"), layout: Layout::Fr, power_menu: false };
         for k in [Nav::Down, Nav::Down, Nav::Enter] {
             m.handle(k, &st, &mut Vfs { fss: &mut empty });
         }
@@ -703,7 +738,7 @@ mod tests {
         let cfg_t = Config { tape: Some("sd:/rusty-cpc/tapes/a.cdt".into()), ..cfg.clone() };
         let st_t = Status { config: &cfg_t, ..st };
         assert_eq!(m.view(&st_t).1[8], "Moteur : en marche, bloc 2/3");
-        let st = Status { config: &cfg, tape: st_t.tape, message: st_t.message, layout: st_t.layout };
+        let st = Status { config: &cfg, tape: st_t.tape, message: st_t.message, layout: st_t.layout, power_menu: false };
         let mut k = Menu::new();
         k.handle(Nav::Down, &st, &mut Vfs { fss: &mut empty });
         k.handle(Nav::Down, &st, &mut Vfs { fss: &mut empty });

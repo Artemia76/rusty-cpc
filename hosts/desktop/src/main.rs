@@ -453,7 +453,7 @@ fn run() -> Result<(), String> {
         // CD-API-004 : état de Verr Num tel que le voit SDL
         p.input.2 = Some(sdl.keyboard().mod_state().contains(sdl2::keyboard::Mod::NUMMOD));
         typist.tick(&mut s.extra_keys, s.machine.hw.frames);
-        if s.frame(&mut p) == Action::Quit {
+        if s.frame(&mut p) != Action::Continue {
             break;
         }
         frame += 1;

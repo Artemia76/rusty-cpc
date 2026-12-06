@@ -7,6 +7,7 @@ members = [
     "crates/hypervisor",
     "crates/host-common",
     "hosts/desktop",
+    "hosts/pi",
 ]
 
 [workspace.package]

@@ -1,0 +1,21 @@
+[package]
+name = "rusty-cpc-pi"
+description = "Rusty CPC sur Raspberry Pi 4 et 5, sous Linux sans bureau (DRM/KMS, ALSA, evdev)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository = "https://github.com/Artemia76/rusty-cpc"
+publish = false
+
+[dependencies]
+cpc-core = { path = "../../crates/cpc-core" }
+platform-api = { path = "../../crates/platform-api" }
+hypervisor = { path = "../../crates/hypervisor" }
+host-common = { path = "../../crates/host-common" }
+
+# Le frontal ne se compile que sous Linux (CD-PI) ; ailleurs, seules les parties pures sont testées.
+[target.'cfg(target_os = "linux")'.dependencies]
+drm = "0.15"
+alsa = "0.12"
+evdev = "0.13"
+font8x8 = { version = "0.3", default-features = false }

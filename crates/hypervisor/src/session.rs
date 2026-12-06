@@ -28,6 +28,8 @@ use platform_api::{Audio, FsError, Input, InputEvent, Platform, Video};
 pub enum Action {
     Continue,
     Quit,
+    /// Redémarrer l'appareil (Pi). CD-API-006.
+    Reboot,
 }
 
 /// Cartouche système par défaut des Plus.
@@ -453,6 +455,10 @@ impl Session {
                 self.shutdown(p);
                 return Action::Quit;
             }
+            Command::Reboot => {
+                self.shutdown(p);
+                return Action::Reboot;
+            }
         }
         Action::Continue
     }
@@ -688,11 +694,13 @@ impl Session {
                         tape: self.tape_status(),
                         message: self.message.as_deref(),
                         layout: self.keyboard.layout,
+                        power_menu: p.power_menu(),
                     };
                     let cmd = self.menu.handle(nav, &st, &mut Vfs { fss: p.filesystems() });
                     if let Some(cmd) = cmd {
-                        if self.apply(p, cmd) == Action::Quit {
-                            return Action::Quit;
+                        let action = self.apply(p, cmd);
+                        if action != Action::Continue {
+                            return action;
                         }
                     }
                 }
@@ -726,6 +734,7 @@ impl Session {
                 tape: self.tape_status(),
                 message: self.message.as_deref(),
                 layout: self.keyboard.layout,
+                power_menu: p.power_menu(),
             };
             let (title, items, selected, footer) = self.menu.view(&st);
             let font = Font::from_os_rom(self.machine.hw.mem.os_rom());
