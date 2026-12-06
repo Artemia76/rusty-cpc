@@ -4,7 +4,7 @@ Architecture : AR-HYP, AR-API, AR-DSK. Exigences : EX-HYP-001 à 006, EX-APP-001
 Spécification : SP-HYP-001 à 007.
 
 L'hyperviseur est `no_std` + `alloc` et ne parle au matériel que par `platform-api` : il est identique sur
-PC, sur Pi sous Linux et sur Pi natif. Il possède la machine émulée (`Session`) ; l'hôte ne fait
+PC et sur Pi. Il possède la machine émulée (`Session`) ; l'hôte ne fait
 qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 
 ## Contrat de plate-forme (`platform-api`)
@@ -16,6 +16,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | CD-API-005 | `Video::set_display(scale, fullscreen)` : taille de la fenêtre (×1 = 768 × 560, ×2 = 1536 × 1120) et plein écran, demandés par l'hyperviseur au démarrage et à chaque changement. Le plein écran garde les proportions de l'image (bandes noires). Une plate-forme sans fenêtre (Pi) ignore `scale` et choisit son mode plein écran (feuille de route, phases 7 et 9). | INT-013 |
 | CD-API-004 | `Input::num_lock()` : état de Verr Num de l'hôte s'il est connu (le frontal PC lit l'état des modificateurs de SDL). Sinon l'hyperviseur le suit lui-même : allumé au départ, basculé à chaque appui sur Verr Num (usage 0x53). | `keypad_num_lock` |
 | CD-API-002 | `Video::size()` vaut 768 × 560 sur toutes les cibles ; une autre taille reçoit l'image mise à l'échelle au plus proche voisin. | `output_filters` |
+| CD-API-006 | `Platform::power_menu()` : entrées « Eteindre » et « Redemarrer » sur Pi. Voir [pi-linux.md](pi-linux.md). | `menu::*` |
 
 ## Clavier (`keyboard.rs`)
 

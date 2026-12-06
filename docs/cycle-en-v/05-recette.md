@@ -29,7 +29,15 @@ Statut : ⬜ non jouée, ✅ passée, ❌ échouée.
 | REC-APP-003 | EX-APP-003 | Premier lancement sur un compte neuf, sans ROM | Fenêtre de message donnant le dossier des ROMs et les fichiers attendus ; dossiers créés aux emplacements de SP-APP-001 ; après dépôt des ROMs, le CPC démarre ; `config.ini` est dans le dossier de configuration | ⬜ |
 | REC-APP-004 | EX-APP-004 | Double-clic sur un `.dsk`, un `.cdt` et un `.zip` dans le gestionnaire de fichiers ; glisser un `.sna` sur la fenêtre | Le média est inséré (ou le snapshot restauré) et le bandeau l'indique | ⬜ |
 | REC-APP-005 | EX-APP-005 | Pousser un tag `v<version>` | Version brouillon créée sur GitHub avec tous les paquets et `SHA256SUMS` ; paquets AUR à jour (si la clé est configurée) | ✅ phase 6 (v0.1.0, v0.1.1, v0.1.2 ; AUR sauté faute de compte) |
-| REC-PLT-001 | EX-PLT-001 | Démarrer le Pi 4 avec l'image SD | Écran BASIC affiché en HDMI | ⬜ phase 9 et suivantes |
+| REC-PLT-001 | EX-PLT-001 | Démarrer un Pi 4 puis un Pi 5 avec la même carte SD, ROMs déposées | Écran BASIC en plein écran sur l'HDMI, sans message du système | ⬜ phase 7 |
+| REC-PLT-002 | EX-PLT-002, EX-PLT-007 | Écrire l'image avec Raspberry Pi Imager ; premier démarrage sans ROM ; éteindre, ouvrir `RUSTYCPC` sur un PC, y déposer les ROMs ; redémarrer | Au premier démarrage, `RUSTYCPC` occupe toute la carte, et le message des ROMs manquantes s'affiche avec la liste attendue ; après dépôt, le CPC démarre | ⬜ phase 7 |
+| REC-PLT-003 | EX-PLT-003 | Filmer l'écran et le voyant du Pi depuis la mise sous tension (6128, puis 6128+), avec `bootlog` | `Ready` (ou le menu de la cartouche) en 3 s au plus ; 2 s visées. Détail des étapes dans `bootlog` | ⬜ phase 7 |
+| REC-PLT-004 | EX-PLT-004 | Démo à défilement (Batman Forever) sur un téléviseur et sur un moniteur HDMI | Mode 50 Hz choisi (bandeau), défilement fluide, sans déchirure | ⬜ phase 7 |
+| REC-PLT-005 | EX-PLT-005 | Musique de Batman Forever plusieurs minutes, sur l'HDMI puis sur le jack du Pi 4 | Son continu, sans craquement | ⬜ phase 7 |
+| REC-PLT-006 | EX-PLT-006 | Clavier USB (dont un clavier mécanique QMK) et manette USB, branchés avant puis pendant le fonctionnement ; F12, menus, saisie AZERTY | Touches, raccourcis et manette répondent comme sur PC | ⬜ phase 7 |
+| REC-PLT-007 | EX-PLT-007 | Couper le courant pendant l'écriture d'une disquette (`SAVE` en boucle), puis redémarrer ; relire la partition sur un PC | Le Pi redémarre normalement ; la disquette est dans son ancien ou son nouvel état, jamais abîmée | ⬜ phase 7 |
+| REC-PLT-008 | EX-PLT-008 | Menu Systeme : « Redemarrer », puis « Eteindre » après avoir modifié une disquette | Le Pi redémarre, puis s'éteint (voyant vert éteint) ; la disquette modifiée est enregistrée | ⬜ phase 7 |
+| REC-NET-004 | EX-NET-004, EX-NET-005 | Déposer `wifi.txt` sur `RUSTYCPC`, démarrer, attendre 30 s | Le Pi obtient une adresse (vérification de base ; le réseau complet est en phase 10) | ⬜ phase 7 |
 
 _Les autres procédures sont ajoutées au démarrage de la phase qui les concerne._
 

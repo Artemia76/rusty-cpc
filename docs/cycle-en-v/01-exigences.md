@@ -6,13 +6,23 @@ Priorité : **M** (obligatoire), **S** (souhaitable), **C** (confort).
 
 | ID | Exigence | Prio | Recette |
 |---|---|---|---|
-| EX-PLT-001 | Le système démarre sur un Raspberry Pi 4 (64 bits) depuis une carte SD, sans Linux. | M | REC-PLT-001 |
-| EX-PLT-002 | Le système est installable par simple écriture d'une image sur carte SD (dd, Raspberry Pi Imager). | M | REC-PLT-002 |
-| EX-PLT-003 | L'émulateur est prêt (écran BASIC) en moins de 5 s après la mise sous tension. | S | REC-PLT-003 |
+| EX-PLT-001 | Le système démarre sur un Raspberry Pi 4 ou un Raspberry Pi 5 (64 bits) depuis une carte SD, directement sur l'émulateur : un Linux minimal sans bureau, invisible pour l'utilisateur, lance l'émulateur en plein écran comme seul programme. | M | REC-PLT-001 |
+| EX-PLT-002 | Le système est installable par simple écriture d'une image sur carte SD (dd, Raspberry Pi Imager). La même image sert pour le Pi 4 et le Pi 5. | M | REC-PLT-002 |
+| EX-PLT-003 | Comme sur le CPC d'origine, l'écran BASIC (ou le menu de la cartouche sur les Plus) apparaît en 3 s au plus après la mise sous tension ; l'objectif est 2 s. | M | REC-PLT-003 |
 | EX-PLT-004 | La sortie vidéo est en HDMI à 50 Hz, et l'image reste fluide, sans déchirure. | M | REC-PLT-004 |
-| EX-PLT-005 | Le son sort par HDMI ou par le jack 3,5 mm, sans craquement. | M | REC-PLT-005 |
-| EX-PLT-006 | Un clavier USB et une manette USB sont pris en charge. | M | REC-PLT-006 |
-| EX-PLT-007 | Étape intermédiaire : l'application tourne sur un Raspberry Pi 4 sous Raspberry Pi OS Lite (sans bureau), démarre directement sur l'émulateur, en plein écran. | S | REC-PLT-007 |
+| EX-PLT-005 | Le son sort par HDMI, ou par le jack 3,5 mm sur le Pi 4, sans craquement. | M | REC-PLT-005 |
+| EX-PLT-006 | Un clavier USB (y compris un clavier mécanique programmable) et une manette USB sont pris en charge. | M | REC-PLT-006 |
+| EX-PLT-007 | Les médias (ROMs, disquettes, cassettes, cartouches, snapshots) et la configuration sont sur une partition de la carte SD lisible et modifiable depuis n'importe quel PC (FAT32). Une coupure de courant n'abîme ni le système ni cette partition au-delà du fichier en cours d'écriture. | M | REC-PLT-007 |
+| EX-PLT-008 | Le menu propose d'éteindre et de redémarrer le Pi proprement. | M | REC-PLT-008 |
+
+## Boîtier (EX-BOX, phase 9)
+
+| ID | Exigence | Prio | Recette |
+|---|---|---|---|
+| EX-BOX-001 | Un vrai clavier de CPC, ou un clavier mécanique câblé comme lui (matrice 10 × 8), se branche sur le GPIO du Pi. | S | REC-BOX-001 |
+| EX-BOX-002 | Des boutons sur le GPIO éteignent proprement le Pi et font un reset du CPC. | S | REC-BOX-002 |
+| EX-BOX-003 | Des voyants sur le GPIO montrent l'alimentation, l'activité de la disquette et le moteur de la cassette. | C | REC-BOX-003 |
+| EX-BOX-004 | Un joystick d'époque (prise DB9) se branche sur le GPIO. | C | REC-BOX-004 |
 
 ## Application PC (EX-APP)
 
@@ -54,19 +64,29 @@ Priorité : **M** (obligatoire), **S** (souhaitable), **C** (confort).
 
 ## Réseau et stockage (EX-NET)
 
+Sur PC comme sur Pi, le réseau vient de Linux (ou de l'OS du PC) : l'émulateur n'a pas de pile réseau propre.
+
 | ID | Exigence | Prio | Recette |
 |---|---|---|---|
-| EX-NET-001 | Les fichiers peuvent être lus sur la carte SD (FAT32). | M | REC-NET-001 |
-| EX-NET-002 | Les fichiers peuvent être récupérés par Ethernet, en HTTP et en TFTP. | M | REC-NET-002 |
-| EX-NET-003 | Les fichiers peuvent être récupérés sur des partages SMB2 et NFSv3. | S | REC-NET-003 |
-| EX-NET-004 | Le réseau fonctionne en Wi-Fi (WPA2). | C | REC-NET-004 |
+| EX-NET-001 | Les fichiers peuvent être lus et écrits sur la carte SD (FAT32). | M | REC-NET-001 |
+| EX-NET-002 | Les fichiers peuvent être récupérés par le réseau local, en HTTP. | S | REC-NET-002 |
+| EX-NET-003 | Les fichiers peuvent être récupérés sur des partages SMB2 et NFSv3. | C | REC-NET-003 |
+| EX-NET-004 | Le Pi se connecte en Ethernet ou en Wi-Fi (WPA2), réglé par un fichier de la carte SD puis depuis le menu. | S | REC-NET-004 |
 | EX-NET-005 | L'adresse IP est obtenue par DHCP ou configurée en statique. | M | REC-NET-005 |
+
+## Carte M4 (EX-M4, phase 10)
+
+| ID | Exigence | Prio | Recette |
+|---|---|---|---|
+| EX-M4-001 | La carte M4 est émulée avec sa ROM (fournie par l'utilisateur) : ses commandes RSX (`\|CD`, `\|DIR`, `\|ERA`…) agissent sur les fichiers de la carte SD. | S | REC-M4-001 |
+| EX-M4-002 | Comme la carte M4, l'émulateur reçoit et envoie des fichiers sur le réseau local (interface web, protocole de l'outil `cpcxfer`). | S | REC-M4-002 |
+| EX-M4-003 | Les fonctions réseau de la ROM M4 (téléchargement HTTP, sockets) passent par le réseau de l'hôte. | C | REC-M4-003 |
 
 ## Contraintes (EX-CTR)
 
 | ID | Contrainte |
 |---|---|
-| EX-CTR-001 | Le code est en Rust, plus de l'assembleur AArch64 pour le démarrage. |
+| EX-CTR-001 | Le code est en Rust. Sur Pi, le système sous l'émulateur est un Linux minimal construit avec Buildroot (noyau du dépôt Raspberry Pi, BusyBox), sans bureau. |
 | EX-CTR-002 | Aucune ROM ni aucun média protégé n'est distribué avec le projet. |
 | EX-CTR-003 | L'émulateur et l'hyperviseur sont testables sur PC, sans Raspberry Pi. |
-| EX-CTR-004 | L'émulation et l'hyperviseur sont communs à toutes les cibles (PC, Pi sous Linux, Pi natif) : seule la couche `platform-api` change. |
+| EX-CTR-004 | L'émulation et l'hyperviseur sont communs à toutes les cibles (PC et Pi) : seule la couche `platform-api` change. |

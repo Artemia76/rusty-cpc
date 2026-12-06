@@ -100,4 +100,21 @@ Conception : [04-conception/clavier-desktop.md](04-conception/clavier-desktop.md
 | SP-APP-005 | Paquets : Windows, programme d'installation (par utilisateur par défaut, raccourci, associations de fichiers en option, désinstallation) et archive portable ; macOS, image disque contenant `Rusty CPC.app` (Intel et Apple Silicon) ; Linux, `.deb` (amd64, arm64) et AppImage (x86_64, aarch64) avec lanceur, icône et types de fichiers ; Arch Linux, `rusty-cpc` (compilé) et `rusty-cpc-bin` (binaire) sur l'AUR. Aucun paquet ne contient de ROM (EX-CTR-002). | EX-APP-001 | REC-APP-001, REC-APP-002 |
 | SP-APP-006 | Un tag `v<version>` poussé sur GitHub produit tous les paquets, leurs sommes SHA-256 et une version brouillon de la page des versions, publiée à la main ; à sa publication, les paquets AUR sont mis à jour si la clé d'accès est configurée. Les tests tournent sous Linux, Windows et macOS à chaque envoi. | EX-APP-005 | REC-APP-005 |
 
-_Les sections réseau et noyau seront détaillées au démarrage des phases correspondantes._
+## Raspberry Pi (SP-PI)
+
+Conception : [04-conception/pi-linux.md](04-conception/pi-linux.md) (CD-PI).
+
+| ID | Spécification | Exigence | Test |
+|---|---|---|---|
+| SP-PI-001 | Une seule image `rusty-cpc-<version>-pi.img.xz` démarre le Pi 4 et le Pi 5. Elle a trois partitions : `boot` (FAT32 : firmware, noyau, arbres de périphériques, `config.txt`, `cmdline.txt`), le système en lecture seule (squashfs) et `RUSTYCPC` (FAT32). | EX-PLT-001, EX-PLT-002 | REC-PLT-001, REC-PLT-002 |
+| SP-PI-002 | `RUSTYCPC` est le dossier `sd:/rusty-cpc/` de l'hyperviseur : `roms/`, `disks/`, `tapes/`, `cartridges/`, `snapshots/`, `screenshots/`, `config.ini`, et `wifi.txt` (réseau Wi-Fi et mot de passe). Au premier démarrage, elle s'agrandit pour occuper toute la carte, ses dossiers sont créés et `roms/LISEZMOI.txt` liste les ROMs attendues (comme sur PC, SP-APP-003). | EX-PLT-007 | REC-PLT-002, REC-PLT-007 |
+| SP-PI-003 | Le noyau lance directement `rusty-init` (PID 1), qui monte `RUSTYCPC` puis lance l'émulateur sans attendre le réseau ; l'écran BASIC (ou le menu de la cartouche) apparaît en 3 s au plus après la mise sous tension, 2 s visées. Aucun message du firmware ni du noyau ne s'affiche. | EX-PLT-001, EX-PLT-003 | REC-PLT-003 |
+| SP-PI-004 | La sortie HDMI passe en 50 Hz (720p50, sinon 1080p50, sinon 576p50) ; l'image est présentée une fois par trame, synchronisée sur le balayage de l'écran. Sans mode à 50 Hz, l'écran garde son mode préféré et la cadence suit l'horloge, comme sur PC ; le bandeau le signale au démarrage. | EX-PLT-004 | REC-PLT-004 |
+| SP-PI-005 | Le son sort à 48 kHz sur l'HDMI, ou sur le jack du Pi 4 si `[audio] output=jack` ; la réserve et la compensation de dérive sont celles du PC (SP-AUD-003). | EX-PLT-005 | REC-PLT-005 |
+| SP-PI-006 | Les claviers et manettes USB sont reconnus à chaud. Les touches ont les mêmes codes positionnels que sur PC (usage HID), donc les mêmes agencements, raccourcis et menus (SP-HYP-004, SP-HYP-007). | EX-PLT-006 | REC-PLT-006 |
+| SP-PI-007 | Chaque fichier écrit sur `RUSTYCPC` (disquette, snapshot, configuration, capture) est écrit dans un fichier temporaire, vidé sur la carte (`fsync`), puis renommé : une coupure de courant laisse l'ancienne ou la nouvelle version. Le système, en lecture seule, n'est jamais modifié. | EX-PLT-007 | REC-PLT-007 |
+| SP-PI-008 | Sur Pi, l'entrée « Quitter » du menu devient « Éteindre » et « Redémarrer » : les médias modifiés sont réécrits, la carte est vidée, puis le Pi s'éteint ou redémarre. | EX-PLT-008 | REC-PLT-008 |
+| SP-PI-009 | Si `wifi.txt` existe, le Pi se connecte au Wi-Fi en arrière-plan ; Ethernet et Wi-Fi obtiennent leur adresse par DHCP. Le réseau ne retarde pas le démarrage. | EX-NET-004, EX-NET-005 | REC-NET-004 |
+| SP-PI-010 | Une erreur qui empêche de démarrer (ROM manquante…) s'affiche à l'écran, avec le contenu de `roms/LISEZMOI.txt` ; une touche éteint le Pi. | EX-PLT-007 | REC-PLT-002 |
+
+_Les sections boîtier (SP-BOX) et carte M4 (SP-M4) seront détaillées au démarrage des phases 9 et 10._
