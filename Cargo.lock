@@ -108,14 +108,14 @@ dependencies = [
 
 [[package]]
 name = "cpc-core"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "cpc-formats",
 ]
 
 [[package]]
 name = "cpc-formats"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "miniz_oxide 0.8.9",
 ]
@@ -265,7 +265,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "host-common"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "cpc-core",
  "cpc-formats",
@@ -276,7 +276,7 @@ dependencies = [
 
 [[package]]
 name = "hypervisor"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "cpc-core",
  "cpc-formats",
@@ -373,7 +373,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "platform-api"
-version = "0.1.2"
+version = "0.2.0"
 
 [[package]]
 name = "png"
@@ -437,7 +437,7 @@ dependencies = [
 
 [[package]]
 name = "rusty-cpc"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "cpc-core",
  "cpc-formats",
@@ -451,7 +451,7 @@ dependencies = [
 
 [[package]]
 name = "rusty-cpc-pi"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "alsa",
  "cpc-core",
