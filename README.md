@@ -3,8 +3,8 @@
 <p align="center"><img src="assets/logo/rusty-cpc-logo.png" alt="Logo de Rusty CPC" width="320"></p>
 
 Une émulation exacte des Amstrad CPC464, CPC664, CPC6128, 464+ et 6128+, en application pour
-Windows, macOS et Linux, et bientôt en image SD pour Raspberry Pi 4 et 5 qui démarre directement sur le
-CPC, comme à l'époque (en cours : voir la [feuille de route](docs/feuille-de-route.md)).
+Windows, macOS et Linux, et en image SD pour Raspberry Pi 4 et 5 qui démarre directement sur le CPC,
+comme à l'époque. La suite est décrite dans la [feuille de route](docs/feuille-de-route.md).
 
 ## Installation
 
@@ -18,6 +18,12 @@ Les paquets de chaque version sont sur la page
 | Debian, Ubuntu, Raspberry Pi OS | `rusty-cpc_<version>-1_amd64.deb` ou `_arm64.deb` : `sudo apt install ./rusty-cpc_….deb` |
 | Autres Linux | `rusty-cpc-<version>-x86_64.AppImage` ou `-aarch64.AppImage` : rendre exécutable et lancer |
 | Arch Linux | PKGBUILD du dépôt (voir ci-dessous), ou l'AppImage |
+| Raspberry Pi 4 et 5 (carte SD) | `rusty-cpc-<version>-pi.img.xz` : voir ci-dessous |
+
+**Raspberry Pi** : écrire l'image sur une carte SD avec Raspberry Pi Imager (choix d'une image
+personnalisée). Remettre la carte dans le PC : la partition `RUSTYCPC` s'ouvre sur tout système ;
+déposer les ROMs dans `roms/` en suivant `LISEZMOI.txt`, avant le premier démarrage ou après. Le Pi
+démarre alors directement sur le CPC ; F12 ouvre le même menu que sur PC, avec « Éteindre ».
 
 **Arch Linux** : les paquets AUR `rusty-cpc` et `rusty-cpc-bin` ne sont pas encore publiés (création
 de compte AUR suspendue). En attendant, leurs PKGBUILD s'installent depuis le dépôt, par pacman :
@@ -58,7 +64,7 @@ carte SD du Pi.
 
 - Ouvrir un jeu : double-clic sur un `.dsk`, `.cdt`, `.tzx`, `.sna`, `.cpr` ou `.zip`, glisser le
   fichier sur la fenêtre, ou `rusty-cpc jeu.dsk`.
-- **F12** ouvre le menu (machine, médias, clavier, vidéo, son), **F1** l'aide des raccourcis,
+- **F12** ouvre le menu (médias, machine, clavier, vidéo, son, système), **F1** l'aide des raccourcis,
   **F10** le menu Médias, **Maj+F10** retourne la disquette.
 - Le menu Médias crée des disquettes (DATA ou SYSTEM) et des cassettes vierges ; la platine enregistre
   (`SAVE` sur cassette, choix « enregistrement »), et la cassette est réécrite en `.cdt` à l'éjection.
@@ -68,8 +74,8 @@ carte SD du Pi.
 
 | Couche | Emplacement | Rôle |
 |---|---|---|
-| Hyperviseur | `crates/hypervisor/` | Menus de pause, configuration machine, clavier, vidéo, sources de fichiers réseau et SD |
-| Émulateur | `crates/cpc-core/`, `crates/cpc-formats/` | Z80, Gate Array, CRTC, PPI, PSG, FDC, ASIC Plus ; formats DSK, CDT, SNA, CPR |
+| Hyperviseur | `crates/hypervisor/` | Menu de pause F12, configuration machine, clavier, vidéo, navigateur de médias, création de disquettes et cassettes |
+| Émulateur | `crates/cpc-core/`, `crates/cpc-formats/` | Z80, Gate Array, CRTC, PPI, PSG, FDC, ASIC Plus ; formats DSK/EDSK, CDT/TZX (lecture et enregistrement), SNA, CPR, ZIP |
 | Contrat | `crates/platform-api/` | Traits qui découplent les couches |
 | Frontal PC | `hosts/desktop/` | Application PC (SDL2) |
 | Frontal Pi | `hosts/pi/` | Pi sous Linux sans bureau (DRM/KMS, ALSA, evdev) |
