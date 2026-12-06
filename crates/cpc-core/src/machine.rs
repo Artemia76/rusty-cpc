@@ -161,7 +161,7 @@ impl Hardware {
         self.hpos += 1;
         self.psg.tick_us();
         let motor = self.ppi.cassette_motor();
-        self.tape.tick_us(motor);
+        self.tape.tick_us(motor, self.ppi.c & 0x20 != 0);
         // CD-TAP-005 : lecture (port B bit 7) ou écriture (port C bit 5), moteur en marche
         let heard = self.tape_sound
             && motor

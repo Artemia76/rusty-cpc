@@ -28,6 +28,8 @@ struct Gen {
     level: bool,
     /// Le signal est dans une pause (aucune impulsion à terminer).
     paused: bool,
+    /// Dans un groupe (0x21) : `Some(déjà compté)`. Un groupe compte pour un seul bloc. CD-FMT-017.
+    group: Option<bool>,
 }
 
 impl Gen {
@@ -85,6 +87,11 @@ impl Gen {
     }
 
     fn block_start(&mut self) {
+        match self.group {
+            Some(true) => return,
+            Some(false) => self.group = Some(true),
+            None => {}
+        }
         self.img.blocks.push(self.img.pulses.len());
     }
 }
@@ -128,7 +135,7 @@ pub fn parse(d: &[u8]) -> Result<TapeImage, FormatError> {
     if major != 1 {
         return Err(FormatError::Unsupported(major));
     }
-    let mut g = Gen { img: TapeImage::default(), level: false, paused: true };
+    let mut g = Gen { img: TapeImage::default(), level: false, paused: true, group: None };
     let mut loop_stack: Vec<(usize, u32)> = Vec::new();
     while r.p < d.len() {
         let id = r.u8()?;
@@ -230,11 +237,17 @@ pub fn parse(d: &[u8]) -> Result<TapeImage, FormatError> {
                 let level = r.u8()? != 0;
                 g.level = level;
             }
-            0x21 | 0x30 => {
+            0x21 => {
+                let n = r.u8()? as usize;
+                r.bytes(n)?;
+                g.group = Some(false);
+            }
+            0x22 => g.group = None,
+            0x30 => {
                 let n = r.u8()? as usize;
                 r.bytes(n)?;
             }
-            0x22 | 0x27 => {}
+            0x27 => {}
             0x23 => {
                 r.bytes(2)?;
             }
@@ -271,6 +284,95 @@ pub fn parse(d: &[u8]) -> Result<TapeImage, FormatError> {
         }
     }
     Ok(g.img)
+}
+
+/// Suites d'impulsions en cours d'écriture (blocs 0x13).
+struct Writer {
+    out: Vec<u8>,
+    seq: Vec<u16>,
+    /// Niveau de la première et de la dernière impulsion de la suite.
+    first: bool,
+    last: bool,
+}
+
+impl Writer {
+    fn flush(&mut self) {
+        if self.seq.is_empty() {
+            return;
+        }
+        // 0x2B : niveau d'avant la suite, le premier front donne celui de la première impulsion
+        self.out.extend_from_slice(&[0x2B, 1, 0, 0, 0, !self.first as u8, 0x13, self.seq.len() as u8]);
+        for t in self.seq.drain(..) {
+            self.out.extend_from_slice(&t.to_le_bytes());
+        }
+    }
+
+    fn pulse(&mut self, t: u32, level: bool) {
+        if t == 0 {
+            return;
+        }
+        if t > u16::MAX as u32 {
+            // niveau maintenu longtemps : enregistrement direct (0x15) de n échantillons égaux
+            self.flush();
+            let n = t.div_ceil(u16::MAX as u32);
+            let tps = (t + n / 2) / n;
+            let bytes = n.div_ceil(8) as usize;
+            let used = ((n - 1) % 8 + 1) as u8;
+            let fill = if level { 0xFF } else { 0x00 };
+            self.out.extend_from_slice(&[0x15, tps as u8, (tps >> 8) as u8, 0, 0, used]);
+            self.out.extend_from_slice(&[bytes as u8, (bytes >> 8) as u8, (bytes >> 16) as u8]);
+            self.out.extend(core::iter::repeat_n(fill, bytes));
+            return;
+        }
+        if !self.seq.is_empty() && level == self.last {
+            self.flush();
+        }
+        if self.seq.is_empty() {
+            self.first = level;
+        }
+        self.seq.push(t as u16);
+        self.last = level;
+        if self.seq.len() == 255 {
+            self.flush();
+        }
+    }
+}
+
+/// Écrit une cassette en TZX 1.20 : chaque bloc de l'image est un groupe (0x21 à 0x22) de suites
+/// d'impulsions (0x13, niveau fixé par 0x2B), un niveau tenu plus de 65 535 T en enregistrement
+/// direct (0x15), un arrêt de la bande en pause nulle (0x20). `parse` relit le même signal. CD-FMT-017.
+pub fn write(img: &TapeImage) -> Vec<u8> {
+    let mut w = Writer { out: b"ZXTape!\x1A\x01\x14".to_vec(), seq: Vec::new(), first: false, last: false };
+    let mut blocks = img.blocks.iter().copied().peekable();
+    let mut n = 0usize;
+    for (i, p) in img.pulses.iter().enumerate() {
+        let mut start = false;
+        while blocks.peek().is_some_and(|&b| b <= i) {
+            blocks.next();
+            start = true;
+        }
+        if start {
+            w.flush();
+            if n > 0 {
+                w.out.push(0x22);
+            }
+            n += 1;
+            let name = alloc::format!("Bloc {n}");
+            w.out.extend_from_slice(&[0x21, name.len() as u8]);
+            w.out.extend_from_slice(name.as_bytes());
+        }
+        if p.stop {
+            w.flush();
+            w.out.extend_from_slice(&[0x20, 0, 0]);
+        } else {
+            w.pulse(p.t, p.level);
+        }
+    }
+    w.flush();
+    if n > 0 {
+        w.out.push(0x22);
+    }
+    w.out
 }
 
 #[cfg(test)]
@@ -384,6 +486,40 @@ mod tests {
         assert_eq!(p.pulses.len(), 1);
         assert_eq!(p.pulses[0].t, 7);
         assert_eq!(parse(&tzx(&[0x99])), Err(FormatError::Unsupported(0x99)));
+    }
+
+    /// Signal comparable : impulsions de même niveau fusionnées.
+    fn signal(img: &TapeImage) -> Vec<(u32, bool, bool)> {
+        let mut v: Vec<(u32, bool, bool)> = Vec::new();
+        for p in &img.pulses {
+            match v.last_mut() {
+                Some(l) if !p.stop && !l.2 && l.1 == p.level => l.0 += p.t,
+                _ => v.push((p.t, p.level, p.stop)),
+            }
+        }
+        v
+    }
+
+    /// Vérifie : CD-FMT-017
+    #[test]
+    fn write_roundtrip() {
+        let p = |t: u32, level: bool| Pulse { t, level, stop: false };
+        // bloc 1 : niveau bas tenu 1 s puis 600 fronts ; bloc 2 : niveau haut, arrêt, deux impulsions hautes de suite
+        let mut pulses = vec![p(3_500_000, false)];
+        pulses.extend((0..600).map(|i| p(1000 + i, i % 2 == 0)));
+        let b2 = pulses.len();
+        pulses.extend([p(70_000, true), Pulse { t: 0, level: true, stop: true }, p(500, true), p(800, true), p(300, false)]);
+        let img = TapeImage { pulses, blocks: vec![0, b2] };
+        let back = parse(&write(&img)).unwrap();
+        assert_eq!(back.blocks.len(), 2, "un groupe par bloc");
+        let (a, b) = (signal(&img), signal(&back));
+        assert_eq!(a.len(), b.len());
+        for (x, y) in a.iter().zip(&b) {
+            assert_eq!((x.1, x.2), (y.1, y.2));
+            assert!(x.0.abs_diff(y.0) <= 30, "{x:?} / {y:?}");
+        }
+        assert_eq!(b[1..601], a[1..601], "impulsions courtes exactes");
+        assert!(parse(&write(&TapeImage::default())).unwrap().pulses.is_empty(), "bande vierge : en-tête seul");
     }
 
     /// Vérifie : CD-FMT-016

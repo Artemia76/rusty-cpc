@@ -29,6 +29,7 @@ La ligne TC n'est pas câblée sur le CPC : une lecture ou une écriture s'arrê
 | CD-TAP-002 | Conversion de temps : 1 µs du CPC = 3,5 T-states Spectrum. On compte en demi-T-states (7 par µs), pour une précision exacte et sans dérive. | `pulse_timing_exact` |
 | CD-TAP-003 | Le niveau courant est lu sur le PPI port B bit 7. | INT-005 |
 | CD-TAP-005 | Son de la cassette (464, profil `tape_sound`) : pendant que le moteur tourne, le niveau numérisé lu (port B bit 7), ou le niveau écrit (port C bit 5), est envoyé à l'entrée « diaphonie » du PSG (CD-PSG-009). Origine : dans la platine du 464, le comparateur de lecture (IC302 LA6324, broche 8) et l'ampli d'enregistrement partagent la puce et l'alimentation du tampon audio (IC302 broches 12-14) placé avant le volume VR301 et l'ampli LA4140 ; la carte mère ne mélange aucun signal cassette au son (R114-R116 : voies A, B, C seules). Niveau réel non documenté : choisi faible, à valider à l'oreille (REC-EMU-006). | `tape_crosstalk` |
+| CD-TAP-006 | Enregistrement (touches REC et PLAY) : la bande est effacée après la position courante (pas de réenregistrement partiel), puis chaque marche du moteur ouvre un bloc ; le niveau écrit par le CPC (port C bit 5) est mesuré à la µs et chaque niveau tenu devient une impulsion (µs × 3,5 = T-states Spectrum, la demi-T restante reportée sur la suivante). Moteur arrêté : la bande ne défile pas, rien n'est enregistré. STOP, PLAY seule ou le rembobinage terminent l'enregistrement. PLAY est sans effet sur une bande vierge. | `records_written_levels`, SYS-MED-006 |
 | CD-TAP-004 | Commandes : play, stop, rembobinage au début ou à un bloc, position (index du bloc). | `rewind_to_block` |
 
 ## Machine et snapshots
@@ -47,5 +48,6 @@ La ligne TC n'est pas câblée sur le CPC : une lecture ou une écriture s'arrê
 | SYS-MED-001 | 6128 et disque DATA vierge : `SAVE "TEST"`, `CAT` qui liste TEST.BAS, `NEW`, `LOAD "TEST"`, `LIST` qui affiche le programme. Le disque éjecté puis relu en EDSK contient le fichier. |
 | SYS-MED-002 | 464 et cassette Sapiens : `RUN"`, une touche, puis le chargement va jusqu'au démarrage du jeu (l'écran sort du BASIC). Ignoré si le fichier est absent. |
 | SYS-MED-005 | 464 et cassette protégée Speedlock 2 (Never Ending Story) : `RUN"`, une touche, puis le chargeur rapide lit tous ses blocs (le moteur tourne jusqu'à la fin de la bande, sans retour au BASIC). Ignoré si le fichier est absent. |
+| SYS-MED-006 | 464 et cassette vierge : `SAVE"t"`, REC + PLAY à l'invite, une touche ; la bande enregistrée est écrite en CDT (CD-FMT-017), relue par `parse`, puis `LOAD"t"` et `LIST` redonnent le programme. |
 | SYS-MED-004 | Jeux du commerce sur disquette (Sorcery, Chip's Challenge) sur 6128 : après `RUN"`, le jeu quitte le BASIC sans message d'erreur disque. Ignoré si les fichiers sont absents. |
 | SYS-MED-003 | Snapshot : un programme BASIC est sauvegardé en SNA puis restauré dans une machine neuve, et `LIST` l'affiche. |

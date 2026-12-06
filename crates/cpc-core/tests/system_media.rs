@@ -1,5 +1,6 @@
 //! Tests système des médias (SYS-MED-001 à 005) avec les ROMs réelles de `media/`.
-//! Vérifie : SP-MED-001 (disquette, SYS-MED-001 et 004), SP-MED-002 (cassette), SP-MED-003 (snapshots).
+//! Vérifie : SP-MED-001 (disquette, SYS-MED-001 et 004), SP-MED-002 (cassette, SYS-MED-002, 005 et 006),
+//! SP-MED-003 (snapshots).
 
 mod common;
 
@@ -155,4 +156,66 @@ fn sys_med_005_speedlock_tape() {
         screen.join("\n")
     );
     assert!(!screen.iter().any(|l| l.contains("Ready")), "retour au BASIC :\n{}", screen.join("\n"));
+}
+
+/// Fait tourner la machine jusqu'à ce que l'écran montre `text` (au plus `max` trames).
+fn wait_for(m: &mut cpc_core::machine::Machine, text: &str, max: usize) {
+    for _ in 0..max {
+        if screen_has(m, |l| l.contains(text)) {
+            return;
+        }
+        m.run_frame();
+    }
+    panic!("{text:?} absent après {max} trames :\n{}", m.screen_text().join("\n"));
+}
+
+/// SYS-MED-006 — SAVE sur une cassette vierge (REC + PLAY) sur 464, écriture en CDT, relecture
+/// du fichier, puis LOAD du programme. CD-TAP-006, CD-FMT-017.
+#[test]
+fn sys_med_006_tape_record() {
+    let Some(mut m) = boot(Model::Cpc464) else { return };
+    m.insert_tape(cpc_formats::tzx::TapeImage::default());
+    assert!(!m.hw.tape.is_playing(), "bande vierge : PLAY sans effet");
+    enter_line(&mut m, "10 print \"enregistre\"");
+    type_text(&mut m, "save\"t\"\n");
+    wait_for(&mut m, "Press REC and PLAY", 100);
+    for _ in 0..25 {
+        m.run_frame();
+    }
+    m.hw.tape.record();
+    type_text(&mut m, " ");
+    wait_ready(&mut m, 3000);
+    assert!(m.hw.tape.is_modified());
+    m.hw.tape.stop();
+    let cdt = cpc_formats::tzx::write(m.hw.tape.save_image());
+    assert!(m.hw.tape.block_count() >= 2, "en-tête et données : {} blocs", m.hw.tape.block_count());
+
+    command(&mut m, "new", 50);
+    m.insert_tape(cpc_formats::tzx::parse(&cdt).unwrap());
+    type_text(&mut m, "load\"t\"\n");
+    wait_for(&mut m, "Press PLAY", 100);
+    for _ in 0..25 {
+        m.run_frame();
+    }
+    type_text(&mut m, " ");
+    wait_ready(&mut m, 3000);
+    command(&mut m, "list", 50);
+    assert!(
+        screen_has(&m, |l| l == "10 PRINT \"enregistre\""),
+        "programme non relu depuis la cassette :\n{}",
+        m.screen_text().join("\n")
+    );
+}
+
+/// Attend que le moteur de la cassette tourne puis s'arrête, et « Ready » en dernière ligne.
+fn wait_ready(m: &mut cpc_core::machine::Machine, max: usize) {
+    let mut started = false;
+    for _ in 0..max {
+        started |= m.hw.ppi.cassette_motor();
+        if started && !m.hw.ppi.cassette_motor() && common::last_line(m) == "Ready" {
+            return;
+        }
+        m.run_frame();
+    }
+    panic!("pas de Ready après la cassette ({max} trames) :\n{}", m.screen_text().join("\n"));
 }

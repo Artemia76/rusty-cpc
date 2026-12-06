@@ -25,8 +25,10 @@ Le fichier est compilé en une liste d'impulsions `(durée en T-states Spectrum 
 | CD-FMT-012 | Bloc 0x11 (turbo) : paramètres explicites, nombre de bits utiles dans le dernier octet, longueur sur 24 bits. | `turbo_block_pulses` |
 | CD-FMT-013 | Blocs 0x12 (son pur), 0x13 (suite d'impulsions), 0x14 (données pures), 0x15 (enregistrement direct). | `pure_tone_and_pulses`, `direct_recording` |
 | CD-FMT-014 | Bloc 0x20 : pause (niveau bas) ; une durée de 0 signifie « arrêt de la bande ». Comme le veut la norme TZX, une pause qui suit des impulsions commence par un front : 1 ms au niveau opposé à la dernière impulsion, puis niveau bas. Ce front termine la dernière impulsion, que les chargeurs rapides (Speedlock) mesurent jusqu'au front suivant. Une pause qui suit une pause reste au niveau bas. La pause nulle d'un bloc de données (0x10, 0x11, 0x14, 0x15) signifie « pas de pause » : le bloc suivant enchaîne et son premier front termine la dernière impulsion ; seul le bloc 0x20 de durée nulle arrête la bande. Bloc 0x2B : niveau du signal. Blocs 0x24 et 0x25 : boucle. | `pause_and_loop` |
-| CD-FMT-015 | Blocs d'information sautés (0x21, 0x22, 0x30, 0x31, 0x32, 0x33, 0x35, 0x5A), ainsi que tout bloc inconnu dont la longueur est donnée sur 4 octets (0x18, 0x19). | `info_blocks_skipped` |
+| CD-FMT-015 | Blocs d'information sautés (0x30, 0x31, 0x32, 0x33, 0x35, 0x5A), ainsi que tout bloc inconnu dont la longueur est donnée sur 4 octets (0x18, 0x19). | `info_blocks_skipped` |
+| CD-FMT-015b | Groupes (0x21 nom, 0x22 fin) : un groupe compte pour un seul bloc dans l'index des blocs (position « bloc n/N » et rembobinage), quel que soit le nombre de blocs de signal qu'il contient. | `info_blocks_skipped`, `write_roundtrip` |
 | CD-FMT-016 | Fichier tronqué : erreur, sans panic. | `corrupted_input` |
+| CD-FMT-017 | Écriture TZX 1.20 d'une cassette enregistrée : un groupe « Bloc n » par bloc ; dans un groupe, suites d'impulsions 0x13 (255 au plus, chacune précédée du niveau de départ en 0x2B) ; un niveau tenu plus de 65 535 T en enregistrement direct 0x15 (n échantillons égaux, écart d'arrondi < n T) ; un arrêt de bande en pause nulle 0x20. Bande vierge : l'en-tête seul. Relu par `parse`, le signal est le même (impulsions courtes exactes). | `write_roundtrip` |
 
 ## SNA (`sna.rs`)
 
