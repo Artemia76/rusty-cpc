@@ -1,10 +1,10 @@
-# Rusty CPC : émulateur Amstrad CPC pour PC et Raspberry Pi 4
+# Rusty CPC : émulateur Amstrad CPC pour PC et Raspberry Pi
 
 <p align="center"><img src="assets/logo/rusty-cpc-logo.png" alt="Logo de Rusty CPC" width="320"></p>
 
 Une émulation exacte des Amstrad CPC464, CPC664, CPC6128, 464+ et 6128+, en application pour
-Windows, macOS et Linux, et à terme en OS bare-metal pour Raspberry Pi 4 (AArch64) qui démarre
-directement sur le CPC.
+Windows, macOS et Linux, et bientôt en image SD pour Raspberry Pi 4 et 5 qui démarre directement sur le
+CPC, comme à l'époque (en cours : voir la [feuille de route](docs/feuille-de-route.md)).
 
 ## Installation
 
@@ -60,24 +60,27 @@ carte SD du Pi.
   fichier sur la fenêtre, ou `rusty-cpc jeu.dsk`.
 - **F12** ouvre le menu (machine, médias, clavier, vidéo, son), **F1** l'aide des raccourcis,
   **F10** le menu Médias, **Maj+F10** retourne la disquette.
+- Le menu Médias crée des disquettes (DATA ou SYSTEM) et des cassettes vierges ; la platine enregistre
+  (`SAVE` sur cassette, choix « enregistrement »), et la cassette est réécrite en `.cdt` à l'éjection.
 - Options de ligne de commande : `rusty-cpc --help`.
 
 ## Couches
 
 | Couche | Emplacement | Rôle |
 |---|---|---|
-| OS | `kernel/` | Boot en assembleur, pilotes (HDMI, SD, USB, Ethernet, audio), multicœur |
 | Hyperviseur | `crates/hypervisor/` | Menus de pause, configuration machine, clavier, vidéo, sources de fichiers réseau et SD |
 | Émulateur | `crates/cpc-core/`, `crates/cpc-formats/` | Z80, Gate Array, CRTC, PPI, PSG, FDC, ASIC Plus ; formats DSK, CDT, SNA, CPR |
 | Contrat | `crates/platform-api/` | Traits qui découplent les couches |
-| Frontal PC | `hosts/desktop/` | Exécution sur PC (SDL2) pour le développement et les tests |
+| Frontal PC | `hosts/desktop/` | Application PC (SDL2) |
+| Frontal Pi | `hosts/pi/` | Pi sous Linux sans bureau (DRM/KMS, ALSA, evdev) |
+| Commun aux frontaux | `crates/host-common/` | Fichiers de la carte SD, ouverture des médias, écran d'accueil, cadence |
+| Système du Pi | `pi/` | Image SD (Buildroot) : noyau Linux minimal, `rusty-init`, partitions |
 
 ## Construction
 
 ```sh
 cargo test                 # émulateur et hyperviseur, sur PC (SDL2 du système requis)
 cargo run --release -p rusty-cpc
-cd kernel && cargo build --release   # noyau Pi 4 (cible aarch64-unknown-none)
 ```
 
 Lancé depuis le dépôt, Rusty CPC utilise le dossier `media/` du dépôt. Les paquets sont produits par

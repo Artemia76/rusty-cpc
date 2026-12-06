@@ -17,6 +17,8 @@ Les codes de touche de l'hôte sont des **usages HID** (page 0x07). SDL les util
 
 ## Frontal desktop (`hosts/desktop`)
 
+Depuis la phase 7, le code commun aux frontaux PC et Pi (CD-DSK-014, CD-DSK-015, CD-DSK-017, CD-DSK-019) est dans `crates/host-common` : voir [pi-linux.md](pi-linux.md) (CD-HCO).
+
 | ID | Élément | Vérification |
 |---|---|---|
 | CD-DSK-001 | Ligne de commande : `rusty-cpc [464|664|6128] [--media DIR] [FICHIER]` ; `-h` ou `--help` affiche l'aide des options (fenêtre d'information sous Windows sans console). Les ROMs sont lues dans `roms/` (dossier choisi par CD-DSK-013) (`cpc<modèle>.rom`, `amsdos.rom`). Une archive `.zip` passée à `--disk`, `--disk-b`, `--tape`, `--sna`, `--cart` ou `--rom` est remplacée par sa première entrée du type (CD-VFS-005). | Recette REC-EMU-001 |

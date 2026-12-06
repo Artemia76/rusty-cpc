@@ -5,10 +5,10 @@ members = [
     "crates/cpc-core",
     "crates/cpc-formats",
     "crates/hypervisor",
+    "crates/host-common",
     "hosts/desktop",
+    "hosts/pi",
 ]
-# Le noyau cible aarch64-unknown-none : workspace séparé (voir kernel/).
-exclude = ["kernel"]
 
 [workspace.package]
 edition = "2021"

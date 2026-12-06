@@ -1,0 +1,135 @@
+//! Choix du mode HDMI et mise à l'échelle de l'image (CD-PI-003, CD-PI-005).
+
+use cpc_core::machine::FB_H;
+
+/// Description d'un mode d'affichage, indépendante de DRM.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModeDesc {
+    pub w: u32,
+    pub h: u32,
+    pub refresh: u32,
+    pub interlaced: bool,
+    pub preferred: bool,
+}
+
+/// Modes à 50 Hz par ordre de préférence. CD-PI-003.
+const PREFERRED_50HZ: [(u32, u32); 3] = [(1280, 720), (1920, 1080), (720, 576)];
+
+/// Mode choisi : (indice dans la liste, cadence à 50 Hz). Sans mode à 50 Hz, le mode préféré
+/// de l'écran (ou le premier), et la cadence suit l'horloge. CD-PI-003.
+pub fn pick_mode(modes: &[ModeDesc]) -> Option<(usize, bool)> {
+    for (w, h) in PREFERRED_50HZ {
+        if let Some(i) = modes.iter().position(|m| m.w == w && m.h == h && m.refresh == 50 && !m.interlaced) {
+            return Some((i, true));
+        }
+    }
+    let i = modes.iter().position(|m| m.preferred && !m.interlaced).or(if modes.is_empty() { None } else { Some(0) })?;
+    Some((i, false))
+}
+
+/// Rectangle de l'image dans l'écran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+}
+
+/// Image 768 × 560 placée dans un écran `w` × `h` : hauteur multiple entier des 280 lignes du CPC,
+/// largeur au rapport 768:560, centrée. CD-PI-005.
+pub fn fit(w: usize, h: usize, src_w: usize, src_h: usize) -> Rect {
+    let k = (h / FB_H).max(1);
+    let dh = (FB_H * k).min(h);
+    let dw = (dh * src_w / src_h).min(w);
+    Rect { x: (w - dw) / 2, y: (h - dh) / 2, w: dw, h: dh }
+}
+
+/// Copie au plus proche voisin, avec la table des colonnes source calculée une fois. CD-PI-005.
+pub struct Scaler {
+    pub rect: Rect,
+    src_w: usize,
+    src_h: usize,
+    cols: Vec<u32>,
+}
+
+impl Scaler {
+    pub fn new(screen_w: usize, screen_h: usize, src_w: usize, src_h: usize) -> Scaler {
+        let rect = fit(screen_w, screen_h, src_w, src_h);
+        let cols = (0..rect.w).map(|x| (x * src_w / rect.w) as u32).collect();
+        Scaler { rect, src_w, src_h, cols }
+    }
+
+    /// Dessine `src` (src_w × src_h) dans `dst` (lignes de `pitch` pixels), dans `rect` seulement.
+    pub fn blit(&self, src: &[u32], dst: &mut [u32], pitch: usize) {
+        let r = self.rect;
+        for y in 0..r.h {
+            let sy = y * self.src_h / r.h;
+            let line = &src[sy * self.src_w..][..self.src_w];
+            let out = &mut dst[(r.y + y) * pitch + r.x..][..r.w];
+            for (o, &c) in out.iter_mut().zip(&self.cols) {
+                *o = line[c as usize];
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn m(w: u32, h: u32, refresh: u32) -> ModeDesc {
+        ModeDesc { w, h, refresh, interlaced: false, preferred: false }
+    }
+
+    /// Vérifie : CD-PI-003
+    #[test]
+    fn pick_mode_prefers_50hz() {
+        let mut tv = vec![m(1920, 1080, 60), m(1920, 1080, 50), m(1280, 720, 60), m(1280, 720, 50), m(720, 576, 50)];
+        tv[0].preferred = true;
+        assert_eq!(pick_mode(&tv), Some((3, true)), "720p50 d'abord");
+        tv.remove(3);
+        assert_eq!(pick_mode(&tv), Some((1, true)), "puis 1080p50");
+        let mut interlaced = m(1920, 1080, 50);
+        interlaced.interlaced = true;
+        let mut monitor = vec![interlaced, m(1280, 1024, 60), m(1680, 1050, 60)];
+        monitor[2].preferred = true;
+        assert_eq!(pick_mode(&monitor), Some((2, false)), "1080i exclu ; mode préféré, cadence à l'horloge");
+        assert_eq!(pick_mode(&[m(800, 600, 60)]), Some((0, false)));
+        assert_eq!(pick_mode(&[]), None);
+    }
+
+    /// Vérifie : CD-PI-005
+    #[test]
+    fn fit_rectangles() {
+        assert_eq!(fit(1280, 720, 768, 560), Rect { x: 256, y: 80, w: 768, h: 560 });
+        assert_eq!(fit(1920, 1080, 768, 560), Rect { x: 384, y: 120, w: 1152, h: 840 });
+        // 576p : 560 lignes, largeur limitée à l'écran
+        assert_eq!(fit(720, 576, 768, 560), Rect { x: 0, y: 8, w: 720, h: 560 });
+        assert_eq!(fit(1366, 768, 768, 560), Rect { x: 299, y: 104, w: 768, h: 560 });
+        // écran plus petit que 280 lignes : facteur 1, sans dépasser
+        let r = fit(320, 200, 768, 560);
+        assert!(r.w <= 320 && r.h <= 200, "{r:?}");
+    }
+
+    /// Vérifie : CD-PI-005
+    #[test]
+    fn blit_nearest() {
+        let (sw, sh) = (768, 560);
+        let mut src = vec![0u32; sw * sh];
+        src[0] = 1; // coin haut gauche
+        src[(sh - 1) * sw + sw - 1] = 2; // coin bas droite
+        src[100 * sw + 384] = 3;
+        let s = Scaler::new(1920, 1080, sw, sh);
+        let pitch = 1920;
+        let mut dst = vec![9u32; pitch * 1080];
+        s.blit(&src, &mut dst, pitch);
+        let r = s.rect;
+        assert_eq!(dst[r.y * pitch + r.x], 1);
+        assert_eq!(dst[(r.y + r.h - 1) * pitch + r.x + r.w - 1], 2);
+        // ligne 100 de 560 → lignes 150 de 840 (facteur 1,5) ; colonne 384 → 576
+        assert_eq!(dst[(r.y + 150) * pitch + r.x + 576], 3);
+        assert_eq!(dst[0], 9, "bandes noires non touchées");
+        assert_eq!(dst[(r.y + 10) * pitch + r.x - 1], 9);
+    }
+}

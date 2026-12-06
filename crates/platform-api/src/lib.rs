@@ -1,6 +1,6 @@
 //! Contrat entre les couches de Rusty CPC.
 //!
-//! - La couche OS (noyau bare-metal Pi 4) et le frontal PC implémentent [`Platform`].
+//! - Les frontaux PC (`hosts/desktop`) et Pi (`hosts/pi`) implémentent [`Platform`].
 //! - L'hyperviseur et l'émulateur ne dépendent que de ces traits : ils sont
 //!   donc testables sur PC sans matériel.
 #![no_std]
@@ -127,4 +127,9 @@ pub trait Platform {
     }
     /// Redémarre la machine hôte.
     fn reboot(&mut self) -> ! ;
+    /// La plate-forme est un appareil (Pi) : le menu propose Éteindre et Redémarrer au lieu de
+    /// Quitter. CD-API-006.
+    fn power_menu(&self) -> bool {
+        false
+    }
 }

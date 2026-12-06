@@ -2,12 +2,12 @@
 //! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-SES).
 
 use crate::config::{model_name, resolve_layout, rom_slots, Config, CONFIG_PATH};
-use crate::keyboard::Keyboard;
+use crate::keyboard::{host_char, Keyboard};
 use crate::keymap::{is_hotkey, HID_MENU_KEY};
-use crate::menu::{Command, Menu, Nav, PageId, Status, TapeStatus};
+use crate::menu::{Command, DriveStatus, Menu, Nav, PageId, Status, TapeStatus};
 use crate::config::KbMode;
 use crate::png;
-use crate::ui::{dim, draw_banner, draw_menu, output, Font, MenuView};
+use crate::ui::{dim, draw_banner, draw_menu, output, Font};
 use crate::vfs::{file_name, join, next_side, parent, Kind, Vfs, ROOT};
 use alloc::boxed::Box;
 use alloc::format;
@@ -17,7 +17,7 @@ use cpc_core::machine::{Machine, Model, Roms};
 use cpc_core::memory::rom16;
 use cpc_core::tape::Tape;
 use cpc_formats::cpr::Cartridge;
-use cpc_formats::dsk::Disk;
+use cpc_formats::dsk::{BlankFormat, Disk};
 use cpc_formats::rom::strip_amsdos_header;
 use cpc_formats::sna::SnaState;
 use cpc_formats::tzx;
@@ -28,6 +28,8 @@ use platform_api::{Audio, FsError, Input, InputEvent, Platform, Video};
 pub enum Action {
     Continue,
     Quit,
+    /// Redémarrer l'appareil (Pi). CD-API-006.
+    Reboot,
 }
 
 /// Cartouche système par défaut des Plus.
@@ -44,31 +46,32 @@ pub fn build_machine(vfs: &mut Vfs, cfg: &Config, rate: u32) -> Result<(Machine,
     let read = |vfs: &mut Vfs, p: &str| vfs.read(p).map_err(|e| format!("{p} : {e:?}"));
     // CD-FMT-040 : ROMs sans leur éventuel en-tête AMSDOS
     let rom = |d: Vec<u8>| strip_amsdos_header(&d).to_vec();
-    if cfg.model.profile().plus {
+    let mut m = if cfg.model.profile().plus {
         let path = cfg.cartridge.clone().unwrap_or_else(|| join(&Kind::Cartridge.home(), SYSTEM_CART));
         let cart = Cartridge::parse(&read(vfs, &path)?).map_err(|e| format!("{path} : {e:?}"))?;
-        Ok((Machine::new(cfg.model, &Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) }, rate), Vec::new()))
+        Machine::new(cfg.model, &Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) }, rate)
     } else {
         let path = cfg.rom.clone().unwrap_or_else(|| rom_path(cfg.model));
         let os = rom(read(vfs, &path)?);
         let ams = vfs.read(&join(&Kind::Rom.home(), "amsdos.rom")).ok().map(rom);
-        let mut m = Machine::new(cfg.model, &Roms { os_basic: &os, amsdos: ams.as_deref(), cartridge: None }, rate);
-        let mut warnings = Vec::new();
-        for (n, slot) in cfg.ext_roms.iter().enumerate().take(rom_slots(cfg.model)) {
-            let Some(p) = slot else { continue };
-            match vfs.read(p) {
-                Ok(d) => m.hw.mem.set_upper_rom(n, rom16(strip_amsdos_header(&d))),
-                Err(e) => warnings.push(format!("slot {n} : {} : {e:?}", file_name(p))),
-            }
+        Machine::new(cfg.model, &Roms { os_basic: &os, amsdos: ams.as_deref(), cartridge: None }, rate)
+    };
+    // ROMs d'extension ; sur un Plus, carte de ROMs sur le connecteur d'extension (CD-MEM-011)
+    let mut warnings = Vec::new();
+    for (n, slot) in cfg.ext_roms.iter().enumerate().take(rom_slots(cfg.model)) {
+        let Some(p) = slot else { continue };
+        match vfs.read(p) {
+            Ok(d) => m.hw.mem.set_upper_rom(n, rom16(strip_amsdos_header(&d))),
+            Err(e) => warnings.push(format!("slot {n} : {} : {e:?}", file_name(p))),
         }
-        // CD-MF2-010 : Multiface II
-        if let Some(p) = &cfg.multiface {
-            if let Err(e) = plug_multiface(vfs, &mut m, p) {
-                warnings.push(e);
-            }
-        }
-        Ok((m, warnings))
     }
+    // CD-MF2-010 : Multiface II
+    if let Some(p) = &cfg.multiface {
+        if let Err(e) = plug_multiface(vfs, &mut m, p) {
+            warnings.push(e);
+        }
+    }
+    Ok((m, warnings))
 }
 
 /// Branche le Multiface II dont la ROM est `path`. CD-MF2-010.
@@ -103,6 +106,12 @@ pub struct Session {
     banner: Option<(String, u32)>,
     /// Touches Maj de l'hôte enfoncées (bit 0 gauche, bit 1 droite). CD-HOT-001.
     shift: u8,
+    /// AltGr de l'hôte enfoncée (saisie d'un nom dans le menu). CD-MNU-006.
+    altgr: bool,
+    /// Configuration de la dernière mise sous tension (modèle et ROMs).
+    built: Config,
+    /// Nom du prochain snapshot, relu à l'ouverture de la page Snapshots.
+    next_snap: Option<String>,
     /// F9 maintenue : accélération. CD-HOT-010.
     turbo: bool,
     /// Rééchantillonnage du son. CD-SES-009.
@@ -176,6 +185,8 @@ pub const HID_F9: u8 = 0x42;
 pub const HID_F10: u8 = 0x43;
 const HID_LSHIFT: u8 = 0xE1;
 const HID_RSHIFT: u8 = 0xE5;
+const HID_RALT: u8 = 0xE6;
+const HID_BACKSPACE: u8 = 0x2A;
 /// Trames émulées par appel de `frame()` pendant l'accélération. CD-HOT-010.
 pub const TURBO_FRAMES: usize = 5;
 /// Snapshot rapide (F6, F7). CD-HOT-008.
@@ -213,13 +224,17 @@ impl Session {
             saved: Config::default(),
             banner: None,
             shift: 0,
+            altgr: false,
+            built: Config::default(),
+            next_snap: None,
             turbo: false,
             resampler: Resampler::default(),
         };
         s.saved = s.config.clone();
+        s.built = s.config.clone();
         p.video().set_display(s.config.scale, s.config.fullscreen);
         s.keyboard.set_rom(s.machine.hw.mem.os_rom());
-        s.machine.hw.tape_sound &= s.config.tape_sound;
+        s.machine.hw.tape_sound = s.config.tape_sound;
         s.insert_config_media(p);
         if !warnings.is_empty() {
             s.fail(warnings.join(" ; "));
@@ -330,7 +345,43 @@ impl Session {
         }
     }
 
+    /// Réécrit la cassette en CDT si elle a été enregistrée. CD-SES-010.
+    fn save_tape<P: Platform>(&mut self, p: &mut P) {
+        let Some(path) = self.config.tape.clone() else { return };
+        if !self.machine.hw.tape.is_modified() {
+            return;
+        }
+        let data = tzx::write(self.machine.hw.tape.save_image());
+        if let Err(e) = (Vfs { fss: p.filesystems() }).write(&path, &data) {
+            self.fail(format!("{} : {e:?}", file_name(&path)));
+        }
+    }
+
+    /// Le fichier existe-t-il déjà (nom comparé sans la casse) ?
+    fn exists<P: Platform>(p: &mut P, path: &str) -> bool {
+        let name = file_name(path);
+        (Vfs { fss: p.filesystems() })
+            .list(&parent(path))
+            .is_ok_and(|v| v.iter().any(|e| e.name.eq_ignore_ascii_case(name)))
+    }
+
+    /// Crée un média vierge ; `false` (avec un message) si le fichier existe ou ne peut être écrit. CD-MNU-006.
+    fn create<P: Platform>(&mut self, p: &mut P, path: &str, data: &[u8]) -> bool {
+        if Self::exists(p, path) {
+            self.fail(format!("{} existe deja", file_name(path)));
+            return false;
+        }
+        match (Vfs { fss: p.filesystems() }).write(path, data) {
+            Ok(()) => true,
+            Err(e) => {
+                self.fail(format!("{} : {e:?}", file_name(path)));
+                false
+            }
+        }
+    }
+
     fn insert_tape<P: Platform>(&mut self, p: &mut P, path: String) {
+        self.save_tape(p);
         let img = (Vfs { fss: p.filesystems() })
             .read(&path)
             .map_err(|e| format!("{e:?}"))
@@ -348,14 +399,19 @@ impl Session {
     }
 
     /// Premier `snapNNN.sna` libre. CD-SES-005.
+    fn free_snapshot<P: Platform>(p: &mut P) -> Option<String> {
+        let names: Vec<String> =
+            (Vfs { fss: p.filesystems() }).list(&Kind::Snapshot.home()).unwrap_or_default().into_iter().map(|e| e.name).collect();
+        (0..1000).map(|i| format!("snap{i:03}.sna")).find(|n| !names.contains(n))
+    }
+
     fn save_snapshot<P: Platform>(&mut self, p: &mut P) {
-        let mut vfs = Vfs { fss: p.filesystems() };
-        let dir = Kind::Snapshot.home();
-        let names: Vec<String> = vfs.list(&dir).unwrap_or_default().into_iter().map(|e| e.name).collect();
-        let Some(name) = (0..1000).map(|i| format!("snap{i:03}.sna")).find(|n| !names.contains(n)) else {
+        self.next_snap = None;
+        let Some(name) = Self::free_snapshot(p) else {
             return self.fail("plus de numero de snapshot libre".into());
         };
-        let path = join(&dir, &name);
+        let mut vfs = Vfs { fss: p.filesystems() };
+        let path = join(&Kind::Snapshot.home(), &name);
         match vfs.write(&path, &self.machine.snapshot().to_bytes()) {
             Ok(()) => self.message = Some(format!("snapshot : {name}")),
             Err(e) => self.fail(format!("{name} : {e:?}")),
@@ -370,8 +426,8 @@ impl Session {
                 self.keyboard.layout = resolve_layout(c.layout, p.input().host_layout());
                 self.keyboard.mode = c.kb_mode;
                 self.keyboard.joy_keys = c.joy_keys;
-                // CD-TAP-005 : seulement si le modèle a le son de cassette
-                self.machine.hw.tape_sound = self.machine.hw.profile.tape_sound && c.tape_sound;
+                // CD-TAP-005
+                self.machine.hw.tape_sound = c.tape_sound;
                 if (c.scale, c.fullscreen) != (self.config.scale, self.config.fullscreen) {
                     p.video().set_display(c.scale, c.fullscreen);
                 }
@@ -396,11 +452,13 @@ impl Session {
             Command::PowerOn => {
                 self.save_disk(p, 0);
                 self.save_disk(p, 1);
+                self.save_tape(p);
                 match build_machine(&mut Vfs { fss: p.filesystems() }, &self.config, self.rate) {
                     Ok((m, warnings)) => {
                         self.machine = m;
+                        self.built = self.config.clone();
                         self.keyboard.set_rom(self.machine.hw.mem.os_rom());
-                        self.machine.hw.tape_sound &= self.config.tape_sound;
+                        self.machine.hw.tape_sound = self.config.tape_sound;
                         self.resume();
                         self.insert_config_media(p);
                         if !warnings.is_empty() {
@@ -413,13 +471,50 @@ impl Session {
             Command::InsertDisk(d, path) => self.insert_disk(p, d, path),
             Command::FlipDisk(d) => self.flip_disk(p, d),
             Command::EjectDisk(d) => {
+                let modified = self.machine.hw.fdc.disk(d).is_some_and(|k| k.modified);
+                let name = self.disk_slot(d).as_deref().map(|p| String::from(file_name(p)));
                 self.save_disk(p, d);
                 *self.disk_slot(d) = None;
+                let l = if d == 0 { 'A' } else { 'B' };
+                if let (Some(name), None) = (name, &self.message) {
+                    self.notify(if modified { format!("{name} sauvee, lecteur {l} vide") } else { format!("Lecteur {l} vide") });
+                }
+            }
+            Command::ProtectDisk(d, on) => {
+                if let Some(k) = self.machine.hw.fdc.disk_mut(d) {
+                    k.write_protected = on;
+                    let l = if d == 0 { 'A' } else { 'B' };
+                    self.notify(if on { format!("Disque {l} protege en ecriture") } else { format!("Disque {l} : ecriture permise") });
+                }
             }
             Command::InsertTape(path) => self.insert_tape(p, path),
+            Command::NewDisk(d, path, format) => {
+                if self.create(p, &path, &Disk::blank(format).to_edsk()) {
+                    self.insert_disk(p, d, path.clone());
+                    let f = if format == BlankFormat::Data { "DATA" } else { "SYSTEM" };
+                    self.notify(format!("Disque {} : {} ({f})", if d == 0 { 'A' } else { 'B' }, file_name(&path)));
+                }
+            }
+            Command::NewTape(path) => {
+                if self.create(p, &path, &tzx::write(&Default::default())) {
+                    self.insert_tape(p, path.clone());
+                    self.notify(format!("Cassette vierge : {}", file_name(&path)));
+                }
+            }
+            Command::TapeRecord => {
+                if self.config.tape.is_some() {
+                    self.machine.hw.tape.record();
+                }
+            }
             Command::EjectTape => {
+                let saved = self.machine.hw.tape.is_modified();
+                let name = self.config.tape.as_deref().map(|p| String::from(file_name(p)));
+                self.save_tape(p);
                 self.machine.hw.tape = Tape::default();
                 self.config.tape = None;
+                if let (Some(name), None) = (name, &self.message) {
+                    self.notify(if saved { format!("{name} sauvee, platine vide") } else { "Platine vide".into() });
+                }
             }
             Command::TapePlay => self.machine.hw.tape.play(),
             Command::TapeStop => self.machine.hw.tape.stop(),
@@ -439,6 +534,22 @@ impl Session {
                 }
             }
             Command::SaveSnapshot => self.save_snapshot(p),
+            Command::QuickSave => {
+                let r = (Vfs { fss: p.filesystems() }).write(&quick_snapshot_path(), &self.machine.snapshot().to_bytes());
+                self.notify(match r {
+                    Ok(()) => "Snapshot rapide sauve  (F6)".into(),
+                    Err(e) => format!("rapide.sna : {e:?}"),
+                });
+            }
+            Command::QuickLoad => match (Vfs { fss: p.filesystems() }).read(&quick_snapshot_path()) {
+                Err(FsError::NotFound) => self.notify("Pas de snapshot rapide (F6)".into()),
+                _ => {
+                    self.apply(p, Command::LoadSnapshot(quick_snapshot_path()));
+                    if !self.paused {
+                        self.notify("Snapshot rapide charge  (F7)".into());
+                    }
+                }
+            },
             Command::SaveConfig => {
                 let r = (Vfs { fss: p.filesystems() }).write(CONFIG_PATH, self.config.to_ini().as_bytes());
                 self.message = Some(match r {
@@ -453,6 +564,10 @@ impl Session {
                 self.shutdown(p);
                 return Action::Quit;
             }
+            Command::Reboot => {
+                self.shutdown(p);
+                return Action::Reboot;
+            }
         }
         Action::Continue
     }
@@ -462,11 +577,28 @@ impl Session {
         let t = &self.machine.hw.tape;
         TapeStatus {
             play: t.is_playing(),
+            recording: t.is_recording(),
             motor: self.machine.hw.ppi.cassette_motor(),
             block: t.block(),
             blocks: t.block_count(),
             at_end: t.at_end(),
         }
+    }
+
+    /// État des lecteurs de disquette pour le menu.
+    fn drive_status(&self) -> [DriveStatus; 2] {
+        [0, 1].map(|d| {
+            self.machine.hw.fdc.disk(d).map_or(DriveStatus::default(), |k| DriveStatus {
+                modified: k.modified,
+                protected: k.write_protected,
+            })
+        })
+    }
+
+    /// Modèle ou ROMs changés depuis la dernière mise sous tension.
+    fn power_pending(&self) -> bool {
+        let (a, b) = (&self.built, &self.config);
+        a.model != b.model || a.rom != b.rom || a.cartridge != b.cartridge || a.ext_roms != b.ext_roms
     }
 
     /// Bandeau en cours, s'il y en a un.
@@ -548,7 +680,8 @@ impl Session {
                 if self.config.tape.is_none() {
                     return self.notify("Pas de cassette  (F4)".into());
                 }
-                let cmd = if self.machine.hw.tape.is_playing() { Command::TapeStop } else { Command::TapePlay };
+                let t = &self.machine.hw.tape;
+                let cmd = if t.is_playing() || t.is_recording() { Command::TapeStop } else { Command::TapePlay };
                 self.apply(p, cmd);
                 let state = if self.machine.hw.tape.is_playing() { "enfoncee" } else { "relevee" };
                 self.notify(format!("Touche PLAY : {state}  (F4)"));
@@ -559,21 +692,11 @@ impl Session {
             }
             HID_F5 => self.notify("Reset : Maj+F5".into()),
             HID_F6 => {
-                let r = (Vfs { fss: p.filesystems() }).write(&quick_snapshot_path(), &self.machine.snapshot().to_bytes());
-                self.notify(match r {
-                    Ok(()) => "Snapshot rapide sauve  (F6)".into(),
-                    Err(e) => format!("rapide.sna : {e:?}"),
-                });
+                self.apply(p, Command::QuickSave);
             }
-            HID_F7 => match (Vfs { fss: p.filesystems() }).read(&quick_snapshot_path()) {
-                Err(FsError::NotFound) => self.notify("Pas de snapshot rapide (F6)".into()),
-                _ => {
-                    self.apply(p, Command::LoadSnapshot(quick_snapshot_path()));
-                    if !self.paused {
-                        self.notify("Snapshot rapide charge  (F7)".into());
-                    }
-                }
-            },
+            HID_F7 => {
+                self.apply(p, Command::QuickLoad);
+            }
             HID_F8 => {
                 let c = Config { joy_keys: !self.config.joy_keys, ..self.config.clone() };
                 self.apply(p, Command::Config(Box::new(c)));
@@ -609,6 +732,8 @@ impl Session {
     /// Fin de session : disques modifiés réécrits, configuration enregistrée. CD-SES-004.
     pub fn shutdown<P: Platform>(&mut self, p: &mut P) {
         self.autosave(p);
+        // la cassette reste insérée (et l'enregistrement en cours continue)
+        self.save_tape(p);
         for d in 0..2 {
             if let Some(path) = self.disk_slot(d).clone() {
                 self.save_disk(p, d);
@@ -622,15 +747,20 @@ impl Session {
         }
     }
 
+    /// Touche de l'hôte → navigation ; caractère quand le menu attend un nom. CD-MNU-002, CD-MNU-006.
     fn nav(&mut self, ev: InputEvent) -> Option<Nav> {
+        let text = self.menu.wants_text();
         match ev {
             InputEvent::KeyDown(hid) => match hid {
                 0x52 => Some(Nav::Up),
                 0x51 => Some(Nav::Down),
                 0x50 => Some(Nav::Left),
                 0x4F => Some(Nav::Right),
-                0x28 | 0x58 | 0x2C => Some(Nav::Enter),
-                0x29 | 0x2A => Some(Nav::Back),
+                0x28 | 0x58 => Some(Nav::Enter),
+                0x2C if !text => Some(Nav::Enter),
+                0x29 => Some(Nav::Back),
+                HID_BACKSPACE => Some(Nav::Erase),
+                _ if text => host_char(self.keyboard.layout, hid, self.shift != 0, self.altgr).map(Nav::Char),
                 _ => None,
             },
             InputEvent::Joystick { pad, state } => {
@@ -651,6 +781,9 @@ impl Session {
         while let Some(ev) = p.input().poll() {
             // CD-HOT-001 : état des touches Maj de l'hôte, en marche comme en pause
             if let InputEvent::KeyDown(h) | InputEvent::KeyUp(h) = ev {
+                if h == HID_RALT {
+                    self.altgr = matches!(ev, InputEvent::KeyDown(_));
+                }
                 if h == HID_LSHIFT || h == HID_RSHIFT {
                     let bit = if h == HID_LSHIFT { 1 } else { 2 };
                     if matches!(ev, InputEvent::KeyDown(_)) {
@@ -683,16 +816,24 @@ impl Session {
                 }
                 _ if self.paused => {
                     let Some(nav) = self.nav(ev) else { continue };
+                    // un message reste affiché jusqu'à la touche suivante
+                    self.message = None;
+                    let (tape, drives, power_pending) = (self.tape_status(), self.drive_status(), self.power_pending());
                     let st = Status {
                         config: &self.config,
-                        tape: self.tape_status(),
-                        message: self.message.as_deref(),
+                        tape,
+                        drives,
+                        power_pending,
+                        next_snapshot: self.next_snap.as_deref(),
+                        message: None,
                         layout: self.keyboard.layout,
+                        power_menu: p.power_menu(),
                     };
                     let cmd = self.menu.handle(nav, &st, &mut Vfs { fss: p.filesystems() });
                     if let Some(cmd) = cmd {
-                        if self.apply(p, cmd) == Action::Quit {
-                            return Action::Quit;
+                        let action = self.apply(p, cmd);
+                        if action != Action::Continue {
+                            return action;
                         }
                     }
                 }
@@ -721,15 +862,25 @@ impl Session {
                 img = self.machine.hw.fb.clone();
             }
             dim(&mut img);
+            match self.menu.page() {
+                Some(PageId::Snapshots) if self.next_snap.is_none() => self.next_snap = Self::free_snapshot(p),
+                Some(PageId::Snapshots) => {}
+                _ => self.next_snap = None,
+            }
+            let (tape, drives, power_pending) = (self.tape_status(), self.drive_status(), self.power_pending());
             let st = Status {
                 config: &self.config,
-                tape: self.tape_status(),
+                tape,
+                drives,
+                power_pending,
+                next_snapshot: self.next_snap.as_deref(),
                 message: self.message.as_deref(),
                 layout: self.keyboard.layout,
+                power_menu: p.power_menu(),
             };
-            let (title, items, selected, footer) = self.menu.view(&st);
+            let view = self.menu.view(&st);
             let font = Font::from_os_rom(self.machine.hw.mem.os_rom());
-            draw_menu(&mut img, font, &MenuView { title: &title, items: &items, selected, footer: &footer });
+            draw_menu(&mut img, font, &view);
             self.show(p, &img);
         } else {
             // CD-HOT-010 : plusieurs trames, son coupé, pendant l'accélération

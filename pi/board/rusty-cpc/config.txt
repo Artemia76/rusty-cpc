@@ -1,0 +1,16 @@
+# Rusty CPC : démarrage direct sur l'émulateur (CD-PIS-004)
+# Le même noyau (bcm2711, pages de 4 Ko) démarre le Pi 4 et le Pi 5.
+kernel=Image
+arm_64bit=1
+
+# démarrage court, sans écran arc-en-ciel ni avertissements
+boot_delay=0
+disable_splash=1
+avoid_warnings=1
+force_eeprom_read=0
+
+# image et son par KMS (le Pi 5 prend la variante -pi5 de l'overlay)
+dtoverlay=vc4-kms-v3d
+max_framebuffers=2
+disable_overscan=1
+dtparam=audio=on

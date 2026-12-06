@@ -28,4 +28,4 @@ La traçabilité est tenue dans [matrice-tracabilite.md](matrice-tracabilite.md)
 3. **On remonte avant de clore une phase.** On exécute les tests d'intégration, puis les tests système (suites longues `--ignored`), puis la recette de la phase. Ensuite seulement : tag `phase-N`.
 4. **Toute anomalie trouvée en remontant** est corrigée au niveau de conception d'où elle provient (le document d'abord, puis le test, puis le code).
 
-La liste des phases et des cibles (application PC, Pi sous Linux, Pi natif) est dans [../feuille-de-route.md](../feuille-de-route.md).
+La liste des phases et des cibles (application PC, Pi sous Linux minimal) est dans [../feuille-de-route.md](../feuille-de-route.md).

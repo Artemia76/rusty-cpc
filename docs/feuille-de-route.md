@@ -1,17 +1,22 @@
 # Feuille de route de Rusty CPC
 
-Version 2 (décembre 2026). Elle remplace le plan initial, qui ne visait que le Raspberry Pi en bare-metal.
+Version 3 (décembre 2026). Elle remplace la version 2, qui visait un noyau bare-metal pour le Pi 4 seul.
+Le Pi tourne désormais sous un Linux minimal construit avec Buildroot, sur Pi 4 et Pi 5 : le firmware du Pi
+prend de toute façon 1 à 2 s avant le noyau, le Pi 5 passe par la puce RP1 (PCIe) pour le GPIO, l'USB et
+le réseau, et Linux apporte les pilotes Wi-Fi, TCP/IP, SMB et NFS.
 
 ## Cibles
 
 Un seul code d'émulation (`cpc-core`, `cpc-formats`) et un seul hyperviseur (`hypervisor`), tous en
-`no_std` et branchés sur `platform-api`. Trois façons de le faire tourner :
+`no_std` et branchés sur `platform-api`. Deux façons de le faire tourner :
 
 | Cible | Couche basse | Rôle |
 |---|---|---|
-| **Application PC** (Linux, Windows, macOS) | `hosts/desktop` : SDL2 + système d'exploitation | Version simple à installer, utilisable tôt ; banc d'essai de l'hyperviseur |
-| **Pi sous Linux** (étape intermédiaire) | La même application, compilée pour `aarch64-unknown-linux-gnu`, sur Raspberry Pi OS Lite sans bureau (SDL2 en KMS/DRM, ALSA) | Pi jouable tôt ; solution de repli si une partie bare-metal bloque |
-| **Pi natif** (cible finale) | `kernel/` : noyau bare-metal Rust + asm AArch64 | Démarrage direct, sans Linux (EX-PLT-001) |
+| **Application PC** (Linux, Windows, macOS) | `hosts/desktop` : SDL2 + système d'exploitation | Version simple à installer ; banc d'essai de l'hyperviseur |
+| **Pi** (Raspberry Pi 4 et 5) | `hosts/pi` : DRM/KMS, ALSA, evdev, GPIO, sur un Linux minimal (`pi/`, Buildroot) qui lance l'émulateur comme seul programme | Le CPC d'origine : on allume, et le BASIC (ou le menu de la cartouche des Plus) apparaît en 2 à 3 s ; boîtier, clavier mécanique, médias sur la carte SD |
+
+Le code commun aux deux frontaux (système de fichiers, ouverture des médias, écran d'accueil, boucle
+de session) est dans `crates/host-common`.
 
 ## Phases
 
@@ -24,19 +29,17 @@ Un seul code d'émulation (`cpc-core`, `cpc-formats`) et un seul hyperviseur (`h
 | 4 | 464+ et 6128+ : ASIC, cartouches CPR | ✅ `phase-4` |
 | 5 | **Hyperviseur commun** (pause F12, menus, configuration, navigateur de médias, agencements clavier) ; le frontal PC passe par `platform-api` | ✅ `phase-5` |
 | 6 | **Application PC** : paquets Windows (installateur), macOS (DMG), Linux (`.deb`, AppImage) et Arch (PKGBUILD ; publication AUR en attente d'un compte), produits par GitHub Actions ; emplacements des fichiers propres à chaque OS ; écran d'accueil ; documentation utilisateur. Versions v0.1.0 à v0.1.2 | ✅ `phase-6` |
-| 7 | **Pi sous Linux** : compilation croisée aarch64, Raspberry Pi OS Lite, démarrage direct sur l'émulateur, image SD préparée | |
+| 7 | **Pi sous Linux minimal** : image Buildroot unique pour Pi 4 et Pi 5 (`pi/`), lancement de l'émulateur par `rusty-init` (PID 1), frontal `hosts/pi` (DRM/KMS, ALSA, evdev), partition `RUSTYCPC` ouverte depuis n'importe quel PC, HDMI 50 Hz, menu Éteindre, image `.img.xz` produite par la CI à chaque version, temps de démarrage mesuré (3 s au plus, objectif 2 s) | |
 | 8 | **Exactitude du CRTC** : suite Shaker (types 0 à 4), démos à effets de raster | |
-| 9 | Noyau Pi natif : démarrage, UART, framebuffer, timer (QEMU puis Pi réel) | |
-| 10 | Pilotes Pi natifs : carte SD/FAT, son, USB HID | |
-| 11 | Réseau natif : Ethernet GENET, HTTP/TFTP, SMB2/NFS | |
-| 12 | Wi-Fi natif | |
-| 13 | Image SD native installable | |
+| 9 | **Boîtier** : matrice clavier CPC 10 × 8 balayée sur le GPIO, boutons (arrêt propre, reset), voyants (alimentation, disquette, cassette), port joystick DB9, plan de câblage d'une carte d'extension, disposition QMK conseillée pour un clavier USB mécanique | |
+| 10 | **Réseau et fichiers** : page Réseau du menu F12 (Ethernet et Wi-Fi, DHCP ou adresse statique) sur le Pi ; page Carte SD (parcourir, renommer, supprimer, copier) ; interface web inspirée de celle de la carte M4 (envoi et récupération de fichiers, reset, médias, configuration). Fonctionne aussi sur PC, sauf la page Réseau. La carte M4 n'est pas émulée : le CPC ne voit que les médias montés | |
+| 11 | **Image SD finale** : installation par Raspberry Pi Imager, mise à jour en remplaçant l'image sans toucher à la partition `RUSTYCPC` | |
 
-Affichage plein écran du Pi (phases 7 et 9) : sortie HDMI à 50 Hz (576p50, 720p50 ou 1080p50) pour
+Affichage plein écran du Pi (phase 7) : sortie HDMI à 50 Hz (576p50, 720p50 ou 1080p50) pour
 suivre la trame du CPC sans saccade ; image 768 × 280 agrandie en gardant le rapport 4:3 du moniteur
 CTM, avec un facteur vertical entier (lignes nettes) et un facteur horizontal qui garde lisibles les
 pixels fins du mode 2 (640 points) ; bandes noires autour. Réglage partagé avec le PC (`[video]
 fullscreen`, CD-API-005).
 
-Sur PC et sur Pi sous Linux, le réseau et le stockage viennent du système d'exploitation (fichiers locaux,
-partages montés, HTTP). Les phases 11 et 12 ne concernent que le Pi natif.
+Le réseau et le stockage viennent du système d'exploitation, sur PC comme sur Pi (fichiers locaux,
+partages montés, HTTP). Sur Pi, le Wi-Fi et le DHCP sont lancés par `rusty-init` en arrière-plan.

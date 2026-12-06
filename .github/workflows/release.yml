@@ -1,6 +1,7 @@
 # CD-PKG-002 à 006 : paquets de chaque plate-forme. Un tag v* crée une version brouillon sur GitHub,
 # à relire et publier à la main ; lancé à la main (workflow_dispatch) ou par une pull request qui
-# touche au paquetage, il ne produit que les artefacts (essai à blanc).
+# touche au paquetage, il ne produit que les artefacts (essai à blanc). L'image SD du Pi n'est construite
+# que pour un tag ou à la main.
 name: Paquets
 
 on:
@@ -138,10 +139,35 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  # CD-PIS-011 : image SD du Pi (Buildroot), seulement pour un tag ou à la main (environ une heure)
+  pi:
+    name: Image SD du Pi
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v5
+      - name: Outils de Buildroot
+        run: sudo apt-get update && sudo apt-get install -y bc cpio rsync unzip file
+      - name: Téléchargements de Buildroot (cache)
+        uses: actions/cache@v4
+        with:
+          path: target/pi/dl
+          key: pi-dl-${{ hashFiles('pi/configs/*', 'pi/build.sh', 'Cargo.lock') }}
+          restore-keys: pi-dl-
+      - name: Construction
+        run: pi/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pi
+          path: target/pi/output/images/rusty-cpc-*-pi.img.xz
+          if-no-files-found: error
+
   release:
     name: Version brouillon
     if: github.ref_type == 'tag'
-    needs: [version, linux, windows, macos]
+    needs: [version, linux, windows, macos, pi]
     runs-on: ubuntu-latest
     permissions:
       contents: write

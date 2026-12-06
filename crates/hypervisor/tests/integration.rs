@@ -42,8 +42,8 @@ fn int_009_session_menus_media() {
     assert_eq!(s.machine.hw.frames, 2, "rien n'est émulé en pause");
     let pushed = p.audio.pushed;
 
-    // Médias -> Disque A -> test.dsk
-    p.keys(&[DOWN, DOWN, ENTER, ENTER, DOWN, ENTER]);
+    // Médias -> Lecteur A -> Insérer... -> test.dsk
+    p.keys(&[DOWN, ENTER, ENTER, ENTER, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert!(s.machine.hw.fdc.disk(0).is_some(), "disque inséré");
     assert_eq!(s.config.disk_a.as_deref(), Some("sd:/rusty-cpc/disks/test.dsk"));
@@ -60,17 +60,17 @@ fn int_009_session_menus_media() {
     d.tracks[0][0].sectors[0].data[0] ^= 0xFF;
     d.modified = true;
     s.machine.insert_disk(0, d);
-    p.keys(&[F12, DOWN, DOWN, ENTER, DOWN, ENTER]);
+    p.keys(&[F12, DOWN, ENTER, ENTER, DOWN, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert!(s.machine.hw.fdc.disk(0).is_none());
+    assert_eq!(s.message(), Some("test.dsk sauvee, lecteur A vide"));
     assert_eq!(s.config.disk_a, None);
     let written = p.read("/rusty-cpc/disks/test.dsk").unwrap();
     assert_ne!(written, original, "disque réécrit");
     assert_eq!(Disk::parse(&written).unwrap().tracks[0][0].sectors[0].data[0], 0xE5 ^ 0xFF);
 
-    // Sauver un snapshot (Médias, entrée 12)
-    p.keys(&[DOWN; 11]);
-    p.keys(&[ENTER]);
+    // Médias -> Snapshots -> Sauver
+    p.keys(&[ESC, DOWN, DOWN, DOWN, ENTER, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     let sna = p.read("/rusty-cpc/snapshots/snap000.sna").expect("snapshot écrit");
     assert_eq!(SnaState::parse(&sna).unwrap().cpc_type, 2);
@@ -88,7 +88,7 @@ fn int_009_session_menus_media() {
     assert!(s.message().unwrap().contains("absent.cdt"));
 
     // Système -> Quitter
-    p.keys(&[UP, ENTER, DOWN]);
+    p.keys(&[UP, ENTER, DOWN, DOWN]);
     p.input.0.push_back(InputEvent::KeyDown(ENTER));
     assert_eq!(s.frame(&mut p), Action::Quit);
 
@@ -109,9 +109,9 @@ fn int_010_config_saved_and_reloaded() {
     assert_eq!(Session::load_config(&mut p), Config::default(), "absente : valeurs par défaut");
     let mut s = Session::new(&mut p, Config::default()).unwrap();
     // Clavier -> Agencement : auto -> us -> uk -> fr ; Machine -> Modèle : 6128 -> 464+
-    p.keys(&[F12, DOWN, DOWN, DOWN, ENTER, ENTER, ENTER, ENTER, ESC, UP, UP, ENTER, ENTER, ESC]);
+    p.keys(&[F12, DOWN, DOWN, DOWN, ENTER, ENTER, ENTER, ENTER, ESC, UP, ENTER, ENTER, ESC]);
     // Système -> Sauver la configuration
-    p.keys(&[UP, UP, ENTER, ENTER]);
+    p.keys(&[UP, UP, UP, ENTER, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.message(), Some("configuration sauvee"));
     assert_eq!(s.machine.model, Model::Cpc6128, "le modèle change à la mise sous tension");
@@ -199,7 +199,7 @@ fn int_014_tape_sound() {
     };
     assert!(peak(Model::Cpc464, true) > 500, "464 : la bande s'entend");
     assert!(peak(Model::Cpc464, false) < 50, "option coupée");
-    assert!(peak(Model::Cpc6128, true) < 50, "6128 : silence");
+    assert!(peak(Model::Cpc6128, true) > 500, "6128 : lecteur externe, il s'entend aussi");
     // le menu Audio coupe le son en cours de route
     let fs = MemFs::new("sd").with("/rusty-cpc/roms/cpc464.rom", &rom());
     let mut p = FakePlatform::new(Box::new(fs));
@@ -327,7 +327,7 @@ fn int_016_extension_rom_slots() {
     assert_eq!(slot(&mut s, 5), [0; 4], "slot vide : ROM du BASIC");
 
     // Machine -> ROMs d'extension -> Slot 5 -> ext.rom, puis « Mise sous tension »
-    p.keys(&[F12, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]);
+    p.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER]);
     p.keys(&[DOWN; 5]);
     p.keys(&[ENTER, DOWN, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
@@ -341,7 +341,7 @@ fn int_016_extension_rom_slots() {
     assert!(Session::load_config(&mut p).ext_roms[5].is_some(), "enregistré");
 
     // Vider le slot : défaut rendu à la mise sous tension suivante
-    p.keys(&[F12, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]);
+    p.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER]);
     p.keys(&[DOWN; 5]);
     p.keys(&[ENTER, ENTER]);
     p.keys(&[DOWN; 11]);
@@ -349,6 +349,23 @@ fn int_016_extension_rom_slots() {
     frames(&mut s, &mut p, 1);
     assert_eq!(s.config.ext_roms[5], None);
     assert_eq!(slot(&mut s, 5), [0; 4]);
+
+    // 6128 Plus : carte de ROMs sur le connecteur d'extension, la ROM remplace la cartouche (CD-MEM-011)
+    let fs = MemFs::new("sd").with("/rusty-cpc/cartridges/AmstradPlus.f4.cpr", &[0x55u8; 0x8000]).with("/rusty-cpc/roms/ext.rom", &ext);
+    let mut pp = FakePlatform::new(Box::new(fs));
+    let plus = Config { model: Model::Cpc6128Plus, ..Config::default() };
+    let mut sp = Session::new(&mut pp, plus).unwrap();
+    // Machine -> ROMs d'extension -> Slot 5 -> ext.rom, puis « Mise sous tension »
+    pp.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER]);
+    pp.keys(&[DOWN; 5]);
+    pp.keys(&[ENTER, DOWN, DOWN, ENTER]);
+    pp.keys(&[DOWN; 11]);
+    pp.keys(&[ENTER]);
+    frames(&mut sp, &mut pp, 1);
+    assert_eq!(sp.config.ext_roms[5].as_deref(), Some("sd:/rusty-cpc/roms/ext.rom"));
+    assert!(!sp.is_paused(), "mise sous tension : reprise");
+    assert_eq!(slot(&mut sp, 5), [0x01, 0xAB, 0xCD, 0xEF], "6128 Plus : ROM du slot 5");
+    assert_eq!(slot(&mut sp, 4), [0x55; 4], "slot libre : cartouche");
 
     // Fichier absent : la machine démarre, le menu affiche le message
     let cfg = Config { ext_roms: core::array::from_fn(|n| (n == 3).then(|| "sd:/rusty-cpc/roms/absente.rom".into())), ..Config::default() };
@@ -396,8 +413,8 @@ fn int_017_multiface_stop() {
 
     // Machine -> Multiface II -> mf2.rom : branché aussitôt, sans mise sous tension
     s.machine.cpu.pc = 0x4000; // programme en cours (NOP en RAM)
-    p.keys(&[F12, DOWN, ENTER]);
-    p.keys(&[DOWN; 4]);
+    p.keys(&[F12, DOWN, DOWN, ENTER]);
+    p.keys(&[DOWN; 3]);
     p.keys(&[ENTER, DOWN, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.config.multiface.as_deref(), Some("sd:/rusty-cpc/roms/mf2.rom"));
@@ -420,8 +437,8 @@ fn int_017_multiface_stop() {
     assert_eq!(s.banner(), Some("Multiface deja actif"));
 
     // Retirer pendant l'usage : reste branché jusqu'à la mise sous tension
-    p.keys(&[F12, DOWN, ENTER]);
-    p.keys(&[DOWN; 4]);
+    p.keys(&[F12, DOWN, DOWN, ENTER]);
+    p.keys(&[DOWN; 3]);
     p.keys(&[ENTER, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.config.multiface, None);
@@ -465,8 +482,8 @@ fn int_018_media_in_zip_archives() {
     let mut p = FakePlatform::new(Box::new(fs));
     let mut s = Session::new(&mut p, Config::default()).unwrap();
 
-    // Médias -> Disque A -> [Jeu.zip] -> Jeu.dsk
-    p.keys(&[F12, DOWN, DOWN, ENTER, ENTER, DOWN, ENTER]);
+    // Médias -> Lecteur A -> Insérer... -> [Jeu.zip] -> Jeu.dsk
+    p.keys(&[F12, DOWN, ENTER, ENTER, ENTER, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.menu_page(), None, "dans l'archive : navigateur");
     p.keys(&[DOWN, ENTER]);
@@ -474,8 +491,8 @@ fn int_018_media_in_zip_archives() {
     assert_eq!(s.config.disk_a.as_deref(), Some("sd:/rusty-cpc/disks/Jeu.zip/Jeu.dsk"));
     assert!(s.machine.hw.fdc.disk(0).is_some(), "disque inséré depuis l'archive");
 
-    // Cassette -> [K7.ZIP] -> face A.cdt
-    p.keys(&[DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, ENTER, DOWN, ENTER, DOWN, ENTER]);
+    // Médias -> Platine -> Insérer... -> [K7.ZIP] -> face A.cdt
+    p.keys(&[ESC, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.config.tape.as_deref(), Some("sd:/rusty-cpc/tapes/K7.ZIP/face A.cdt"));
     assert!(s.machine.hw.tape.block_count() > 0 && s.machine.hw.tape.is_playing(), "cassette insérée depuis l'archive");
@@ -485,7 +502,7 @@ fn int_018_media_in_zip_archives() {
     d.tracks[0][0].sectors[0].data[0] ^= 0xFF;
     d.modified = true;
     s.machine.insert_disk(0, d);
-    p.keys(&[UP, UP, UP, UP, UP, ENTER]);
+    p.keys(&[ESC, UP, UP, ENTER, DOWN, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert!(s.machine.hw.fdc.disk(0).is_none());
     let archive = p.read("/rusty-cpc/disks/Jeu.zip").unwrap();
@@ -541,9 +558,7 @@ fn int_019_flip_disk() {
     assert_eq!(b.tracks[0][0].sectors[0].data[0], 0xCC, "face B sauvée");
 
     // Menu Médias -> « Retourner B » sur un lecteur vide
-    p.keys(&[F12, DOWN, DOWN, ENTER]);
-    p.keys(&[DOWN; 5]);
-    p.keys(&[ENTER]);
+    p.keys(&[F12, DOWN, ENTER, DOWN, ENTER, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.message(), Some("Pas de disquette en B"));
 
@@ -597,4 +612,111 @@ fn int_020_audio_reserve() {
     p.keys(&[F12]);
     frames(&mut s, &mut p, 1);
     assert!(s.is_paused() && !s.audio_low(&mut p));
+}
+
+/// Vérifie : INT-022 (CD-MNU-006, CD-SES-010, CD-TAP-006)
+#[test]
+fn int_022_new_media_and_tape_recording() {
+    use hypervisor::menu::Command;
+    let (mut p, _) = platform();
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+
+    // Disquette vierge SYSTEM : créée, insérée, enregistrée dans la configuration
+    let path = "sd:/rusty-cpc/disks/neuve.dsk".to_string();
+    s.apply(&mut p, Command::NewDisk(1, path.clone(), BlankFormat::System));
+    assert_eq!(s.config.disk_b.as_deref(), Some(path.as_str()));
+    let d = Disk::parse(&p.read("/rusty-cpc/disks/neuve.dsk").expect("fichier créé")).unwrap();
+    assert_eq!(d.tracks[0][0].sectors[0].r & 0xF0, 0x40, "format SYSTEM");
+    assert!(s.machine.hw.fdc.disk(1).is_some());
+    // nom existant (casse ignorée) : refusé, rien n'est écrasé
+    s.apply(&mut p, Command::NewDisk(0, "sd:/rusty-cpc/disks/TEST.DSK".into(), BlankFormat::Data));
+    assert_eq!(s.message(), Some("TEST.DSK existe deja"));
+    assert_eq!(s.config.disk_a, None);
+    s.resume();
+
+    // Cassette vierge : insérée, PLAY sans effet
+    let tape = "sd:/rusty-cpc/tapes/k7.cdt".to_string();
+    s.apply(&mut p, Command::NewTape(tape.clone()));
+    assert_eq!(s.config.tape.as_deref(), Some(tape.as_str()));
+    assert!(cpc_formats::tzx::parse(&p.read("/rusty-cpc/tapes/k7.cdt").unwrap()).unwrap().pulses.is_empty());
+    assert!(!s.machine.hw.tape.is_playing());
+
+    // REC : le CPC (simulé) écrit un niveau haut puis bas, moteur en marche
+    s.apply(&mut p, Command::TapeRecord);
+    assert!(s.machine.hw.tape.is_recording());
+    s.machine.hw.ppi.c = 0x30; // moteur + niveau haut
+    s.machine.run_frame();
+    s.machine.hw.ppi.c = 0x10; // moteur, niveau bas
+    s.machine.run_frame();
+    s.machine.hw.ppi.c = 0x00; // moteur arrêté
+    s.machine.run_frame();
+
+    // F4 relâche REC ; l'éjection réécrit la cassette
+    p.keys(&[hypervisor::session::HID_F4]);
+    frames(&mut s, &mut p, 1);
+    assert!(!s.machine.hw.tape.is_recording());
+    s.apply(&mut p, Command::EjectTape);
+    let img = cpc_formats::tzx::parse(&p.read("/rusty-cpc/tapes/k7.cdt").unwrap()).unwrap();
+    assert_eq!(img.blocks.len(), 1, "un bloc par marche du moteur");
+    assert_eq!(img.pulses.len(), 2);
+    assert!(img.pulses[0].level && !img.pulses[1].level);
+    assert!(img.pulses[0].t > 50_000, "une trame de niveau haut : {} T", img.pulses[0].t);
+
+    // Réinsérée (rembobinée), réenregistrée depuis le début, puis fin de session : sauvée sans éjection
+    s.apply(&mut p, Command::InsertTape(tape.clone()));
+    s.apply(&mut p, Command::TapeRecord);
+    s.machine.hw.ppi.c = 0x10; // niveau bas seulement
+    s.machine.run_frame();
+    s.shutdown(&mut p);
+    let img = cpc_formats::tzx::parse(&p.read("/rusty-cpc/tapes/k7.cdt").unwrap()).unwrap();
+    assert_eq!((img.blocks.len(), img.pulses.len()), (1, 1), "bande remplacée depuis le début");
+    assert!(!img.pulses[0].level);
+    assert!(s.machine.hw.tape.is_recording(), "l'enregistrement continue après la sauvegarde");
+}
+
+/// Vérifie : INT-023 (CD-MNU-001, CD-MNU-006, CD-SES-011) — médias vierges depuis le menu F12, nom tapé au
+/// clavier de l'hôte (Maj, espace, retour arrière), protection en écriture, platine en enregistrement
+#[test]
+fn int_023_new_media_from_menu() {
+    use hypervisor::menu::PageId;
+    use platform_api::InputEvent::{KeyDown, KeyUp};
+    const LSHIFT: u8 = 0xE1;
+    const BACKSPACE: u8 = 0x2A;
+    const RIGHT: u8 = 0x4F;
+    let (mut p, _) = platform();
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+
+    // Médias -> Lecteur A -> Nouvelle disquette... : « disque001 » proposé, remplacé par « Jeu 2 »
+    p.keys(&[F12, DOWN, ENTER, ENTER, DOWN, ENTER]);
+    p.keys(&[BACKSPACE; 9]);
+    p.input.0.extend([KeyDown(LSHIFT), KeyDown(0x0D), KeyUp(0x0D), KeyUp(LSHIFT)]); // J
+    p.keys(&[0x08, 0x18, 0x2C, 0x1F]); // e u espace 2
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.menu_page(), None, "dialogue ouvert");
+    p.keys(&[ENTER, ENTER]); // vers « Créer », puis créer
+    frames(&mut s, &mut p, 1);
+    let d = Disk::parse(&p.read("/rusty-cpc/disks/Jeu 2.dsk").expect("disquette créée")).unwrap();
+    assert_eq!(d.tracks[0][0].sectors[0].r & 0xF0, 0xC0, "format DATA par défaut");
+    assert_eq!(s.config.disk_a.as_deref(), Some("sd:/rusty-cpc/disks/Jeu 2.dsk"));
+    assert_eq!(s.menu_page(), Some(PageId::Drive(0)), "retour au lecteur");
+    assert_eq!(s.message(), Some("Disque A : Jeu 2.dsk (DATA)"));
+
+    // Protégée en écriture : oui
+    p.keys(&[DOWN, DOWN, DOWN, RIGHT]);
+    frames(&mut s, &mut p, 1);
+    assert!(s.machine.hw.fdc.disk(0).unwrap().write_protected);
+    assert_eq!(s.message(), Some("Disque A protege en ecriture"));
+
+    // Médias -> Platine -> Nouvelle cassette... (nom proposé), puis Platine : enregistrement
+    p.keys(&[ESC, DOWN, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER, ENTER, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert!(p.read("/rusty-cpc/tapes/cassette001.cdt").is_some(), "cassette créée");
+    assert_eq!(s.config.tape.as_deref(), Some("sd:/rusty-cpc/tapes/cassette001.cdt"));
+    assert_eq!(s.menu_page(), Some(PageId::Tape));
+    p.keys(&[UP, UP, UP, RIGHT]);
+    frames(&mut s, &mut p, 1);
+    assert!(s.machine.hw.tape.is_recording(), "bande vierge : arrêt -> enregistrement");
+    p.keys(&[RIGHT]);
+    frames(&mut s, &mut p, 1);
+    assert!(!s.machine.hw.tape.is_recording() && !s.machine.hw.tape.is_playing(), "-> arrêt");
 }

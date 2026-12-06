@@ -2,3 +2,5 @@
 * text=auto eol=lf
 *.png binary
 *.ico binary
+# Notes de la partition RUSTYCPC du Pi : lues aussi sous Windows
+pi/board/rusty-cpc/rustycpc/**/*.txt text eol=crlf

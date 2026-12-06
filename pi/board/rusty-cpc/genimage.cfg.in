@@ -1,0 +1,47 @@
+# CD-PIS-005
+image boot.vfat {
+	vfat {
+		label = "BOOT"
+		files = {
+#BOOT_FILES#
+		}
+	}
+	size = 64M
+}
+
+image rustycpc.vfat {
+	vfat {
+		label = "RUSTYCPC"
+		extraargs = "-F 32"
+		files = {
+#MEDIA_FILES#
+		}
+	}
+	size = 64M
+}
+
+image sdcard.img {
+	# partitions alignées sur 4 Mio (blocs d'effacement des cartes SD)
+	hdimage {
+		align = 4M
+		# PARTUUID des partitions : 52435043-01 à -03 (cmdline.txt, rusty-init)
+		disk-signature = 0x52435043
+	}
+
+	partition boot {
+		offset = 4M
+		partition-type = 0xC
+		bootable = "true"
+		image = "boot.vfat"
+	}
+
+	partition rootfs {
+		partition-type = 0x83
+		image = "rootfs.squashfs"
+	}
+
+	partition rustycpc {
+		partition-type = 0xC
+		image = "rustycpc.vfat"
+	}
+}

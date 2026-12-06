@@ -1,0 +1,11 @@
+Rusty CPC - ROMs systeme
+
+Les ROMs du CPC ne sont pas fournies avec l'application (droits d'auteur).
+Deposez ici les fichiers suivants :
+
+  CPC464     cpc464.rom   (OS 1.0 + BASIC 1.0, 32 Ko)
+  CPC664     cpc664.rom   (OS + BASIC 1.1, 32 Ko) et amsdos.rom (16 Ko)
+  CPC6128    cpc6128.rom  (OS + BASIC 1.1, 32 Ko) et amsdos.rom (16 Ko)
+
+Pour le 464+ et le 6128+, la cartouche systeme AmstradPlus.f4.cpr va dans
+le dossier cartridges/ des documents de Rusty CPC.
