@@ -17,7 +17,7 @@ use cpc_core::machine::{Machine, Model, Roms};
 use cpc_core::memory::rom16;
 use cpc_core::tape::Tape;
 use cpc_formats::cpr::Cartridge;
-use cpc_formats::dsk::Disk;
+use cpc_formats::dsk::{BlankFormat, Disk};
 use cpc_formats::rom::strip_amsdos_header;
 use cpc_formats::sna::SnaState;
 use cpc_formats::tzx;
@@ -332,7 +332,43 @@ impl Session {
         }
     }
 
+    /// Réécrit la cassette en CDT si elle a été enregistrée. CD-SES-010.
+    fn save_tape<P: Platform>(&mut self, p: &mut P) {
+        let Some(path) = self.config.tape.clone() else { return };
+        if !self.machine.hw.tape.is_modified() {
+            return;
+        }
+        let data = tzx::write(self.machine.hw.tape.save_image());
+        if let Err(e) = (Vfs { fss: p.filesystems() }).write(&path, &data) {
+            self.fail(format!("{} : {e:?}", file_name(&path)));
+        }
+    }
+
+    /// Le fichier existe-t-il déjà (nom comparé sans la casse) ?
+    fn exists<P: Platform>(p: &mut P, path: &str) -> bool {
+        let name = file_name(path);
+        (Vfs { fss: p.filesystems() })
+            .list(&parent(path))
+            .is_ok_and(|v| v.iter().any(|e| e.name.eq_ignore_ascii_case(name)))
+    }
+
+    /// Crée un média vierge ; `false` (avec un message) si le fichier existe ou ne peut être écrit. CD-MNU-006.
+    fn create<P: Platform>(&mut self, p: &mut P, path: &str, data: &[u8]) -> bool {
+        if Self::exists(p, path) {
+            self.fail(format!("{} existe deja", file_name(path)));
+            return false;
+        }
+        match (Vfs { fss: p.filesystems() }).write(path, data) {
+            Ok(()) => true,
+            Err(e) => {
+                self.fail(format!("{} : {e:?}", file_name(path)));
+                false
+            }
+        }
+    }
+
     fn insert_tape<P: Platform>(&mut self, p: &mut P, path: String) {
+        self.save_tape(p);
         let img = (Vfs { fss: p.filesystems() })
             .read(&path)
             .map_err(|e| format!("{e:?}"))
@@ -398,6 +434,7 @@ impl Session {
             Command::PowerOn => {
                 self.save_disk(p, 0);
                 self.save_disk(p, 1);
+                self.save_tape(p);
                 match build_machine(&mut Vfs { fss: p.filesystems() }, &self.config, self.rate) {
                     Ok((m, warnings)) => {
                         self.machine = m;
@@ -419,7 +456,26 @@ impl Session {
                 *self.disk_slot(d) = None;
             }
             Command::InsertTape(path) => self.insert_tape(p, path),
+            Command::NewDisk(d, path, format) => {
+                if self.create(p, &path, &Disk::blank(format).to_edsk()) {
+                    self.insert_disk(p, d, path.clone());
+                    let f = if format == BlankFormat::Data { "DATA" } else { "SYSTEM" };
+                    self.notify(format!("Disque {} : {} ({f})", if d == 0 { 'A' } else { 'B' }, file_name(&path)));
+                }
+            }
+            Command::NewTape(path) => {
+                if self.create(p, &path, &tzx::write(&Default::default())) {
+                    self.insert_tape(p, path.clone());
+                    self.notify(format!("Cassette vierge : {}", file_name(&path)));
+                }
+            }
+            Command::TapeRecord => {
+                if self.config.tape.is_some() {
+                    self.machine.hw.tape.record();
+                }
+            }
             Command::EjectTape => {
+                self.save_tape(p);
                 self.machine.hw.tape = Tape::default();
                 self.config.tape = None;
             }
@@ -468,6 +524,7 @@ impl Session {
         let t = &self.machine.hw.tape;
         TapeStatus {
             play: t.is_playing(),
+            recording: t.is_recording(),
             motor: self.machine.hw.ppi.cassette_motor(),
             block: t.block(),
             blocks: t.block_count(),
@@ -554,7 +611,8 @@ impl Session {
                 if self.config.tape.is_none() {
                     return self.notify("Pas de cassette  (F4)".into());
                 }
-                let cmd = if self.machine.hw.tape.is_playing() { Command::TapeStop } else { Command::TapePlay };
+                let t = &self.machine.hw.tape;
+                let cmd = if t.is_playing() || t.is_recording() { Command::TapeStop } else { Command::TapePlay };
                 self.apply(p, cmd);
                 let state = if self.machine.hw.tape.is_playing() { "enfoncee" } else { "relevee" };
                 self.notify(format!("Touche PLAY : {state}  (F4)"));
@@ -615,6 +673,8 @@ impl Session {
     /// Fin de session : disques modifiés réécrits, configuration enregistrée. CD-SES-004.
     pub fn shutdown<P: Platform>(&mut self, p: &mut P) {
         self.autosave(p);
+        // la cassette reste insérée (et l'enregistrement en cours continue)
+        self.save_tape(p);
         for d in 0..2 {
             if let Some(path) = self.disk_slot(d).clone() {
                 self.save_disk(p, d);

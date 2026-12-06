@@ -8,6 +8,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use cpc_formats::dsk::BlankFormat;
 use platform_api::DirEntry;
 
 /// Touches de navigation. CD-MNU-002.
@@ -34,8 +35,14 @@ pub enum Command {
     /// Autre face du jeu dans le même lecteur. CD-SES-008.
     FlipDisk(usize),
     InsertTape(String),
+    /// Disquette vierge créée au chemin donné puis insérée ; refusée si le fichier existe. CD-MNU-006.
+    NewDisk(usize, String, BlankFormat),
+    /// Cassette vierge créée au chemin donné puis insérée ; refusée si le fichier existe. CD-MNU-006.
+    NewTape(String),
     EjectTape,
     TapePlay,
+    /// Touches REC et PLAY. CD-TAP-006.
+    TapeRecord,
     TapeStop,
     TapeRewind,
     LoadSnapshot(String),
@@ -51,6 +58,8 @@ pub enum Command {
 pub struct TapeStatus {
     /// Touche PLAY enfoncée.
     pub play: bool,
+    /// Touches REC et PLAY enfoncées. CD-TAP-006.
+    pub recording: bool,
     /// Moteur en marche (piloté par le CPC).
     pub motor: bool,
     /// Bloc en cours (à partir de 0) et nombre de blocs ; fin de bande.
@@ -729,7 +738,7 @@ mod tests {
         let mut m = Menu::new();
         // Dossier absent : une note, pas de navigateur
         let mut empty: Vec<Box<dyn FileSystem>> = vec![Box::new(MemFs::new("sd"))];
-        let st = Status { config: &cfg, tape: TapeStatus { play: true, motor: true, block: 1, blocks: 3, at_end: false }, message: Some("ROM absente"), layout: Layout::Fr, power_menu: false };
+        let st = Status { config: &cfg, tape: TapeStatus { play: true, recording: false, motor: true, block: 1, blocks: 3, at_end: false }, message: Some("ROM absente"), layout: Layout::Fr, power_menu: false };
         for k in [Nav::Down, Nav::Down, Nav::Enter] {
             m.handle(k, &st, &mut Vfs { fss: &mut empty });
         }

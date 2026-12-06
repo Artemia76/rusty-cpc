@@ -598,3 +598,63 @@ fn int_020_audio_reserve() {
     frames(&mut s, &mut p, 1);
     assert!(s.is_paused() && !s.audio_low(&mut p));
 }
+
+/// Vérifie : INT-022 (CD-MNU-006, CD-SES-010, CD-TAP-006)
+#[test]
+fn int_022_new_media_and_tape_recording() {
+    use hypervisor::menu::Command;
+    let (mut p, _) = platform();
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+
+    // Disquette vierge SYSTEM : créée, insérée, enregistrée dans la configuration
+    let path = "sd:/rusty-cpc/disks/neuve.dsk".to_string();
+    s.apply(&mut p, Command::NewDisk(1, path.clone(), BlankFormat::System));
+    assert_eq!(s.config.disk_b.as_deref(), Some(path.as_str()));
+    let d = Disk::parse(&p.read("/rusty-cpc/disks/neuve.dsk").expect("fichier créé")).unwrap();
+    assert_eq!(d.tracks[0][0].sectors[0].r & 0xF0, 0x40, "format SYSTEM");
+    assert!(s.machine.hw.fdc.disk(1).is_some());
+    // nom existant (casse ignorée) : refusé, rien n'est écrasé
+    s.apply(&mut p, Command::NewDisk(0, "sd:/rusty-cpc/disks/TEST.DSK".into(), BlankFormat::Data));
+    assert_eq!(s.message(), Some("TEST.DSK existe deja"));
+    assert_eq!(s.config.disk_a, None);
+    s.resume();
+
+    // Cassette vierge : insérée, PLAY sans effet
+    let tape = "sd:/rusty-cpc/tapes/k7.cdt".to_string();
+    s.apply(&mut p, Command::NewTape(tape.clone()));
+    assert_eq!(s.config.tape.as_deref(), Some(tape.as_str()));
+    assert!(cpc_formats::tzx::parse(&p.read("/rusty-cpc/tapes/k7.cdt").unwrap()).unwrap().pulses.is_empty());
+    assert!(!s.machine.hw.tape.is_playing());
+
+    // REC : le CPC (simulé) écrit un niveau haut puis bas, moteur en marche
+    s.apply(&mut p, Command::TapeRecord);
+    assert!(s.machine.hw.tape.is_recording());
+    s.machine.hw.ppi.c = 0x30; // moteur + niveau haut
+    s.machine.run_frame();
+    s.machine.hw.ppi.c = 0x10; // moteur, niveau bas
+    s.machine.run_frame();
+    s.machine.hw.ppi.c = 0x00; // moteur arrêté
+    s.machine.run_frame();
+
+    // F4 relâche REC ; l'éjection réécrit la cassette
+    p.keys(&[hypervisor::session::HID_F4]);
+    frames(&mut s, &mut p, 1);
+    assert!(!s.machine.hw.tape.is_recording());
+    s.apply(&mut p, Command::EjectTape);
+    let img = cpc_formats::tzx::parse(&p.read("/rusty-cpc/tapes/k7.cdt").unwrap()).unwrap();
+    assert_eq!(img.blocks.len(), 1, "un bloc par marche du moteur");
+    assert_eq!(img.pulses.len(), 2);
+    assert!(img.pulses[0].level && !img.pulses[1].level);
+    assert!(img.pulses[0].t > 50_000, "une trame de niveau haut : {} T", img.pulses[0].t);
+
+    // Réinsérée (rembobinée), réenregistrée depuis le début, puis fin de session : sauvée sans éjection
+    s.apply(&mut p, Command::InsertTape(tape.clone()));
+    s.apply(&mut p, Command::TapeRecord);
+    s.machine.hw.ppi.c = 0x10; // niveau bas seulement
+    s.machine.run_frame();
+    s.shutdown(&mut p);
+    let img = cpc_formats::tzx::parse(&p.read("/rusty-cpc/tapes/k7.cdt").unwrap()).unwrap();
+    assert_eq!((img.blocks.len(), img.pulses.len()), (1, 1), "bande remplacée depuis le début");
+    assert!(!img.pulses[0].level);
+    assert!(s.machine.hw.tape.is_recording(), "l'enregistrement continue après la sauvegarde");
+}
