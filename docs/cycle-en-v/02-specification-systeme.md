@@ -117,4 +117,4 @@ Conception : [04-conception/pi-linux.md](04-conception/pi-linux.md) (CD-PI).
 | SP-PI-009 | Si `wifi.txt` existe, le Pi se connecte au Wi-Fi en arrière-plan ; Ethernet et Wi-Fi obtiennent leur adresse par DHCP. Le réseau ne retarde pas le démarrage. | EX-NET-004, EX-NET-005 | REC-NET-004 |
 | SP-PI-010 | Une erreur qui empêche de démarrer (ROM manquante…) s'affiche à l'écran, avec le contenu de `roms/LISEZMOI.txt` ; une touche éteint le Pi. | EX-PLT-007 | REC-PLT-002 |
 
-_Les sections boîtier (SP-BOX) et carte M4 (SP-M4) seront détaillées au démarrage des phases 9 et 10._
+_Les sections boîtier (SP-BOX) et réseau et fichiers (SP-NET) seront détaillées au démarrage des phases 9 et 10._

@@ -32,7 +32,7 @@ de session) est dans `crates/host-common`.
 | 7 | **Pi sous Linux minimal** : image Buildroot unique pour Pi 4 et Pi 5 (`pi/`), lancement de l'émulateur par `rusty-init` (PID 1), frontal `hosts/pi` (DRM/KMS, ALSA, evdev), partition `RUSTYCPC` ouverte depuis n'importe quel PC, HDMI 50 Hz, menu Éteindre, image `.img.xz` produite par la CI à chaque version, temps de démarrage mesuré (3 s au plus, objectif 2 s) | |
 | 8 | **Exactitude du CRTC** : suite Shaker (types 0 à 4), démos à effets de raster | |
 | 9 | **Boîtier** : matrice clavier CPC 10 × 8 balayée sur le GPIO, boutons (arrêt propre, reset), voyants (alimentation, disquette, cassette), port joystick DB9, plan de câblage d'une carte d'extension, disposition QMK conseillée pour un clavier USB mécanique | |
-| 10 | **Réseau et carte M4** : émulation de l'interface de la carte M4 (ROM M4 fournie par l'utilisateur ; commandes de fichiers sur la carte SD, HTTP, sockets) ; envoi et réception de fichiers sur le réseau local (interface web, protocole `cpcxfer`) ; Wi-Fi réglé depuis le menu. Fonctionne aussi sur PC | |
+| 10 | **Réseau et fichiers** : page Réseau du menu F12 (Ethernet et Wi-Fi, DHCP ou adresse statique) sur le Pi ; page Carte SD (parcourir, renommer, supprimer, copier) ; interface web inspirée de celle de la carte M4 (envoi et récupération de fichiers, reset, médias, configuration). Fonctionne aussi sur PC, sauf la page Réseau. La carte M4 n'est pas émulée : le CPC ne voit que les médias montés | |
 | 11 | **Image SD finale** : installation par Raspberry Pi Imager, mise à jour en remplaçant l'image sans toucher à la partition `RUSTYCPC` | |
 
 Affichage plein écran du Pi (phase 7) : sortie HDMI à 50 Hz (576p50, 720p50 ou 1080p50) pour

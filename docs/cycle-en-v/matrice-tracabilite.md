@@ -21,9 +21,8 @@ Exigence → spécification → conception → tests. Mise à jour à chaque pha
 | EX-HYP-003 Médias vierges et enregistrement cassette, menu F12 | SP-HYP-003, SP-MED-002 | CD-MNU-001 à 006, CD-UI-002, CD-SES-010, CD-SES-011, CD-TAP-006, CD-FMT-017 | `records_written_levels`, `write_roundtrip`, `new_media_dialog`, `drive_page`, `line_layout` | INT-022 ✅, INT-023 ✅, SYS-MED-006 ✅ | REC-HYP-010 ✅ | ✅ vérifié |
 | EX-PLT-001 à 005, EX-PLT-007, EX-PLT-008 Pi | SP-PI-001 à 008, SP-PI-010 | CD-HCO-001 à 004, CD-PI-001 à 011, CD-API-006, CD-PIS-001 à 011 | `atomic_write`, `pacer::*`, `pick_mode`, `fit`, `blit`, `evdev_to_hid`, `pad_state`, `exit_code` | INT-021 | REC-PLT-001 à 008 ⬜ | ⬜ phase 7 |
 | EX-NET-004/005 Wi-Fi, DHCP | SP-PI-009 | CD-PIS-006, CD-PIS-008 | | | REC-NET-004 ⬜ | ⬜ phase 7 |
-| EX-NET-001 à 003 | | | | | | ⬜ phase 10 |
+| EX-NET-001 à 003, EX-NET-006/007 Fichiers, interface web | | | | | | ⬜ phase 10 |
 | EX-BOX-* Boîtier | | | | | | ⬜ phase 9 |
-| EX-M4-* Carte M4 | | | | | | ⬜ phase 10 |
 | EX-APP-001/002 Application PC | SP-HYP-*, SP-APP-005 | CD-DSK-011/012, CD-DSK-019/020, CD-PKG-001 à 009 | `desktop_fs` | tests de fumée, CI | REC-APP-001/002 ⬜ | 🟡 phase 6 en cours |
 | EX-APP-003 Emplacements par OS | SP-APP-001 à 003 | CD-DSK-013 à 016, CD-VFS-003 | `paths::*`, `sd_routing`, `first_run` | | REC-APP-003 ⬜ | 🟡 phase 6 en cours |
 | EX-APP-004 Ouverture de fichiers | SP-APP-004 | CD-DSK-017/018, CD-PKG-004 | `media_kind` | | REC-APP-004 ⬜ | 🟡 phase 6 en cours |

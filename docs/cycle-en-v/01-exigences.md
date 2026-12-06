@@ -71,16 +71,12 @@ Sur PC comme sur Pi, le réseau vient de Linux (ou de l'OS du PC) : l'émulateur
 | EX-NET-001 | Les fichiers peuvent être lus et écrits sur la carte SD (FAT32). | M | REC-NET-001 |
 | EX-NET-002 | Les fichiers peuvent être récupérés par le réseau local, en HTTP. | S | REC-NET-002 |
 | EX-NET-003 | Les fichiers peuvent être récupérés sur des partages SMB2 et NFSv3. | C | REC-NET-003 |
-| EX-NET-004 | Le Pi se connecte en Ethernet ou en Wi-Fi (WPA2), réglé par un fichier de la carte SD puis depuis le menu. | S | REC-NET-004 |
+| EX-NET-004 | Le Pi se connecte en Ethernet ou en Wi-Fi (WPA2), réglé depuis le menu F12 (page Réseau), ou par un fichier de la carte SD (`wifi.txt`) en repli. | S | REC-NET-004 |
 | EX-NET-005 | L'adresse IP est obtenue par DHCP ou configurée en statique. | M | REC-NET-005 |
+| EX-NET-006 | Les fichiers de la carte SD se gèrent depuis le menu F12 (page Carte SD) : parcourir, renommer, supprimer, copier, créer un dossier, voir l'espace libre. | S | REC-NET-006 |
+| EX-NET-007 | Une interface web servie par l'émulateur, inspirée de celle de la carte M4, permet depuis un PC du réseau local d'envoyer et de récupérer des fichiers, de faire un reset, d'insérer un média et de changer la configuration. | S | REC-NET-007 |
 
-## Carte M4 (EX-M4, phase 10)
-
-| ID | Exigence | Prio | Recette |
-|---|---|---|---|
-| EX-M4-001 | La carte M4 est émulée avec sa ROM (fournie par l'utilisateur) : ses commandes RSX (`\|CD`, `\|DIR`, `\|ERA`…) agissent sur les fichiers de la carte SD. | S | REC-M4-001 |
-| EX-M4-002 | Comme la carte M4, l'émulateur reçoit et envoie des fichiers sur le réseau local (interface web, protocole de l'outil `cpcxfer`). | S | REC-M4-002 |
-| EX-M4-003 | Les fonctions réseau de la ROM M4 (téléchargement HTTP, sockets) passent par le réseau de l'hôte. | C | REC-M4-003 |
+La carte M4 n'est pas émulée : le menu F12 et l'interface web en reprennent les services côté hôte, et le CPC ne voit que les médias montés. Seuls les rares logiciels CPC écrits pour la M4 (clients réseau, `|HTTPGET`) en auraient besoin, et sa ROM n'a pas de licence publiée.
 
 ## Contraintes (EX-CTR)
 
