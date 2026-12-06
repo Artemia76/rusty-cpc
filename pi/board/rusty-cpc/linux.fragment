@@ -1,0 +1,57 @@
+# Rusty CPC (CD-PIS-003) : pilotes utiles avant l'émulateur intégrés au noyau,
+# le reste en modules chargés en arrière-plan.
+
+# carte SD, système et partition des médias
+CONFIG_MMC=y
+CONFIG_MMC_BCM2835=y
+CONFIG_MMC_SDHCI=y
+CONFIG_MMC_SDHCI_PLTFM=y
+CONFIG_MMC_SDHCI_IPROC=y
+CONFIG_MMC_SDHCI_BRCMSTB=y
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_LZ4=y
+CONFIG_VFAT_FS=y
+CONFIG_FAT_DEFAULT_CODEPAGE=437
+CONFIG_NLS_CODEPAGE_437=y
+CONFIG_NLS_ISO8859_1=y
+CONFIG_DEVTMPFS=y
+CONFIG_DEVTMPFS_MOUNT=y
+
+# image et son HDMI, jack du Pi 4
+CONFIG_DRM=y
+CONFIG_DRM_VC4=y
+CONFIG_SND=y
+CONFIG_SND_SOC=y
+CONFIG_SND_BCM2835=y
+
+# claviers et manettes USB (xhci du Pi 4 par PCIe, du Pi 5 par le RP1)
+CONFIG_PCIE_BRCMSTB=y
+CONFIG_USB=y
+CONFIG_USB_XHCI_HCD=y
+CONFIG_USB_XHCI_PCI=y
+CONFIG_USB_XHCI_PLATFORM=y
+CONFIG_USB_DWC2=y
+CONFIG_USB_DWC3=y
+CONFIG_HID=y
+CONFIG_HID_GENERIC=y
+CONFIG_USB_HID=y
+CONFIG_INPUT_EVDEV=y
+CONFIG_INPUT_JOYDEV=y
+
+# Pi 5 : puce RP1 (GPIO, USB, Ethernet)
+CONFIG_MFD_RP1=y
+CONFIG_PINCTRL_RP1=y
+CONFIG_MACB=y
+# Ethernet du Pi 4, GPIO pour le boîtier (phase 9)
+CONFIG_BCMGENET=y
+CONFIG_GPIO_CDEV=y
+
+# en modules : Wi-Fi (micrologiciel sur le système), partages réseau
+CONFIG_BRCMFMAC=m
+CONFIG_CIFS=m
+CONFIG_NFS_FS=m
+
+# rien à l'écran avant l'émulateur
+# CONFIG_FRAMEBUFFER_CONSOLE is not set
+# CONFIG_LOGO is not set
+CONFIG_CONSOLE_LOGLEVEL_QUIET=0

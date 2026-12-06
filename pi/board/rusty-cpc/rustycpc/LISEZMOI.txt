@@ -1,0 +1,18 @@
+Rusty CPC - carte SD du Raspberry Pi
+
+Cette partition (RUSTYCPC) contient tout ce que l'emulateur lit et ecrit.
+Elle s'ouvre depuis n'importe quel PC (Windows, macOS, Linux).
+
+  roms/         ROMs systeme du CPC (non fournies) : la liste des fichiers
+                attendus est dans roms/LISEZMOI.txt apres le premier demarrage
+                (cpc464.rom, cpc664.rom, cpc6128.rom, amsdos.rom)
+  cartridges/   cartouches .cpr (AmstradPlus.f4.cpr pour le 464+ et le 6128+)
+  disks/        disquettes .dsk (et archives .zip)
+  tapes/        cassettes .cdt / .tzx
+  snapshots/    instantanes .sna
+  screenshots/  captures d'ecran (F3)
+  config.ini    configuration (ecrite par l'emulateur)
+  wifi.txt      reseau Wi-Fi : voir wifi-exemple.txt
+
+Au premier demarrage, la partition s'agrandit pour occuper toute la carte.
+Pour mesurer le temps de demarrage, creez un fichier vide nomme bootlog.

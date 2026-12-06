@@ -1,0 +1,5 @@
+# Copiez ce fichier sous le nom wifi.txt et remplissez les lignes.
+# pays : code du pays (reglementation radio), par exemple FR, BE, CH, CA.
+ssid=NomDuReseau
+psk=MotDePasse
+pays=FR

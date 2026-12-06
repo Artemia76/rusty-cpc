@@ -1,0 +1,134 @@
+#!/bin/sh
+# rusty-init : PID 1 du Pi (CD-PIS-006 à CD-PIS-010).
+# Monte la partition des médias, lance l'émulateur tout de suite, le réseau en
+# arrière-plan, puis éteint ou redémarre selon le code de fin de l'émulateur.
+
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
+MEDIA=/media/rusty-cpc
+# partition des médias par son PARTUUID (fixé dans l'image), carte SD ou clé USB
+DEV=
+EMU=/usr/bin/rusty-cpc-pi
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null   # déjà monté si DEVTMPFS_MOUNT
+mount -t tmpfs -o mode=1777 tmpfs /tmp
+mount -t tmpfs -o mode=0755 tmpfs /run
+mkdir -p "$MEDIA"
+DEV=$(findfs PARTUUID=52435043-03)
+DISK=/dev/$(basename "$(readlink -f "/sys/class/block/${DEV#/dev/}/..")")
+
+# CD-PIS-010 : étapes datées dans bootlog, s'il existe
+log() {
+	[ -f "$MEDIA/bootlog" ] || return 0
+	read -r up _ < /proc/uptime
+	echo "$up rusty-init : $*" >> "$MEDIA/bootlog"
+}
+
+monter() {
+	mount -t vfat -o noatime,errors=remount-ro,utf8 "$DEV" "$MEDIA"
+}
+
+# Partition des médias. Le témoin .en-service reste si le courant a été coupé :
+# la partition est alors vérifiée avant usage.
+if monter; then
+	if [ -f "$MEDIA/.en-service" ]; then
+		umount "$MEDIA"
+		fsck.fat -a "$DEV" > /dev/null 2>&1
+		monter
+	fi
+else
+	fsck.fat -a "$DEV" > /dev/null 2>&1
+	monter
+fi
+log "partition montée"
+
+# CD-PIS-007 : premier démarrage, la partition occupe toute la carte
+agrandir() {
+	sauve=/tmp/rustycpc
+	mkdir -p "$sauve"
+	cp -a "$MEDIA/." "$sauve/"
+	rm -f "$sauve/.agrandir"
+	umount "$MEDIA"
+	# partition 3 jusqu'à la fin de la carte ; le système est en service, le
+	# noyau relit la seule partition 3
+	echo ",+" | sfdisk --no-reread -q -N 3 "$DISK" > /dev/null 2>&1
+	partx -u -n 3 "$DISK"
+	mkfs.vfat -F 32 -n RUSTYCPC "$DEV" > /dev/null
+	monter
+	cp -a "$sauve/." "$MEDIA/"
+	rm -rf "$sauve"
+	sync
+	log "partition agrandie"
+}
+[ -f "$MEDIA/.agrandir" ] && agrandir
+touch "$MEDIA/.en-service"
+
+# CD-PI-006 : sortie son, HDMI par défaut, jack du Pi 4 si [audio] output=jack
+carte="hdmi:CARD=vc4hdmi0,DEV=0"
+if grep -qi '^ *output *= *jack' "$MEDIA/config.ini" 2>/dev/null; then
+	carte="plughw:CARD=Headphones,DEV=0"
+fi
+printf 'pcm.!default {\n\ttype plug\n\tslave.pcm "%s"\n}\nctl.!default {\n\ttype hw\n\tcard 0\n}\n' "$carte" > /run/asound.conf
+
+# CD-PIS-006, CD-PIS-008 : réseau en arrière-plan, après le lancement de l'émulateur
+reseau() {
+	sleep 2
+	ip link set lo up
+	ip link set eth0 up 2>/dev/null && udhcpc -b -q -S -i eth0 > /dev/null 2>&1
+	[ -f "$MEDIA/wifi.txt" ] || return 0
+	ssid=$(sed -n 's/^ssid=//p' "$MEDIA/wifi.txt" | tr -d '\r')
+	psk=$(sed -n 's/^psk=//p' "$MEDIA/wifi.txt" | tr -d '\r')
+	pays=$(sed -n 's/^pays=//p' "$MEDIA/wifi.txt" | tr -d '\r')
+	[ -n "$ssid" ] || return 0
+	modprobe brcmfmac
+	n=0
+	while [ ! -e /sys/class/net/wlan0 ] && [ $n -lt 50 ]; do
+		sleep 0.2
+		n=$((n + 1))
+	done
+	{
+		echo "ctrl_interface=/run/wpa_supplicant"
+		[ -n "$pays" ] && echo "country=$pays"
+		echo "network={"
+		echo "	ssid=\"$ssid\""
+		if [ -n "$psk" ]; then echo "	psk=\"$psk\""; else echo "	key_mgmt=NONE"; fi
+		echo "}"
+	} > /run/wpa_supplicant.conf
+	chmod 600 /run/wpa_supplicant.conf
+	wpa_supplicant -B -i wlan0 -c /run/wpa_supplicant.conf > /dev/null 2>&1
+	udhcpc -b -q -S -i wlan0 > /dev/null 2>&1
+	log "réseau lancé"
+}
+reseau &
+
+arret() {
+	log "arrêt ($1)"
+	rm -f "$MEDIA/.en-service"
+	sync
+	umount "$MEDIA"
+	"$1" -f
+	# ne jamais rendre la main : PID 1
+	while :; do sleep 60; done
+}
+
+# CD-PIS-006 (6) : 0 éteint, 10 redémarre, autre code relance une fois
+essais=0
+while :; do
+	log "émulateur lancé"
+	"$EMU" --media "$MEDIA" 2> /tmp/rusty-cpc-pi.log
+	code=$?
+	case $code in
+		0) arret poweroff ;;
+		10) arret reboot ;;
+		*)
+			essais=$((essais + 1))
+			cp /tmp/rusty-cpc-pi.log "$MEDIA/erreur.log" 2>/dev/null
+			if [ $essais -ge 2 ]; then
+				echo "Rusty CPC s'est arrêté (code $code) : voir erreur.log" > /dev/tty1
+				sleep 10
+				arret poweroff
+			fi
+			;;
+	esac
+done

@@ -1,0 +1,2 @@
+# CD-PIS-001 : console initiale du noyau (racine en lecture seule)
+/dev/console	c	600	0	0	5	1	-	-	-
