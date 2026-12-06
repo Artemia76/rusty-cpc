@@ -12,10 +12,11 @@ cpc-core = { path = "../../crates/cpc-core" }
 platform-api = { path = "../../crates/platform-api" }
 hypervisor = { path = "../../crates/hypervisor" }
 host-common = { path = "../../crates/host-common" }
+# police du message de démarrage (module screen, testé sur toutes les plates-formes)
+font8x8 = { version = "0.3", default-features = false }
 
 # Le frontal ne se compile que sous Linux (CD-PI) ; ailleurs, seules les parties pures sont testées.
 [target.'cfg(target_os = "linux")'.dependencies]
 drm = "0.15"
 alsa = "0.12"
 evdev = "0.13"
-font8x8 = { version = "0.3", default-features = false }
