@@ -199,7 +199,7 @@ fn int_014_tape_sound() {
     };
     assert!(peak(Model::Cpc464, true) > 500, "464 : la bande s'entend");
     assert!(peak(Model::Cpc464, false) < 50, "option coupée");
-    assert!(peak(Model::Cpc6128, true) < 50, "6128 : silence");
+    assert!(peak(Model::Cpc6128, true) > 500, "6128 : lecteur externe, il s'entend aussi");
     // le menu Audio coupe le son en cours de route
     let fs = MemFs::new("sd").with("/rusty-cpc/roms/cpc464.rom", &rom());
     let mut p = FakePlatform::new(Box::new(fs));
@@ -349,6 +349,23 @@ fn int_016_extension_rom_slots() {
     frames(&mut s, &mut p, 1);
     assert_eq!(s.config.ext_roms[5], None);
     assert_eq!(slot(&mut s, 5), [0; 4]);
+
+    // 6128 Plus : carte de ROMs sur le connecteur d'extension, la ROM remplace la cartouche (CD-MEM-011)
+    let fs = MemFs::new("sd").with("/rusty-cpc/cartridges/AmstradPlus.f4.cpr", &[0x55u8; 0x8000]).with("/rusty-cpc/roms/ext.rom", &ext);
+    let mut pp = FakePlatform::new(Box::new(fs));
+    let plus = Config { model: Model::Cpc6128Plus, ..Config::default() };
+    let mut sp = Session::new(&mut pp, plus).unwrap();
+    // Machine -> ROMs d'extension -> Slot 5 -> ext.rom, puis « Mise sous tension »
+    pp.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER]);
+    pp.keys(&[DOWN; 5]);
+    pp.keys(&[ENTER, DOWN, DOWN, ENTER]);
+    pp.keys(&[DOWN; 11]);
+    pp.keys(&[ENTER]);
+    frames(&mut sp, &mut pp, 1);
+    assert_eq!(sp.config.ext_roms[5].as_deref(), Some("sd:/rusty-cpc/roms/ext.rom"));
+    assert!(!sp.is_paused(), "mise sous tension : reprise");
+    assert_eq!(slot(&mut sp, 5), [0x01, 0xAB, 0xCD, 0xEF], "6128 Plus : ROM du slot 5");
+    assert_eq!(slot(&mut sp, 4), [0x55; 4], "slot libre : cartouche");
 
     // Fichier absent : la machine démarre, le menu affiche le message
     let cfg = Config { ext_roms: core::array::from_fn(|n| (n == 3).then(|| "sd:/rusty-cpc/roms/absente.rom".into())), ..Config::default() };

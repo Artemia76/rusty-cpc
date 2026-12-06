@@ -45,6 +45,10 @@ pub struct Memory {
     /// Page de cartouche de la ROM haute.
     upper_cart: usize,
     upper_raw: u8,
+    /// Slots occupés par une ROM d'extension (`set_upper_rom`).
+    ext_slots: u16,
+    /// Plus : une ROM d'extension (connecteur d'extension, ROMDIS) remplace la cartouche. CD-MEM-011.
+    upper_ext: bool,
     config: u8,
     pub lower_enabled: bool,
     pub upper_enabled: bool,
@@ -68,6 +72,8 @@ impl Memory {
             lower_at: 0,
             upper_cart: 1,
             upper_raw: 0,
+            ext_slots: 0,
+            upper_ext: false,
             config: 0xC0,
             lower_enabled: true,
             upper_enabled: true,
@@ -81,6 +87,8 @@ impl Memory {
     pub fn set_upper_rom(&mut self, slot: usize, rom: Rom) {
         if slot < 16 {
             self.upper_roms[slot] = Some(rom);
+            self.ext_slots |= 1 << slot;
+            self.select_upper(self.upper_raw);
         }
     }
 
@@ -120,6 +128,9 @@ impl Memory {
                 _ => 1,
             };
             self.upper_cart = page % self.cart.len();
+            // CD-MEM-011 : une carte de ROMs reconnaît son numéro (octet entier) et coupe la cartouche
+            self.upper_ext = n < 16 && self.ext_slots & (1 << n) != 0;
+            self.upper_sel = if self.upper_ext { n as usize } else { 0 };
             return;
         }
         let n = n as usize;
@@ -159,7 +170,7 @@ impl Memory {
                 None => self.lower_rom[off],
             }
         } else if page == 3 && self.upper_enabled {
-            if self.is_plus() {
+            if self.is_plus() && !self.upper_ext {
                 return self.cart[self.upper_cart][off];
             }
             match &self.upper_roms[self.upper_sel] {
@@ -297,7 +308,8 @@ mod tests {
     /// Vérifie : CD-MEM-010
     #[test]
     fn plus_rom_mapping() {
-        let mut m = mem(128);
+        // comme Machine::new pour un Plus : pas de ROM haute hors cartouche
+        let mut m = Memory::new(128, rom16(&[0xAA; BLOCK]));
         m.set_cartridge((0..8u8).map(|p| rom16(&[0xC0 | p; BLOCK])).collect());
         assert_eq!(m.read(0x0000), 0xC0, "ROM basse : page 0");
         assert_eq!(m.read(0xC000), 0xC1, "ROM haute 0 : page 1 (BASIC)");
@@ -310,6 +322,19 @@ mod tests {
         m.select_upper(0x9A); // 26 modulo 8 pages
         assert_eq!(m.read(0xC000), 0xC2);
         assert_eq!(m.upper_select(), 0x9A);
+        // CD-MEM-011 : ROM d'extension (ROMDIS) dans le slot 5, et même dans le slot 7
+        m.set_upper_rom(5, rom16(&[0xE5; BLOCK]));
+        m.select_upper(5);
+        assert_eq!(m.read(0xC000), 0xE5, "slot 5 : la carte de ROMs remplace la cartouche");
+        m.select_upper(4);
+        assert_eq!(m.read(0xC000), 0xC1, "slot libre : BASIC de la cartouche");
+        m.select_upper(0x85);
+        assert_eq!(m.read(0xC000), 0xC5, "&85 : page de cartouche, pas le slot 5");
+        m.set_upper_rom(7, rom16(&[0xE7; BLOCK]));
+        m.select_upper(7);
+        assert_eq!(m.read(0xC000), 0xE7);
+        m.select_upper(0);
+        assert_eq!(m.read(0xC000), 0xC1, "slot 0 : BASIC de la cartouche (le BASIC par défaut des classiques n'est pas une extension)");
         m.write(0x4000, 0x44);
         m.set_lower(5, 1);
         assert_eq!(m.read(0x4000), 0xC5, "ROM basse page 5 en &4000");

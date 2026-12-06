@@ -631,11 +631,7 @@ impl Menu {
                         } else {
                             pick("ROM systeme", c.rom.as_deref().map_or("(du modele)", file_name), Target::Rom)
                         },
-                        if plus {
-                            info("ROMs d'extension", "cartouche")
-                        } else {
-                            sub("ROMs d'extension", format!("{added} ajoutee(s)"), PageId::Roms)
-                        },
+                        sub("ROMs d'extension", format!("{added} ajoutee(s)"), PageId::Roms),
                         blank(),
                         head("Peripheriques"),
                         pick("Multiface II", c.multiface.as_deref().map_or("(aucun)", file_name), Target::Multiface),
@@ -692,7 +688,7 @@ impl Menu {
                     vec![
                         choice("Volume", &format!("{}{} {v:>2}", "#".repeat(v), ".".repeat(10 - v)), Act::Choice(Field::Volume)),
                         choice("Stereo", on_off(c.stereo), Act::Choice(Field::Stereo)),
-                        choice("Son de la cassette (464)", on_off(c.tape_sound), Act::Choice(Field::TapeSound)),
+                        choice("Son de la cassette", on_off(c.tape_sound), Act::Choice(Field::TapeSound)),
                         blank(),
                         retour(),
                     ],
@@ -732,9 +728,6 @@ impl Menu {
                         pick(&format!("Slot {i:>2}"), name, Target::Slot(i))
                     })
                     .collect();
-                if n == 0 {
-                    v.push(info("Plus : ROMs de la cartouche", ""));
-                }
                 v.push(blank());
                 v.push(
                     it("Mise sous tension", if st.power_pending { "(requise)" } else { "" }, Act::Cmd(Command::PowerOn))
@@ -1276,15 +1269,18 @@ mod tests {
         m.open(PageId::Roms);
         let Some(Command::Config(c2)) = press(&mut m, &c, &[Down, Down, Down, Down, Down, Enter, Enter]) else { panic!() };
         assert_eq!(c2.ext_roms[5], None);
-        // 464 : 8 slots, slot 7 sans AMSDOS ; Plus : ROMs de la cartouche
+        // 464 : 8 slots, slot 7 sans AMSDOS ; Plus : 16 slots (carte de ROMs, CD-MEM-011)
         let c464 = Config { model: Model::Cpc464, ..Config::default() };
         let v = view(&m, &c464);
         assert_eq!((v.lines.len(), v.lines[7].value.as_str()), (8 + 3, "(vide)"));
         let plus = Config { model: Model::Cpc6128Plus, ..Config::default() };
-        assert_eq!(labels(&m, &plus), ["Plus : ROMs de la cartouche", "", "Mise sous tension", "Retour"]);
+        let v = view(&m, &plus);
+        assert_eq!((v.lines.len(), v.lines[7].value.as_str()), (16 + 3, "AMSDOS"));
+        let p464 = Config { model: Model::Cpc464Plus, ..Config::default() };
+        assert_eq!(view(&m, &p464).lines.len(), 16 + 3);
         m.open(PageId::Machine);
         let v = view(&m, &plus);
-        assert_eq!((value(&v, "Cartouche..."), value(&v, "ROMs d'extension")), ("(systeme)".into(), "cartouche".into()));
+        assert_eq!((value(&v, "Cartouche..."), value(&v, "ROMs d'extension")), ("(systeme)".into(), "0 ajoutee(s)".into()));
         // mise sous tension requise
         let st = Status { power_pending: true, ..Status::new(&cfg) };
         assert_eq!(m.view(&st).right, "a rallumer");

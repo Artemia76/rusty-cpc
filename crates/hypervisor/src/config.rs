@@ -99,13 +99,12 @@ pub fn model_name(m: Model) -> &'static str {
     }
 }
 
-/// Slots de ROM d'extension vus par le firmware du modèle : 0-7 sur le 464, 0-15 sur le 664
-/// et le 6128, aucun sur les Plus (ROMs de la cartouche). CD-SES-007.
+/// Slots de ROM d'extension vus par le firmware du modèle : 0-7 sur le 464, 0-15 sur le 664,
+/// le 6128 et les Plus (carte de ROMs sur le connecteur d'extension, CD-MEM-011). CD-SES-007.
 pub fn rom_slots(m: Model) -> usize {
     match m {
         Model::Cpc464 => 8,
-        Model::Cpc664 | Model::Cpc6128 => 16,
-        Model::Cpc464Plus | Model::Cpc6128Plus => 0,
+        Model::Cpc664 | Model::Cpc6128 | Model::Cpc464Plus | Model::Cpc6128Plus => 16,
     }
 }
 
