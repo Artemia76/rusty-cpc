@@ -43,6 +43,19 @@
     <mediatype>application/x-amstrad-cpr</mediatype>
   </provides>
   <releases>
+    <release version="0.2.0" date="2026-12-06">
+      <description>
+        <p>Menu F12 réorganisé : pages Médias, Lecteur A et B, Cassette et Snapshots, valeurs alignées, aide en bas de la fenêtre.</p>
+        <ul>
+          <li>Création de disquettes (DATA ou SYSTEM) et de cassettes vierges, avec un nom proposé ou tapé au clavier.</li>
+          <li>Enregistrement sur cassette (REC et PLAY) ; la cassette est réécrite en CDT à l'éjection et en quittant.</li>
+          <li>Protection en écriture des disquettes depuis le menu.</li>
+          <li>Son de la cassette sur tous les modèles.</li>
+          <li>ROMs d'extension sur le 464 Plus et le 6128 Plus (carte de ROMs sur le connecteur d'extension).</li>
+          <li>Image pour carte SD de Raspberry Pi 4 et 5 : le CPC démarre directement, sans bureau.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-12-05">
       <description><p>Windows et Linux : le dossier des ROMs est aussi dans Documents/Rusty CPC/roms.</p></description>
     </release>
