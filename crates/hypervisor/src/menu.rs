@@ -102,6 +102,8 @@ pub struct Status<'a> {
     pub power_menu: bool,
     /// Toujours en plein écran (Pi) : réglages de fenêtre masqués. CD-API-007.
     pub fullscreen_only: bool,
+    /// Nom de la manette de chaque joystick de la plate-forme (avant échange). CD-PAD-005.
+    pub pads: [Option<&'a str>; 2],
 }
 
 impl<'a> Status<'a> {
@@ -117,6 +119,7 @@ impl<'a> Status<'a> {
             layout: Layout::Us,
             power_menu: false,
             fullscreen_only: false,
+            pads: [None, None],
         }
     }
 }
@@ -153,6 +156,7 @@ enum Field {
     Layout,
     KbMode,
     JoyKeys,
+    JoySwap,
     Monitor,
     Scanlines,
     Scale,
@@ -404,6 +408,7 @@ fn cycle(cfg: &Config, f: Field, fwd: bool) -> Config {
         Field::Layout => c.layout = next(&LAYOUTS, c.layout, fwd),
         Field::KbMode => c.kb_mode = next(&[KbMode::Positional, KbMode::Symbolic], c.kb_mode, fwd),
         Field::JoyKeys => c.joy_keys = !c.joy_keys,
+        Field::JoySwap => c.joy_swap = !c.joy_swap,
         Field::Monitor => c.monitor = next(&[Monitor::Colour, Monitor::Green], c.monitor, fwd),
         Field::Scanlines => c.scanlines = !c.scanlines,
         Field::Scale => c.scale = if c.scale == 2 { 1 } else { 2 },
@@ -667,6 +672,12 @@ impl Menu {
                         Act::Choice(Field::KbMode),
                     ),
                     choice("Joystick au clavier (F8)", on_off(c.joy_keys), Act::Choice(Field::JoyKeys)),
+                    blank(),
+                    head("Manettes"),
+                    // CD-PAD-005 : joystick du CPC n ← manette n, ou l'autre si échangés
+                    info("Joystick 1", st.pads[usize::from(c.joy_swap)].unwrap_or("(aucune)")),
+                    info("Joystick 2", st.pads[usize::from(!c.joy_swap)].unwrap_or("(aucune)")),
+                    choice("Echanger les joysticks", on_off(c.joy_swap), Act::Choice(Field::JoySwap)),
                     blank(),
                     retour(),
                 ],
@@ -1211,6 +1222,27 @@ mod tests {
         m.open(PageId::System);
         assert!(labels(&m, &cfg).iter().any(|n| n == "Quitter"));
         assert!(!labels(&m, &cfg).iter().any(|n| n == "Eteindre"));
+    }
+
+    /// Vérifie : CD-PAD-005
+    #[test]
+    fn keyboard_page_pads() {
+        let mut cfg = Config::default();
+        let mut m = Menu::new();
+        m.open(PageId::Keyboard);
+        let st = Status { pads: [Some("Manette A"), None], ..Status::new(&cfg) };
+        let v = m.view(&st);
+        assert_eq!(value(&v, "Joystick 1"), "Manette A");
+        assert_eq!(value(&v, "Joystick 2"), "(aucune)");
+        assert!(value(&v, "Echanger les joysticks").contains("non"));
+        // la croix va de « Joystick au clavier » à « Echanger », sans s'arrêter sur les noms
+        let c = press_st(&mut m, &st, &mut fss(), &[Nav::Down, Nav::Down, Nav::Down, Nav::Enter]);
+        let Some(Command::Config(c)) = c else { panic!("{c:?}") };
+        assert!(c.joy_swap);
+        cfg.joy_swap = true;
+        let st = Status { pads: [Some("Manette A"), None], ..Status::new(&cfg) };
+        let v = m.view(&st);
+        assert_eq!((value(&v, "Joystick 1").as_str(), value(&v, "Joystick 2").as_str()), ("(aucune)", "Manette A"), "échangés");
     }
 
     /// Vérifie : CD-API-007
