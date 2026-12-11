@@ -43,6 +43,18 @@
     <mediatype>application/x-amstrad-cpr</mediatype>
   </provides>
   <releases>
+    <release version="0.3.0" date="2026-12-11">
+      <description>
+        <p>Manettes USB sur PC et sur Raspberry Pi.</p>
+        <ul>
+          <li>Croix et stick gauche pour les directions, A et X pour le tir 1, B et Y pour le tir 2.</li>
+          <li>Start ouvre et ferme le menu F12, que la manette sait parcourir ; Select appuie sur Espace.</li>
+          <li>Deux manettes pour deux joueurs, avec l'échange des joysticks dans la page « Clavier et manettes ».</li>
+          <li>Menu F12 à la taille de l'écran texte du CPC : la bordure reste visible autour.</li>
+          <li>Raspberry Pi : image sur toute la hauteur, son HDMI sans coupure, démarrage plus rapide.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-06">
       <description>
         <p>Menu F12 réorganisé : pages Médias, Lecteur A et B, Cassette et Snapshots, valeurs alignées, aide en bas de la fenêtre.</p>
