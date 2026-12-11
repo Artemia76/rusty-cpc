@@ -1,5 +1,5 @@
 # Rusty CPC (CD-PIS-003) : pilotes utiles avant l'émulateur intégrés au noyau,
-# le reste en modules chargés en arrière-plan.
+# le reste en modules, chargés seulement à la demande (Wi-Fi).
 
 # carte SD, système et partition des médias
 CONFIG_MMC=y
@@ -43,6 +43,16 @@ CONFIG_HID_GENERIC=y
 CONFIG_USB_HID=y
 CONFIG_INPUT_EVDEV=y
 CONFIG_INPUT_JOYDEV=y
+# manettes : sans udev ni chargement des modules (il coupait le son HDMI), leurs
+# pilotes doivent être intégrés. xpad : Xbox et compatibles (Logitech F310 en mode X…)
+CONFIG_INPUT_FF_MEMLESS=y
+CONFIG_JOYSTICK_XPAD=y
+CONFIG_JOYSTICK_XPAD_FF=y
+CONFIG_HID_LOGITECH=y
+CONFIG_HID_MICROSOFT=y
+CONFIG_HID_SONY=y
+CONFIG_HID_PLAYSTATION=y
+CONFIG_HID_NINTENDO=y
 
 # Pi 5 : puce RP1 (GPIO, USB, Ethernet)
 CONFIG_MFD_RP1=y
