@@ -121,11 +121,12 @@ pub struct View {
 pub const CYAN: u32 = 0x00_00_FF_FF;
 pub const PALE: u32 = 0x00_80_FF_FF;
 
-/// Fenêtre : colonnes 2 à 45, lignes 3 à 31. CD-UI-002.
-pub const WIN_COL: usize = 2;
-pub const WIN_W: usize = 44;
-pub const WIN_ROW: usize = 3;
-pub const WIN_H: usize = 29;
+/// Fenêtre : l'écran texte du CPC, 40 × 25 (colonnes 4 à 43, lignes 5 à 29), pour que la bordure
+/// de l'image reste visible tout autour, comme sur le CPC. CD-UI-002.
+pub const WIN_COL: usize = 4;
+pub const WIN_W: usize = 40;
+pub const WIN_ROW: usize = 5;
+pub const WIN_H: usize = 25;
 /// Largeur utile (une colonne de marge de chaque côté).
 pub const INNER: usize = WIN_W - 2;
 /// Lignes visibles (titre, filets et pied exclus).
