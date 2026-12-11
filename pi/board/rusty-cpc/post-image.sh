@@ -11,9 +11,7 @@ for i in "$BINARIES_DIR"/*.dtb "$BINARIES_DIR"/rpi-firmware/*; do
 	[ -e "$i" ] || continue
 	FILES+=("${i#"$BINARIES_DIR"/}")
 done
-# CD-PIS-004 : noyau compressé pour le Pi 4 (24 Mo lus en 3,5 s par le firmware, 9 Mo en gzip)
-gzip -9 -n -c "$BINARIES_DIR/Image" > "$BINARIES_DIR/Image.gz"
-FILES+=("Image" "Image.gz")
+FILES+=("Image")
 BOOT_FILES=$(printf '\t\t\t"%s",\n' "${FILES[@]}")
 
 # contenu initial de RUSTYCPC : dossiers vides, notes, témoin d'agrandissement (CD-PIS-007)

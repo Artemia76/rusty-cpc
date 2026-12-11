@@ -72,3 +72,25 @@ CONFIG_NFS_FS=m
 # CONFIG_FRAMEBUFFER_CONSOLE is not set
 # CONFIG_LOGO is not set
 CONFIG_CONSOLE_LOGLEVEL_QUIET=0
+
+# CD-PIS-003 : noyau allégé. Le firmware lit le noyau à environ 7 Mo/s (24 Mo en 3,5 s) ;
+# chaque Mo retiré avance le démarrage d'environ 0,14 s. Rien de ceci ne sert à l'émulateur.
+# CONFIG_FTRACE is not set
+# CONFIG_KPROBES is not set
+# CONFIG_PROFILING is not set
+# CONFIG_VIRTUALIZATION is not set
+# CONFIG_BPF_SYSCALL is not set
+# CONFIG_KALLSYMS_ALL is not set
+# CONFIG_EXT4_FS is not set
+# CONFIG_F2FS_FS is not set
+# CONFIG_SECURITY is not set
+# CONFIG_AUDIT is not set
+# CONFIG_NETFILTER is not set
+# CONFIG_MD is not set
+# CONFIG_NUMA is not set
+# CONFIG_EFI is not set
+# CONFIG_DEBUG_FS is not set
+# CONFIG_SCHED_DEBUG is not set
+# CONFIG_SLUB_DEBUG is not set
+# CONFIG_BLK_DEV_INITRD is not set
+# CONFIG_SWAP is not set
