@@ -5,6 +5,7 @@
 //! compilent que sous Linux.
 
 pub mod dither;
+pub mod fwlog;
 pub mod keys;
 pub mod run;
 pub mod scale;
