@@ -14,9 +14,18 @@ pub struct ModeDesc {
 /// Modes à 50 Hz par ordre de préférence. CD-PI-003.
 const PREFERRED_50HZ: [(u32, u32); 3] = [(1280, 720), (1920, 1080), (720, 576)];
 
-/// Mode choisi : (indice dans la liste, cadence à 50 Hz). Sans mode à 50 Hz, le mode préféré
-/// de l'écran (ou le premier), et la cadence suit l'horloge. CD-PI-003.
+/// Mode choisi : (indice dans la liste, cadence à 50 Hz). Écran qui n'est pas en 16:9 (21:9,
+/// 16:10…) : sa définition native à 50 Hz d'abord, sinon il ajouterait lui-même des bandes autour
+/// d'un mode 16:9. Puis 720p50, 1080p50, 576p50. Sans mode à 50 Hz, le mode préféré de l'écran
+/// (ou le premier), et la cadence suit l'horloge. CD-PI-003.
 pub fn pick_mode(modes: &[ModeDesc]) -> Option<(usize, bool)> {
+    if let Some(native) = modes.iter().find(|m| m.preferred && !m.interlaced) {
+        if native.w * 9 != native.h * 16 {
+            if let Some(i) = modes.iter().position(|m| m.w == native.w && m.h == native.h && m.refresh == 50 && !m.interlaced) {
+                return Some((i, true));
+            }
+        }
+    }
     for (w, h) in PREFERRED_50HZ {
         if let Some(i) = modes.iter().position(|m| m.w == w && m.h == h && m.refresh == 50 && !m.interlaced) {
             return Some((i, true));
@@ -104,7 +113,22 @@ mod tests {
         assert_eq!(pick_mode(&[]), None);
     }
 
-    /// Vérifie : CD-PI-005
+    /// Vérifie : CD-PI-003 (écran 21:9 ou 16:10)
+    #[test]
+    fn pick_mode_native_on_wide_screens() {
+        let mut lg = vec![m(3440, 1440, 60), m(3440, 1440, 50), m(1920, 1080, 50), m(1280, 720, 50)];
+        lg[0].preferred = true;
+        assert_eq!(pick_mode(&lg), Some((1, true)), "21:9 : définition native à 50 Hz");
+        lg.remove(1);
+        assert_eq!(pick_mode(&lg), Some((2, true)), "sans 3440x1440@50 : 720p50 comme avant");
+        let mut tv = vec![m(1920, 1080, 60), m(1920, 1080, 50), m(1280, 720, 50)];
+        tv[0].preferred = true;
+        assert_eq!(pick_mode(&tv), Some((2, true)), "16:9 : inchangé, 720p50");
+        let mut wuxga = vec![m(1920, 1200, 60), m(1920, 1200, 50), m(1280, 720, 50)];
+        wuxga[0].preferred = true;
+        assert_eq!(pick_mode(&wuxga), Some((1, true)), "16:10 : 1920x1200@50");
+    }
+
     /// Vérifie : CD-PIS-010
     #[test]
     fn mode_list_for_the_log() {
@@ -115,6 +139,7 @@ mod tests {
         assert_eq!(mode_list(&[]), "");
     }
 
+    /// Vérifie : CD-PI-005
     #[test]
     fn fit_rectangles() {
         // toute la hauteur, bandes noires sur les côtés

@@ -10,7 +10,8 @@ avoid_warnings=1
 force_eeprom_read=0
 
 # image et son par KMS (le Pi 5 prend la variante -pi5 de l'overlay)
-dtoverlay=vc4-kms-v3d
+# deux tampons d'image jusqu'en 3440x1440 (20 Mo chacun) : 128 Mo de CMA (64 par défaut)
+dtoverlay=vc4-kms-v3d,cma-128
 max_framebuffers=2
 disable_overscan=1
 dtparam=audio=on
