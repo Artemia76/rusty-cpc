@@ -26,6 +26,13 @@ pub fn pick_mode(modes: &[ModeDesc]) -> Option<(usize, bool)> {
     Some((i, false))
 }
 
+/// Modes de l'écran pour le journal : « 1920x1080@60*, 1280x720@50, 1920x1080@50i »
+/// (`*` : mode préféré, `i` : entrelacé). CD-PIS-010.
+pub fn mode_list(modes: &[ModeDesc]) -> String {
+    let one = |m: &ModeDesc| format!("{}x{}@{}{}{}", m.w, m.h, m.refresh, if m.interlaced { "i" } else { "" }, if m.preferred { "*" } else { "" });
+    modes.iter().map(one).collect::<Vec<_>>().join(", ")
+}
+
 /// Rectangle de l'image dans l'écran.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
@@ -98,6 +105,16 @@ mod tests {
     }
 
     /// Vérifie : CD-PI-005
+    /// Vérifie : CD-PIS-010
+    #[test]
+    fn mode_list_for_the_log() {
+        let mut modes = [m(1920, 1080, 60), m(1280, 720, 50), m(1920, 1080, 50)];
+        modes[0].preferred = true;
+        modes[2].interlaced = true;
+        assert_eq!(mode_list(&modes), "1920x1080@60*, 1280x720@50, 1920x1080@50i");
+        assert_eq!(mode_list(&[]), "");
+    }
+
     #[test]
     fn fit_rectangles() {
         // toute la hauteur, bandes noires sur les côtés

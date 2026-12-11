@@ -115,7 +115,8 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
         let (video, pace) = match DrmVideo::open(wait) {
             Ok(v) => {
                 bootlog(&opt.media, "écran prêt");
-                eprintln!("écran : {}", v.mode_name);
+                eprintln!("écran : {}, image {:?}", v.mode_name, v.image_rect());
+                eprintln!("modes de l'écran : {}", v.modes);
                 let pace = if v.vsync50 { Pace::Vsync } else { Pace::Clock };
                 (PiVideo::Drm(Box::new(v)), pace)
             }
