@@ -110,8 +110,11 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
         if let Err(e) = first_run(&layout) {
             eprintln!("{} : {e}", opt.media.display());
         }
-        let (video, pace) = match DrmVideo::open() {
+        // CD-PI-002 : jusqu'à 5 s d'attente du pilote vc4, aucune pour un essai sans affichage
+        let wait = if opt.frames.is_some() { Duration::ZERO } else { Duration::from_secs(5) };
+        let (video, pace) = match DrmVideo::open(wait) {
             Ok(v) => {
+                bootlog(&opt.media, "écran prêt");
                 eprintln!("écran : {}", v.mode_name);
                 let pace = if v.vsync50 { Pace::Vsync } else { Pace::Clock };
                 (PiVideo::Drm(Box::new(v)), pace)

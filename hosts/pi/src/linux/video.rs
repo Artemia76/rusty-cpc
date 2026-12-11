@@ -73,8 +73,20 @@ fn buffer(card: &Card, w: u32, h: u32) -> std::io::Result<(Buffer, usize)> {
 }
 
 impl DrmVideo {
-    /// Première carte qui a un écran branché. CD-PI-002.
-    pub fn open() -> Result<DrmVideo, String> {
+    /// Première carte qui a un écran branché. Le pilote vc4 peut finir de s'initialiser après le
+    /// lancement de l'émulateur : nouvel essai toutes les 100 ms pendant `wait`. CD-PI-002.
+    pub fn open(wait: std::time::Duration) -> Result<DrmVideo, String> {
+        let deadline = std::time::Instant::now() + wait;
+        loop {
+            match DrmVideo::try_open() {
+                Ok(v) => return Ok(v),
+                Err(e) if std::time::Instant::now() >= deadline => return Err(e),
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            }
+        }
+    }
+
+    fn try_open() -> Result<DrmVideo, String> {
         let mut errors = Vec::new();
         for n in 0..8 {
             let path = format!("/dev/dri/card{n}");

@@ -20,6 +20,12 @@ CONFIG_DEVTMPFS_MOUNT=y
 # image et son HDMI, jack du Pi 4
 CONFIG_DRM=y
 CONFIG_DRM_VC4=y
+# bus DDC du HDMI (brcm,bcm2711-hdmi-i2c) : vc4 l'attend pour créer /dev/dri ;
+# sans udev, un module ne serait jamais chargé
+CONFIG_I2C=y
+CONFIG_I2C_BRCMSTB=y
+CONFIG_I2C_BCM2835=y
+CONFIG_DRM_DISPLAY_CONNECTOR=y
 CONFIG_SND=y
 CONFIG_SND_SOC=y
 CONFIG_SND_BCM2835=y
