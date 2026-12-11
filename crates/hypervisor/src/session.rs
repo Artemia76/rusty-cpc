@@ -670,6 +670,8 @@ impl Session {
                 self.pause();
                 self.menu.open(PageId::Help);
             }
+            // CD-API-007 : sans effet là où l'image est toujours en plein écran
+            HID_F2 if p.fullscreen_only() => {}
             HID_F2 => {
                 let c = Config { fullscreen: !self.config.fullscreen, ..self.config.clone() };
                 self.apply(p, Command::Config(Box::new(c)));
@@ -828,6 +830,7 @@ impl Session {
                         message: None,
                         layout: self.keyboard.layout,
                         power_menu: p.power_menu(),
+                        fullscreen_only: p.fullscreen_only(),
                     };
                     let cmd = self.menu.handle(nav, &st, &mut Vfs { fss: p.filesystems() });
                     if let Some(cmd) = cmd {
@@ -877,6 +880,7 @@ impl Session {
                 message: self.message.as_deref(),
                 layout: self.keyboard.layout,
                 power_menu: p.power_menu(),
+                fullscreen_only: p.fullscreen_only(),
             };
             let view = self.menu.view(&st);
             let font = Font::from_os_rom(self.machine.hw.mem.os_rom());

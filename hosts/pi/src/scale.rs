@@ -1,6 +1,5 @@
 //! Choix du mode HDMI et mise à l'échelle de l'image (CD-PI-003, CD-PI-005).
 
-use cpc_core::machine::FB_H;
 
 /// Description d'un mode d'affichage, indépendante de DRM.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,12 +35,11 @@ pub struct Rect {
     pub h: usize,
 }
 
-/// Image 768 × 560 placée dans un écran `w` × `h` : hauteur multiple entier des 280 lignes du CPC,
-/// largeur au rapport 768:560, centrée. CD-PI-005.
+/// Image 768 × 560 placée dans un écran `w` × `h` : toute la hauteur, largeur au rapport
+/// 768:560 (celui du moniteur CTM), bandes noires sur les côtés ; si l'écran est trop étroit,
+/// toute la largeur et bandes en haut et en bas. CD-PI-005.
 pub fn fit(w: usize, h: usize, src_w: usize, src_h: usize) -> Rect {
-    let k = (h / FB_H).max(1);
-    let dh = (FB_H * k).min(h);
-    let dw = (dh * src_w / src_h).min(w);
+    let (dw, dh) = if h * src_w / src_h <= w { (h * src_w / src_h, h) } else { (w, w * src_h / src_w) };
     Rect { x: (w - dw) / 2, y: (h - dh) / 2, w: dw, h: dh }
 }
 
@@ -102,12 +100,13 @@ mod tests {
     /// Vérifie : CD-PI-005
     #[test]
     fn fit_rectangles() {
-        assert_eq!(fit(1280, 720, 768, 560), Rect { x: 256, y: 80, w: 768, h: 560 });
-        assert_eq!(fit(1920, 1080, 768, 560), Rect { x: 384, y: 120, w: 1152, h: 840 });
-        // 576p : 560 lignes, largeur limitée à l'écran
-        assert_eq!(fit(720, 576, 768, 560), Rect { x: 0, y: 8, w: 720, h: 560 });
-        assert_eq!(fit(1366, 768, 768, 560), Rect { x: 299, y: 104, w: 768, h: 560 });
-        // écran plus petit que 280 lignes : facteur 1, sans dépasser
+        // toute la hauteur, bandes noires sur les côtés
+        assert_eq!(fit(1280, 720, 768, 560), Rect { x: 146, y: 0, w: 987, h: 720 });
+        assert_eq!(fit(1920, 1080, 768, 560), Rect { x: 219, y: 0, w: 1481, h: 1080 });
+        assert_eq!(fit(1366, 768, 768, 560), Rect { x: 156, y: 0, w: 1053, h: 768 });
+        // 576p, plus étroit que le rapport du CPC : toute la largeur, bandes en haut et en bas
+        assert_eq!(fit(720, 576, 768, 560), Rect { x: 0, y: 25, w: 720, h: 525 });
+        // petit écran : sans dépasser
         let r = fit(320, 200, 768, 560);
         assert!(r.w <= 320 && r.h <= 200, "{r:?}");
     }
@@ -127,9 +126,9 @@ mod tests {
         let r = s.rect;
         assert_eq!(dst[r.y * pitch + r.x], 1);
         assert_eq!(dst[(r.y + r.h - 1) * pitch + r.x + r.w - 1], 2);
-        // ligne 100 de 560 → lignes 150 de 840 (facteur 1,5) ; colonne 384 → 576
-        assert_eq!(dst[(r.y + 150) * pitch + r.x + 576], 3);
+        // ligne 100 de 560 → ligne 193 de 1080 ; colonne 384 de 768 → 741 de 1481
+        assert_eq!(dst[(r.y + 193) * pitch + r.x + 741], 3);
         assert_eq!(dst[0], 9, "bandes noires non touchées");
-        assert_eq!(dst[(r.y + 10) * pitch + r.x - 1], 9);
+        assert_eq!(dst[(r.y + 10) * pitch + r.x - 1], 9, "bande de gauche");
     }
 }

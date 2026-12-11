@@ -100,6 +100,8 @@ pub struct Status<'a> {
     pub layout: Layout,
     /// Éteindre et Redémarrer au lieu de Quitter (Pi). CD-API-006.
     pub power_menu: bool,
+    /// Toujours en plein écran (Pi) : réglages de fenêtre masqués. CD-API-007.
+    pub fullscreen_only: bool,
 }
 
 impl<'a> Status<'a> {
@@ -114,6 +116,7 @@ impl<'a> Status<'a> {
             message: None,
             layout: Layout::Us,
             power_menu: false,
+            fullscreen_only: false,
         }
     }
 }
@@ -671,14 +674,19 @@ impl Menu {
             Page::Fixed(PageId::Video) => (
                 "Video".into(),
                 String::new(),
-                vec![
-                    choice("Moniteur", if c.monitor == Monitor::Green { "vert" } else { "couleur" }, Act::Choice(Field::Monitor)),
-                    choice("Scanlines", on_off(c.scanlines), Act::Choice(Field::Scanlines)),
-                    choice("Taille de la fenetre", &format!("x{}", c.scale), Act::Choice(Field::Scale)),
-                    choice("Plein ecran (F2)", on_off(c.fullscreen), Act::Choice(Field::Fullscreen)),
-                    blank(),
-                    retour(),
-                ],
+                {
+                    let mut v = vec![
+                        choice("Moniteur", if c.monitor == Monitor::Green { "vert" } else { "couleur" }, Act::Choice(Field::Monitor)),
+                        choice("Scanlines", on_off(c.scanlines), Act::Choice(Field::Scanlines)),
+                    ];
+                    // CD-API-007 : sur le Pi, toujours en plein écran
+                    if !st.fullscreen_only {
+                        v.push(choice("Taille de la fenetre", &format!("x{}", c.scale), Act::Choice(Field::Scale)));
+                        v.push(choice("Plein ecran (F2)", on_off(c.fullscreen), Act::Choice(Field::Fullscreen)));
+                    }
+                    v.extend([blank(), retour()]);
+                    v
+                },
             ),
             Page::Fixed(PageId::Audio) => {
                 let v = c.volume.min(10) as usize;
@@ -737,7 +745,7 @@ impl Menu {
                 ("ROMs d'extension".into(), format!("CPC {}", model_name(c.model)), v)
             }
             Page::Fixed(PageId::Help) => {
-                let mut v: Vec<Item> = HELP.iter().map(|&l| info(l, "")).collect();
+                let mut v: Vec<Item> = HELP.iter().filter(|l| !(st.fullscreen_only && l.starts_with("F2 "))).map(|&l| info(l, "")).collect();
                 v.extend([blank(), retour()]);
                 ("Raccourcis".into(), String::new(), v)
             }
@@ -1203,6 +1211,25 @@ mod tests {
         m.open(PageId::System);
         assert!(labels(&m, &cfg).iter().any(|n| n == "Quitter"));
         assert!(!labels(&m, &cfg).iter().any(|n| n == "Eteindre"));
+    }
+
+    /// Vérifie : CD-API-007
+    #[test]
+    fn fullscreen_only_hides_window_settings() {
+        let cfg = Config::default();
+        let mut m = Menu::new();
+        m.open(PageId::Video);
+        let st = Status { fullscreen_only: true, ..Status::new(&cfg) };
+        let pi: Vec<String> = m.view(&st).lines.into_iter().map(|l| l.label).collect();
+        assert!(pi.iter().any(|n| n == "Scanlines"), "{pi:?}");
+        assert!(!pi.iter().any(|n| n.starts_with("Taille") || n.starts_with("Plein")), "{pi:?}");
+        // sur PC : les deux réglages restent
+        assert!(labels(&m, &cfg).iter().any(|n| n.starts_with("Plein ecran")));
+        // aide sans F2 sur le Pi
+        m.open(PageId::Help);
+        let help: Vec<String> = m.view(&st).lines.into_iter().map(|l| l.label).collect();
+        assert!(!help.iter().any(|n| n.starts_with("F2 ")), "{help:?}");
+        assert!(labels(&m, &cfg).iter().any(|n| n.starts_with("F2 ")));
     }
 
     /// Vérifie : CD-MNU-003

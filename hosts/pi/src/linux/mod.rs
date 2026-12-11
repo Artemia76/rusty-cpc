@@ -88,4 +88,8 @@ impl Platform for Pi {
     fn power_menu(&self) -> bool {
         true
     }
+    /// CD-API-007 : toujours en plein écran.
+    fn fullscreen_only(&self) -> bool {
+        true
+    }
 }

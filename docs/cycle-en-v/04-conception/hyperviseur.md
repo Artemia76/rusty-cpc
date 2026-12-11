@@ -17,6 +17,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | CD-API-004 | `Input::num_lock()` : état de Verr Num de l'hôte s'il est connu (le frontal PC lit l'état des modificateurs de SDL). Sinon l'hyperviseur le suit lui-même : allumé au départ, basculé à chaque appui sur Verr Num (usage 0x53). | `keypad_num_lock` |
 | CD-API-002 | `Video::size()` vaut 768 × 560 sur toutes les cibles ; une autre taille reçoit l'image mise à l'échelle au plus proche voisin. | `output_filters` |
 | CD-API-006 | `Platform::power_menu()` : entrées « Eteindre » et « Redemarrer » sur Pi. Voir [pi-linux.md](pi-linux.md). | `menu::*` |
+| CD-API-007 | `Platform::fullscreen_only()` : sur Pi, toujours en plein écran ; réglages de fenêtre et touche F2 retirés. Voir [pi-linux.md](pi-linux.md). | `menu::fullscreen_only_hides_window_settings` |
 
 ## Clavier (`keyboard.rs`)
 

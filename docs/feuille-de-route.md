@@ -36,10 +36,9 @@ de session) est dans `crates/host-common`.
 | 11 | **Image SD finale** : installation par Raspberry Pi Imager, mise à jour en remplaçant l'image sans toucher à la partition `RUSTYCPC` | |
 
 Affichage plein écran du Pi (phase 7) : sortie HDMI à 50 Hz (576p50, 720p50 ou 1080p50) pour
-suivre la trame du CPC sans saccade ; image 768 × 280 agrandie en gardant le rapport 4:3 du moniteur
-CTM, avec un facteur vertical entier (lignes nettes) et un facteur horizontal qui garde lisibles les
-pixels fins du mode 2 (640 points) ; bandes noires autour. Réglage partagé avec le PC (`[video]
-fullscreen`, CD-API-005).
+suivre la trame du CPC sans saccade ; image 768 × 280 agrandie sur toute la hauteur de l'écran en
+gardant le rapport 4:3 du moniteur CTM, bandes noires sur les côtés. Toujours en plein écran : le menu
+n'a ni taille de fenêtre ni bascule F2 (CD-API-007).
 
 Le réseau et le stockage viennent du système d'exploitation, sur PC comme sur Pi (fichiers locaux,
 partages montés, HTTP). Sur Pi, le Wi-Fi et le DHCP sont lancés par `rusty-init` en arrière-plan.

@@ -132,4 +132,8 @@ pub trait Platform {
     fn power_menu(&self) -> bool {
         false
     }
+    /// L'image est toujours en plein écran (Pi) : ni taille de fenêtre, ni bascule F2. CD-API-007.
+    fn fullscreen_only(&self) -> bool {
+        false
+    }
 }
