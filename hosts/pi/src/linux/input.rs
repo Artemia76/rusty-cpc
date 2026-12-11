@@ -6,7 +6,8 @@ use platform_api::{Input, InputEvent};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
-/// Relecture de `/dev/input` toutes les N lectures (une par trame) : branchement à chaud.
+/// Contrôle de `/dev/input` toutes les N lectures (une par trame) : branchement à chaud. Le
+/// dossier n'est relu que si son contenu a changé (date de modification).
 const RESCAN: u32 = 50;
 const ENODEV: i32 = 19;
 
@@ -26,11 +27,15 @@ pub struct EvdevInput {
     /// Lecture des périphériques à faire au prochain `poll` (une fois par trame).
     refill: bool,
     reads: u32,
+    /// Périphériques ni clavier ni manette (CEC, prises HDMI…), pas rouverts à chaque contrôle.
+    ignored: Vec<PathBuf>,
+    /// Date de modification de `/dev/input` au dernier balayage.
+    stamp: Option<std::time::SystemTime>,
 }
 
 impl EvdevInput {
     pub fn new(dir: &Path) -> EvdevInput {
-        let mut i = EvdevInput { dir: dir.to_path_buf(), devs: Vec::new(), queue: VecDeque::new(), refill: true, reads: 0 };
+        let mut i = EvdevInput { dir: dir.to_path_buf(), devs: Vec::new(), queue: VecDeque::new(), refill: true, reads: 0, ignored: Vec::new(), stamp: None };
         i.scan();
         i
     }
@@ -43,11 +48,18 @@ impl EvdevInput {
 
     /// Ouvre les nouveaux claviers et manettes. CD-PI-008.
     fn scan(&mut self) {
+        let stamp = std::fs::metadata(&self.dir).and_then(|m| m.modified()).ok();
+        if stamp.is_some() && stamp == self.stamp {
+            return;
+        }
+        // contenu changé : un nœud peut avoir été réutilisé par un autre périphérique
+        self.stamp = stamp;
+        self.ignored.clear();
         let Ok(rd) = std::fs::read_dir(&self.dir) else { return };
         let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("event"))).collect();
         paths.sort();
         for path in paths {
-            if self.devs.iter().any(|d| d.path == path) {
+            if self.devs.iter().any(|d| d.path == path) || self.ignored.contains(&path) {
                 continue;
             }
             let Ok(mut dev) = Device::open(&path) else { continue };
@@ -55,6 +67,7 @@ impl EvdevInput {
             let keyboard = keys.is_some_and(|k| k.contains(KeyCode::KEY_A));
             let pad = keys.is_some_and(|k| k.contains(KeyCode(BTN_SOUTH)) || k.contains(KeyCode(BTN_TRIGGER)));
             if !keyboard && !pad {
+                self.ignored.push(path);
                 continue;
             }
             if dev.set_nonblocking(true).is_err() {
