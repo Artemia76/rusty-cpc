@@ -488,7 +488,7 @@ impl Menu {
                     blank(),
                     sub("Medias", "", PageId::Media),
                     sub("Machine", if st.power_pending { "a rallumer" } else { "" }, PageId::Machine),
-                    sub("Clavier", "", PageId::Keyboard),
+                    sub("Clavier et manettes", "", PageId::Keyboard),
                     sub("Video", "", PageId::Video),
                     sub("Audio", "", PageId::Audio),
                     sub("Systeme", "", PageId::System),
@@ -654,7 +654,7 @@ impl Menu {
                 )
             }
             Page::Fixed(PageId::Keyboard) => (
-                "Clavier".into(),
+                "Clavier et manettes".into(),
                 String::new(),
                 vec![
                     choice(
@@ -1134,7 +1134,7 @@ mod tests {
         let v = view(&m, &cfg);
         assert_eq!((v.title.as_str(), v.right.as_str()), ("Rusty CPC", "CPC 6128"));
         let items: Vec<&str> = v.lines.iter().filter(|l| l.style.selectable()).map(|l| l.label.as_str()).collect();
-        assert_eq!(items, ["Reprendre", "Medias", "Machine", "Clavier", "Video", "Audio", "Systeme"]);
+        assert_eq!(items, ["Reprendre", "Medias", "Machine", "Clavier et manettes", "Video", "Audio", "Systeme"]);
         assert!(v.lines[2].sub, "sous-menu : >");
         assert_eq!(value(&v, "A"), "(vide)");
         for (i, page) in [PageId::Media, PageId::Machine, PageId::Keyboard, PageId::Video, PageId::Audio, PageId::System]
