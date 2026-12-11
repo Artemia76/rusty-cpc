@@ -18,6 +18,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | CD-API-002 | `Video::size()` vaut 768 × 560 sur toutes les cibles ; une autre taille reçoit l'image mise à l'échelle au plus proche voisin. | `output_filters` |
 | CD-API-006 | `Platform::power_menu()` : entrées « Eteindre » et « Redemarrer » sur Pi. Voir [pi-linux.md](pi-linux.md). | `menu::*` |
 | CD-API-007 | `Platform::fullscreen_only()` : sur Pi, toujours en plein écran ; réglages de fenêtre et touche F2 retirés. Voir [pi-linux.md](pi-linux.md). | `menu::fullscreen_only_hides_window_settings` |
+| CD-API-008 | `InputEvent::Joystick { pad, state }` : bits `PAD_UP` 0x01, `PAD_DOWN` 0x02, `PAD_LEFT` 0x04, `PAD_RIGHT` 0x08, `PAD_FIRE1` 0x10, `PAD_FIRE2` 0x20, `PAD_MENU` 0x40, `PAD_SELECT` 0x80. `Input::pad_names()` (vide par défaut) : nom de la manette de chaque joystick, pour le menu. | `joystick_mapping` |
 
 ## Clavier (`keyboard.rs`)
 
@@ -28,7 +29,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | CD-KBD-003 | Agencements de l'hôte (usage HID + SHIFT + AltGr → caractère) : QWERTY US, QWERTY UK, AZERTY FR, QWERTZ DE, pour les lettres, la rangée des chiffres et la ponctuation principale. Le réglage `auto` (par défaut) prend l'agencement annoncé par la plate-forme (CD-API-003), sinon QWERTY US ; le menu affiche l'agencement retenu. | `host_layouts`, INT-011 |
 | CD-KBD-004 | Mode symbolique : le caractère produit par la touche hôte est cherché dans la table normale (sans SHIFT), puis dans la table SHIFT (avec SHIFT) ; la touche CPC trouvée est appuyée et le SHIFT du CPC est forcé tant qu'elle reste appuyée, puis l'état réel du SHIFT est rétabli. Le firmware lit SHIFT avec une trame de retard : si la touche demande un état de SHIFT différent de celui de la trame précédente, le SHIFT est changé d'abord et la touche n'est appuyée qu'à la trame suivante (sinon Maj + « ; » d'un AZERTY donnerait « > » au lieu de « . »). Les touches sans caractère (flèches, Entrée, Échap, Retour arrière, Tab, F1-F10, Ctrl, Copy) restent positionnelles. Un caractère introuvable n'appuie rien. | `symbolic_typing`, `forced_shift_precedes_key` |
 | CD-KBD-005 | Mode positionnel : correspondance par position (CD-KMP-001 à 003), inchangée. | `positional_mode` |
-| CD-KBD-006 | Joystick : la manette 0 pilote la ligne 9 et la manette 1 la ligne 6 (bits 0-3 haut, bas, gauche, droite ; 4 feu 1 ; 5 feu 2). Option « joystick au clavier » : flèches → directions, Ctrl droit → feu 1, Maj droite → feu 2 (ces touches ne vont plus au clavier du CPC). | `joystick_mapping` |
+| CD-KBD-006 | Joystick : la manette 0 pilote la ligne 9 et la manette 1 la ligne 6 (bits 0-3 haut, bas, gauche, droite ; 4 feu 1 ; 5 feu 2). Le bit 7 (`PAD_SELECT`) d'une manette appuie sur Espace (ligne 5, bit 7) ; le bit 6 (`PAD_MENU`) est traité par la session (CD-PAD-004). Option « joystick au clavier » : flèches → directions, Ctrl droit → feu 1, Maj droite → feu 2 (ces touches ne vont plus au clavier du CPC). | `joystick_mapping` |
 | CD-KBD-008 | Pavé numérique, dans les deux modes. Verr Num allumé : chiffres → f0-f9 du pavé du CPC (des chiffres en BASIC), « . » → f., Entrée → ENTER. Verr Num éteint : 8, 2, 4, 6 → curseurs ; 5 → COPY ; « . » → CLR ; Entrée → ENTER ; 0, 1, 3, 7, 9 → rien. Les touches `+ - * /` donnent toujours leur caractère, cherché dans les tables de la ROM (SHIFT forcé si besoin, CD-KBD-004), y compris en mode positionnel. | `keypad_num_lock`, `keypad_operators` |
 | CD-KBD-009 | F11 (usage 0x44, réservé à l'hyperviseur) bascule entre les modes symbolique et positionnel, en marche comme en pause ; toutes les touches sont relâchées ; le mode choisi s'affiche 2 s (CD-UI-004) et est enregistré (CD-CFG-003). | INT-012 |
 | CD-KBD-007 | Les événements sont regroupés par trame : une touche appuyée puis relâchée entre deux trames reste appuyée pendant une trame. | `short_press_latched` |
@@ -109,6 +110,16 @@ touches comme CPCEC, pour éviter les fausses manœuvres.
 | CD-HOT-012 | Maj+F12 : bouton STOP du Multiface II (CD-MF2-011). | INT-017 |
 | CD-HOT-013 | Maj+F10 : retourner la disquette A (CD-SES-008), sans ouvrir le menu ; F10 seule garde son rôle. | INT-019 |
 
+## Manettes (`host-common::pad`, `session.rs`, CD-PAD)
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-PAD-001 | Rôles (`Role`) : `Up`, `Down`, `Left`, `Right`, `Fire1`, `Fire2`, `Menu`, `Select`. Chaque frontal traduit les boutons de sa bibliothèque en rôles, par position : bouton du bas et de gauche (A, X) → `Fire1`, de droite et du haut (B, Y) → `Fire2`, Start et Home → `Menu`, Select → `Select`, croix → directions. | `sdl_role`, `evdev_role` |
+| CD-PAD-002 | État (`pad_state`, fonction pure) : un axe (stick ou croix « hat ») donne une direction au-delà du quart de sa course depuis le centre ; un bouton met ou retire le bit de son rôle. | `pad_state_roles` |
+| CD-PAD-003 | Joysticks (`Slots`) : une manette branchée prend le premier joystick libre (0 puis 1), au-delà elle est ignorée ; débranchée, elle libère son joystick et un état 0 est envoyé (rien ne reste appuyé). | `slots_assign_and_free` |
+| CD-PAD-004 | Session : un front montant de `PAD_MENU` ouvre ou ferme le menu, comme F12 ; dans le menu, la croix navigue, `PAD_FIRE1` valide, `PAD_FIRE2` revient. Le réglage `joystick_swap` échange les joysticks 0 et 1 à l'arrivée de chaque événement. | INT-024 |
+| CD-PAD-005 | Menu, page Clavier : « Joystick 1 » et « Joystick 2 » avec le nom de la manette (`pad_names`, joysticks échangés compris) ou « (aucune) », et le choix « Echanger les joysticks ». Configuration : `[keyboard] joystick_swap = on/off` (défaut `off`). | `keyboard_page_pads`, `config_round_trip` |
+
 ## Tests d'intégration et système
 
 | ID | Description |
@@ -126,6 +137,7 @@ touches comme CPCEC, pour éviter les fausses manœuvres.
 | INT-015 | Raccourcis F1 à F10 sur la session et la plate-forme factice : F1 et F10 ouvrent les pages Raccourcis et Médias ; F2 demande le plein écran ; F3 écrit un PNG 768 × 560 lisible ; F4 bascule PLAY ; F5 seule ne fait rien, Maj+F5 remet le PC à 0 ; F6 puis F7 restaurent la RAM ; F8 bascule le joystick au clavier ; F9 maintenue émule 5 trames par appel ; aucune touche F n'atteint la matrice du CPC. |
 | INT-022 | Nouveau média et enregistrement : disquette SYSTEM créée et insérée en B ; nom existant refusé ; cassette vierge créée et insérée ; REC, niveaux écrits par le CPC (simulés), F4, éjection : le CDT relu a un bloc de deux impulsions ; réinsérée, réenregistrée depuis le début puis fin de session : sauvée, enregistrement toujours en cours. |
 | INT-023 | Médias vierges depuis le menu F12, touches de l'hôte : Médias > Lecteur A > Nouvelle disquette..., nom proposé effacé au retour arrière, « Jeu 2 » tapé (Maj, espace), Entrée deux fois : `Jeu 2.dsk` créé au format DATA et inséré, retour à la page du lecteur ; protection en écriture par le choix ; Platine > Nouvelle cassette... (nom proposé) : `cassette001.cdt` créé et inséré ; choix de la platine : arrêt → enregistrement (bande vierge) → arrêt. |
+| INT-024 | Manette sur la plate-forme factice : Start ouvre le menu, la croix et A vont à Clavier > Echanger les joysticks, Start ferme le menu ; la manette 0 agit alors sur la ligne 6 du CPC ; Select appuie sur Espace ; `config.ini` garde l'échange. |
 | SYS-HYP-001 | 6128 avec les ROMs réelles : 300 trames avec une pause au milieu donnent la même mémoire et les mêmes registres que 300 trames sans pause. |
 | SYS-HYP-003 | 6128 avec les ROMs réelles et une ROM d'arrière-plan de test (en-tête, table des noms, initialisation qui écrit un message par TXT OUTPUT) dans le slot 5 : le message apparaît au démarrage. Sur le 464, la même ROM dans le slot 9 est ignorée, et vue dans le slot 5. |
 | SYS-HYP-002 | Mode symbolique, hôte AZERTY, ROM anglaise : les touches hôte de « print 2+2 » (positions AZERTY) affichent 4. Même chose avec la ROM française en mode symbolique depuis un hôte QWERTY. Ponctuation AZERTY `" ; . : ! ? ,` tapée telle quelle. |
@@ -136,3 +148,4 @@ touches comme CPCEC, pour éviter les fausses manœuvres.
 |---|---|---|
 | CD-DSK-011 | Le frontal implémente `Platform` (vidéo 768 × 560, file audio SDL, entrées SDL converties en usages HID, horloge) et appelle `Session::frame()` à 50 Hz ; il ne contient plus de logique d'émulation. | Test de fumée |
 | CD-DSK-012 | Les options de la ligne de commande (CD-DSK-001 à 010) remplacent la configuration au démarrage, sans la modifier sur disque. Le frontal n'intercepte aucune touche F : F1 à F12 sont les raccourcis de l'hyperviseur (CD-HOT). Avec une option de ligne de commande (modèle, ROM, cartouche, médias, snapshot, `--frames`), l'enregistrement automatique de la configuration est coupé (CD-CFG-003). | Test de fumée |
+| CD-DSK-020 | Manettes (SDL GameController, base de correspondances intégrée à SDL) : `ControllerDeviceAdded` ouvre la manette et lui attribue un joystick (CD-PAD-003), `ControllerDeviceRemoved` le libère ; boutons et axes `LeftX`/`LeftY` traduits en rôles (`sdl_role`, CD-PAD-001) puis en `InputEvent::Joystick`. | `sdl_role`, essai REC-HYP-011 |
