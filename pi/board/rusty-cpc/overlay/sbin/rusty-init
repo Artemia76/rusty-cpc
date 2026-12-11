@@ -87,9 +87,6 @@ printf 'pcm.!default {\n\ttype plug\n\tslave.pcm "%s"\n}\nctl.!default {\n\ttype
 # CD-PIS-006, CD-PIS-008 : réseau en arrière-plan, après le lancement de l'émulateur
 reseau() {
 	sleep 2
-	# sans udev : modules des périphériques détectés (Wi-Fi, capteurs, v3d…)
-	find /sys/devices -name modalias -exec cat {} + 2>/dev/null | sort -u | xargs modprobe -abq 2>/dev/null
-	log "modules chargés"
 	ip link set lo up
 	ip link set eth0 up 2>/dev/null && udhcpc -b -q -S -i eth0 > /dev/null 2>&1
 	[ -f "$MEDIA/wifi.txt" ] || return 0
