@@ -42,11 +42,23 @@ pub type HidKey = u8;
 pub enum InputEvent {
     KeyDown(HidKey),
     KeyUp(HidKey),
-    /// Manette `pad` : bits 0..3 = haut, bas, gauche, droite ; 4.. = boutons.
+    /// Manette `pad` (0 ou 1) : bits `PAD_*`. CD-API-008.
     Joystick { pad: u8, state: u16 },
     /// L'utilisateur ferme l'application (fenêtre du PC). CD-API-001.
     Quit,
 }
+
+/// Bits de l'état d'une manette (`InputEvent::Joystick`). CD-API-008.
+pub const PAD_UP: u16 = 0x01;
+pub const PAD_DOWN: u16 = 0x02;
+pub const PAD_LEFT: u16 = 0x04;
+pub const PAD_RIGHT: u16 = 0x08;
+pub const PAD_FIRE1: u16 = 0x10;
+pub const PAD_FIRE2: u16 = 0x20;
+/// Start ou Home : ouvre et ferme le menu (CD-PAD-004).
+pub const PAD_MENU: u16 = 0x40;
+/// Select : touche Espace du CPC (CD-KBD-006).
+pub const PAD_SELECT: u16 = 0x80;
 
 pub trait Input {
     /// Récupère l'événement suivant, s'il y en a un.
@@ -58,6 +70,10 @@ pub trait Input {
     /// État de Verr Num de l'hôte s'il est connu. CD-API-004.
     fn num_lock(&self) -> Option<bool> {
         None
+    }
+    /// Nom de la manette de chaque joystick (0 et 1), s'il y en a une. CD-API-008.
+    fn pad_names(&self) -> [Option<String>; 2] {
+        [None, None]
     }
 }
 
