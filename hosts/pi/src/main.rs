@@ -130,6 +130,7 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
         if let Some(e) = audio_err {
             eprintln!("{e}");
         }
+        eprintln!("{}", audio.setup());
         let input = EvdevInput::new(Path::new("/dev/input"));
         let (kb, pads) = input.counts();
         eprintln!("claviers : {kb}, manettes : {pads}");
@@ -158,6 +159,7 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
         }
         bootlog(&opt.media, "première trame");
         let action = run_loop(&mut s, &mut p, pace, opt.frames);
+        eprintln!("{}", p.audio.report());
         if let Some(path) = &opt.dump {
             write_ppm(path, p.video.back_buffer(), (768, 560)).map_err(|e| format!("{} : {e}", path.display()))?;
             eprintln!("image enregistrée : {}", path.display());

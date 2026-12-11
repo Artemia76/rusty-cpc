@@ -13,9 +13,26 @@ const EAGAIN: i32 = 11;
 
 /// Sortie ALSA, ou sortie muette si aucune carte son ne s'ouvre.
 pub enum PiAudio {
-    Alsa { pcm: PCM, rate: u32 },
+    Alsa { pcm: PCM, rate: u32, stats: Stats },
     /// Sans carte son : file constante à la réserve visée, pour que la session n'émule pas en rafale.
     Silent,
+}
+
+/// Compteurs du son, écrits dans le journal à la fin (diagnostic sur le Pi).
+#[derive(Default)]
+pub struct Stats {
+    /// Appels de `push` et trames proposées.
+    calls: u64,
+    offered: u64,
+    /// Plus grande file lue par `queued` (trames).
+    max_queued: std::cell::Cell<usize>,
+    /// Trames acceptées par la carte.
+    written: u64,
+    /// Écritures refusées (file pleine).
+    full: u64,
+    /// Erreurs d'écriture et dernière erreur.
+    errors: u64,
+    last_error: Option<String>,
 }
 
 fn open_alsa(device: &str) -> alsa::Result<(PCM, u32)> {
@@ -44,9 +61,40 @@ fn open_alsa(device: &str) -> alsa::Result<(PCM, u32)> {
 impl PiAudio {
     pub fn open(device: &str) -> (PiAudio, Option<String>) {
         match open_alsa(device) {
-            Ok((pcm, rate)) => (PiAudio::Alsa { pcm, rate }, None),
+            Ok((pcm, rate)) => (PiAudio::Alsa { pcm, rate, stats: Stats::default() }, None),
             Err(e) => (PiAudio::Silent, Some(format!("son indisponible ({device} : {e})"))),
         }
+    }
+}
+
+impl PiAudio {
+    /// Chaîne ALSA ouverte (plug, iec958, hw…) et réglages obtenus.
+    pub fn setup(&self) -> String {
+        let PiAudio::Alsa { pcm, .. } = self else { return "son : muet".into() };
+        let mut out = match alsa::Output::buffer_open() {
+            Ok(o) => o,
+            Err(e) => return format!("son : {e}"),
+        };
+        match pcm.dump(&mut out) {
+            Ok(()) => format!("son :\n{out}"),
+            Err(e) => format!("son : {e}"),
+        }
+    }
+
+    /// Bilan : trames écrites, file pleine, erreurs, état de la carte.
+    pub fn report(&self) -> String {
+        let PiAudio::Alsa { pcm, stats, .. } = self else { return "son : muet".into() };
+        format!(
+            "son : {} appels, {} trames proposées, {} écrites, file maximale {}, {} fois file pleine, {} erreurs{}, état {:?}",
+            stats.calls,
+            stats.offered,
+            stats.written,
+            stats.max_queued.get(),
+            stats.full,
+            stats.errors,
+            stats.last_error.as_ref().map_or(String::new(), |e| format!(" (dernière : {e})")),
+            pcm.state()
+        )
     }
 }
 
@@ -59,16 +107,33 @@ impl Audio for PiAudio {
     }
 
     fn push(&mut self, frames: &[[i16; 2]]) -> usize {
-        let PiAudio::Alsa { pcm, .. } = self else { return frames.len() };
+        let PiAudio::Alsa { pcm, stats, .. } = self else { return frames.len() };
+        stats.calls += 1;
+        stats.offered += frames.len() as u64;
         // SAFETY : [[i16; 2]] et [i16] ont la même représentation
         let flat = unsafe { std::slice::from_raw_parts(frames.as_ptr() as *const i16, frames.len() * 2) };
-        let Ok(io) = pcm.io_i16() else { return 0 };
+        let io = match pcm.io_i16() {
+            Ok(io) => io,
+            Err(e) => {
+                stats.errors += 1;
+                stats.last_error = Some(e.to_string());
+                return 0;
+            }
+        };
         for _ in 0..2 {
             match io.writei(flat) {
-                Ok(n) => return n,
-                Err(e) if e.errno() == EAGAIN => return 0,
+                Ok(n) => {
+                    stats.written += n as u64;
+                    return n;
+                }
+                Err(e) if e.errno() == EAGAIN => {
+                    stats.full += 1;
+                    return 0;
+                }
                 // sous-régime (EPIPE) ou suspension : relance puis nouvel essai
-                Err(_) => {
+                Err(e) => {
+                    stats.errors += 1;
+                    stats.last_error = Some(e.to_string());
                     let _ = pcm.prepare();
                 }
             }
@@ -78,7 +143,11 @@ impl Audio for PiAudio {
 
     fn queued(&self) -> usize {
         match self {
-            PiAudio::Alsa { pcm, .. } => pcm.delay().map_or(0, |d| d.max(0) as usize),
+            PiAudio::Alsa { pcm, stats, .. } => {
+                let q = pcm.delay().map_or(0, |d| d.max(0) as usize);
+                stats.max_queued.set(stats.max_queued.get().max(q));
+                q
+            }
             PiAudio::Silent => (RATE as usize) * 60 / 1000,
         }
     }

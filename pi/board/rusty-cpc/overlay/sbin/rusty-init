@@ -127,6 +127,8 @@ journal() {
 		cat /proc/asound/cards
 		echo "--- /run/asound.conf"
 		cat /run/asound.conf
+		echo "--- noyau : HDMI, son, DMA"
+		dmesg | grep -iE 'hdmi|snd|audio|dma|vc4|asoc'
 	} > "$MEDIA/journal.txt" 2>&1
 }
 
