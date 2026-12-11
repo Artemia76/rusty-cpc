@@ -2,7 +2,7 @@
 
 use host_common::pacer::Pacer;
 use hypervisor::session::{Action, Session};
-use platform_api::Platform;
+use platform_api::{Audio, Platform};
 use std::time::{Duration, Instant};
 
 /// Code de fin pour `rusty-init` : 0 éteint, 10 redémarre. CD-PI-011.
@@ -34,6 +34,7 @@ pub fn run_loop<P: Platform>(s: &mut Session, p: &mut P, pace: Pace, frames: Opt
     loop {
         let start = Instant::now();
         let action = s.frame(p);
+        keep_audio_alive(s.is_paused(), p);
         timing.add(start.elapsed());
         if action != Action::Continue {
             eprintln!("{}", timing.report(n + 1));
@@ -48,6 +49,23 @@ pub fn run_loop<P: Platform>(s: &mut Session, p: &mut P, pace: Pace, frames: Opt
             let low = s.audio_low(p);
             std::thread::sleep(pacer.next(Instant::now(), low));
         }
+    }
+}
+
+/// Trames de silence à ajouter pour que le flux son ne s'interrompe jamais : en pause (menu),
+/// la file est tenue à 40 ms ; sinon, seulement si elle tombe sous 10 ms (émulation en retard).
+/// Un écran HDMI qui perd le flux coupe souvent son son, puis le rétablit progressivement. CD-PI-006.
+pub fn silence_needed(queued: usize, rate: u32, paused: bool) -> usize {
+    let floor = rate as usize / 100;
+    let paused_target = rate as usize / 25;
+    if paused { paused_target.saturating_sub(queued) } else { floor.saturating_sub(queued) }
+}
+
+fn keep_audio_alive<P: Platform>(paused: bool, p: &mut P) {
+    let a = p.audio();
+    let n = silence_needed(a.queued(), a.sample_rate(), paused);
+    if n > 0 {
+        a.push(&vec![[0i16; 2]; n]);
     }
 }
 
@@ -82,6 +100,19 @@ impl Timing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Vérifie : CD-PI-006
+    #[test]
+    fn silence_keeps_the_stream() {
+        // en marche : rien tant que la file dépasse 10 ms (480 trames à 48 kHz)
+        assert_eq!(silence_needed(2880, 48_000, false), 0);
+        assert_eq!(silence_needed(480, 48_000, false), 0);
+        assert_eq!(silence_needed(100, 48_000, false), 380);
+        // en pause : file tenue à 40 ms (1920 trames)
+        assert_eq!(silence_needed(0, 48_000, true), 1920);
+        assert_eq!(silence_needed(1500, 48_000, true), 420);
+        assert_eq!(silence_needed(5000, 48_000, true), 0);
+    }
 
     /// Vérifie : CD-PI-007
     #[test]
