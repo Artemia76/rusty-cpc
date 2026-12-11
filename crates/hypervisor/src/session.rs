@@ -21,7 +21,7 @@ use cpc_formats::dsk::{BlankFormat, Disk};
 use cpc_formats::rom::strip_amsdos_header;
 use cpc_formats::sna::SnaState;
 use cpc_formats::tzx;
-use platform_api::{Audio, FsError, Input, InputEvent, Platform, Video};
+use platform_api::{Audio, FsError, Input, InputEvent, Platform, Video, PAD_MENU};
 
 /// Résultat d'une trame. CD-SES-006.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -426,6 +426,11 @@ impl Session {
                 self.keyboard.layout = resolve_layout(c.layout, p.input().host_layout());
                 self.keyboard.mode = c.kb_mode;
                 self.keyboard.joy_keys = c.joy_keys;
+                // CD-PAD-004 : joysticks échangés, rien ne reste appuyé
+                if c.joy_swap != self.config.joy_swap {
+                    self.keyboard.release_all();
+                    self.pads = [0; 2];
+                }
                 // CD-TAP-005
                 self.machine.hw.tape_sound = c.tape_sound;
                 if (c.scale, c.fullscreen) != (self.config.scale, self.config.fullscreen) {
@@ -670,6 +675,8 @@ impl Session {
                 self.pause();
                 self.menu.open(PageId::Help);
             }
+            // CD-API-007 : sans effet là où l'image est toujours en plein écran
+            HID_F2 if p.fullscreen_only() => {}
             HID_F2 => {
                 let c = Config { fullscreen: !self.config.fullscreen, ..self.config.clone() };
                 self.apply(p, Command::Config(Box::new(c)));
@@ -779,6 +786,13 @@ impl Session {
     /// Une trame : entrées, émulation ou menu, son et image. CD-SES-002.
     pub fn frame<P: Platform>(&mut self, p: &mut P) -> Action {
         while let Some(ev) = p.input().poll() {
+            // CD-PAD-004 : joysticks échangés, puis Start (front montant) = F12
+            let ev = match ev {
+                InputEvent::Joystick { pad, state } if pad < 2 && self.config.joy_swap => InputEvent::Joystick { pad: pad ^ 1, state },
+                e => e,
+            };
+            let menu_edge = matches!(ev, InputEvent::Joystick { pad, state }
+                if self.pads.get(pad as usize).is_some_and(|&prev| state & PAD_MENU != 0 && prev & PAD_MENU == 0));
             // CD-HOT-001 : état des touches Maj de l'hôte, en marche comme en pause
             if let InputEvent::KeyDown(h) | InputEvent::KeyUp(h) = ev {
                 if h == HID_RALT {
@@ -808,6 +822,14 @@ impl Session {
                         self.pause();
                     }
                 }
+                InputEvent::Joystick { pad, state } if menu_edge => {
+                    self.pads[pad as usize] = state;
+                    if self.paused {
+                        self.resume();
+                    } else {
+                        self.pause();
+                    }
+                }
                 InputEvent::KeyDown(h) if is_hotkey(h) => self.hotkey(p, h),
                 InputEvent::KeyUp(h) if is_hotkey(h) => {
                     if h == HID_F9 {
@@ -819,6 +841,7 @@ impl Session {
                     // un message reste affiché jusqu'à la touche suivante
                     self.message = None;
                     let (tape, drives, power_pending) = (self.tape_status(), self.drive_status(), self.power_pending());
+                    let names = p.input().pad_names();
                     let st = Status {
                         config: &self.config,
                         tape,
@@ -828,6 +851,8 @@ impl Session {
                         message: None,
                         layout: self.keyboard.layout,
                         power_menu: p.power_menu(),
+                        fullscreen_only: p.fullscreen_only(),
+                        pads: [names[0].as_deref(), names[1].as_deref()],
                     };
                     let cmd = self.menu.handle(nav, &st, &mut Vfs { fss: p.filesystems() });
                     if let Some(cmd) = cmd {
@@ -868,6 +893,7 @@ impl Session {
                 _ => self.next_snap = None,
             }
             let (tape, drives, power_pending) = (self.tape_status(), self.drive_status(), self.power_pending());
+            let names = p.input().pad_names();
             let st = Status {
                 config: &self.config,
                 tape,
@@ -877,6 +903,8 @@ impl Session {
                 message: self.message.as_deref(),
                 layout: self.keyboard.layout,
                 power_menu: p.power_menu(),
+                fullscreen_only: p.fullscreen_only(),
+                pads: [names[0].as_deref(), names[1].as_deref()],
             };
             let view = self.menu.view(&st);
             let font = Font::from_os_rom(self.machine.hw.mem.os_rom());

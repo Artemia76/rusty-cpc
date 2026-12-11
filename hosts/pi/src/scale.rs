@@ -1,6 +1,5 @@
 //! Choix du mode HDMI et mise à l'échelle de l'image (CD-PI-003, CD-PI-005).
 
-use cpc_core::machine::FB_H;
 
 /// Description d'un mode d'affichage, indépendante de DRM.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,9 +14,18 @@ pub struct ModeDesc {
 /// Modes à 50 Hz par ordre de préférence. CD-PI-003.
 const PREFERRED_50HZ: [(u32, u32); 3] = [(1280, 720), (1920, 1080), (720, 576)];
 
-/// Mode choisi : (indice dans la liste, cadence à 50 Hz). Sans mode à 50 Hz, le mode préféré
-/// de l'écran (ou le premier), et la cadence suit l'horloge. CD-PI-003.
+/// Mode choisi : (indice dans la liste, cadence à 50 Hz). Écran qui n'est pas en 16:9 (21:9,
+/// 16:10…) : sa définition native à 50 Hz d'abord, sinon il ajouterait lui-même des bandes autour
+/// d'un mode 16:9. Puis 720p50, 1080p50, 576p50. Sans mode à 50 Hz, le mode préféré de l'écran
+/// (ou le premier), et la cadence suit l'horloge. CD-PI-003.
 pub fn pick_mode(modes: &[ModeDesc]) -> Option<(usize, bool)> {
+    if let Some(native) = modes.iter().find(|m| m.preferred && !m.interlaced) {
+        if native.w * 9 != native.h * 16 {
+            if let Some(i) = modes.iter().position(|m| m.w == native.w && m.h == native.h && m.refresh == 50 && !m.interlaced) {
+                return Some((i, true));
+            }
+        }
+    }
     for (w, h) in PREFERRED_50HZ {
         if let Some(i) = modes.iter().position(|m| m.w == w && m.h == h && m.refresh == 50 && !m.interlaced) {
             return Some((i, true));
@@ -25,6 +33,13 @@ pub fn pick_mode(modes: &[ModeDesc]) -> Option<(usize, bool)> {
     }
     let i = modes.iter().position(|m| m.preferred && !m.interlaced).or(if modes.is_empty() { None } else { Some(0) })?;
     Some((i, false))
+}
+
+/// Modes de l'écran pour le journal : « 1920x1080@60*, 1280x720@50, 1920x1080@50i »
+/// (`*` : mode préféré, `i` : entrelacé). CD-PIS-010.
+pub fn mode_list(modes: &[ModeDesc]) -> String {
+    let one = |m: &ModeDesc| format!("{}x{}@{}{}{}", m.w, m.h, m.refresh, if m.interlaced { "i" } else { "" }, if m.preferred { "*" } else { "" });
+    modes.iter().map(one).collect::<Vec<_>>().join(", ")
 }
 
 /// Rectangle de l'image dans l'écran.
@@ -36,12 +51,11 @@ pub struct Rect {
     pub h: usize,
 }
 
-/// Image 768 × 560 placée dans un écran `w` × `h` : hauteur multiple entier des 280 lignes du CPC,
-/// largeur au rapport 768:560, centrée. CD-PI-005.
+/// Image 768 × 560 placée dans un écran `w` × `h` : toute la hauteur, largeur au rapport
+/// 768:560 (celui du moniteur CTM), bandes noires sur les côtés ; si l'écran est trop étroit,
+/// toute la largeur et bandes en haut et en bas. CD-PI-005.
 pub fn fit(w: usize, h: usize, src_w: usize, src_h: usize) -> Rect {
-    let k = (h / FB_H).max(1);
-    let dh = (FB_H * k).min(h);
-    let dw = (dh * src_w / src_h).min(w);
+    let (dw, dh) = if h * src_w / src_h <= w { (h * src_w / src_h, h) } else { (w, w * src_h / src_w) };
     Rect { x: (w - dw) / 2, y: (h - dh) / 2, w: dw, h: dh }
 }
 
@@ -99,15 +113,42 @@ mod tests {
         assert_eq!(pick_mode(&[]), None);
     }
 
+    /// Vérifie : CD-PI-003 (écran 21:9 ou 16:10)
+    #[test]
+    fn pick_mode_native_on_wide_screens() {
+        let mut lg = vec![m(3440, 1440, 60), m(3440, 1440, 50), m(1920, 1080, 50), m(1280, 720, 50)];
+        lg[0].preferred = true;
+        assert_eq!(pick_mode(&lg), Some((1, true)), "21:9 : définition native à 50 Hz");
+        lg.remove(1);
+        assert_eq!(pick_mode(&lg), Some((2, true)), "sans 3440x1440@50 : 720p50 comme avant");
+        let mut tv = vec![m(1920, 1080, 60), m(1920, 1080, 50), m(1280, 720, 50)];
+        tv[0].preferred = true;
+        assert_eq!(pick_mode(&tv), Some((2, true)), "16:9 : inchangé, 720p50");
+        let mut wuxga = vec![m(1920, 1200, 60), m(1920, 1200, 50), m(1280, 720, 50)];
+        wuxga[0].preferred = true;
+        assert_eq!(pick_mode(&wuxga), Some((1, true)), "16:10 : 1920x1200@50");
+    }
+
+    /// Vérifie : CD-PIS-010
+    #[test]
+    fn mode_list_for_the_log() {
+        let mut modes = [m(1920, 1080, 60), m(1280, 720, 50), m(1920, 1080, 50)];
+        modes[0].preferred = true;
+        modes[2].interlaced = true;
+        assert_eq!(mode_list(&modes), "1920x1080@60*, 1280x720@50, 1920x1080@50i");
+        assert_eq!(mode_list(&[]), "");
+    }
+
     /// Vérifie : CD-PI-005
     #[test]
     fn fit_rectangles() {
-        assert_eq!(fit(1280, 720, 768, 560), Rect { x: 256, y: 80, w: 768, h: 560 });
-        assert_eq!(fit(1920, 1080, 768, 560), Rect { x: 384, y: 120, w: 1152, h: 840 });
-        // 576p : 560 lignes, largeur limitée à l'écran
-        assert_eq!(fit(720, 576, 768, 560), Rect { x: 0, y: 8, w: 720, h: 560 });
-        assert_eq!(fit(1366, 768, 768, 560), Rect { x: 299, y: 104, w: 768, h: 560 });
-        // écran plus petit que 280 lignes : facteur 1, sans dépasser
+        // toute la hauteur, bandes noires sur les côtés
+        assert_eq!(fit(1280, 720, 768, 560), Rect { x: 146, y: 0, w: 987, h: 720 });
+        assert_eq!(fit(1920, 1080, 768, 560), Rect { x: 219, y: 0, w: 1481, h: 1080 });
+        assert_eq!(fit(1366, 768, 768, 560), Rect { x: 156, y: 0, w: 1053, h: 768 });
+        // 576p, plus étroit que le rapport du CPC : toute la largeur, bandes en haut et en bas
+        assert_eq!(fit(720, 576, 768, 560), Rect { x: 0, y: 25, w: 720, h: 525 });
+        // petit écran : sans dépasser
         let r = fit(320, 200, 768, 560);
         assert!(r.w <= 320 && r.h <= 200, "{r:?}");
     }
@@ -127,9 +168,9 @@ mod tests {
         let r = s.rect;
         assert_eq!(dst[r.y * pitch + r.x], 1);
         assert_eq!(dst[(r.y + r.h - 1) * pitch + r.x + r.w - 1], 2);
-        // ligne 100 de 560 → lignes 150 de 840 (facteur 1,5) ; colonne 384 → 576
-        assert_eq!(dst[(r.y + 150) * pitch + r.x + 576], 3);
+        // ligne 100 de 560 → ligne 193 de 1080 ; colonne 384 de 768 → 741 de 1481
+        assert_eq!(dst[(r.y + 193) * pitch + r.x + 741], 3);
         assert_eq!(dst[0], 9, "bandes noires non touchées");
-        assert_eq!(dst[(r.y + 10) * pitch + r.x - 1], 9);
+        assert_eq!(dst[(r.y + 10) * pitch + r.x - 1], 9, "bande de gauche");
     }
 }

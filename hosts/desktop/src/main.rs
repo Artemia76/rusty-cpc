@@ -5,6 +5,7 @@
 // CD-DSK-020 : version installée sous Windows, sans fenêtre console
 #![cfg_attr(all(windows, feature = "gui"), windows_subsystem = "windows")]
 
+mod pads;
 mod paths;
 
 use host_common::pacer::Pacer;
@@ -161,17 +162,25 @@ impl Audio for DesktopAudio {
     }
 }
 
-#[derive(Default)]
-struct DesktopInput(VecDeque<InputEvent>, Option<&'static str>, Option<bool>);
+struct DesktopInput {
+    queue: VecDeque<InputEvent>,
+    layout: Option<&'static str>,
+    num_lock: Option<bool>,
+    /// manettes (CD-DSK-020) ; absentes si SDL n'a pas pu ouvrir leur sous-système
+    pads: Option<pads::Pads>,
+}
 impl Input for DesktopInput {
     fn poll(&mut self) -> Option<InputEvent> {
-        self.0.pop_front()
+        self.queue.pop_front()
     }
     fn host_layout(&self) -> Option<&'static str> {
-        self.1
+        self.layout
     }
     fn num_lock(&self) -> Option<bool> {
-        self.2
+        self.num_lock
+    }
+    fn pad_names(&self) -> [Option<String>; 2] {
+        self.pads.as_ref().map_or([None, None], pads::Pads::names)
     }
 }
 
@@ -308,7 +317,12 @@ fn run() -> Result<(), String> {
     let mut p = Desktop {
         video: DesktopVideo { buf: vec![0; OUT_W * OUT_H], request: None },
         audio: DesktopAudio { queue },
-        input: DesktopInput(VecDeque::new(), Some(layout), None),
+        input: DesktopInput {
+            queue: VecDeque::new(),
+            layout: Some(layout),
+            num_lock: None,
+            pads: sdl.game_controller().ok().map(pads::Pads::new),
+        },
         clock: DesktopClock(Instant::now()),
         fss: vec![Box::new(fs::SdFs { layout: places.clone() }), Box::new(fs::HostFs)],
     };
@@ -408,9 +422,13 @@ fn run() -> Result<(), String> {
         let until = Instant::now() + Duration::from_millis(1500);
         'splash: while Instant::now() < until {
             for e in events.poll_iter() {
+                // manettes déjà branchées : annoncées par SDL dès le départ
+                if let Some(pads) = p.input.pads.as_mut() {
+                    pads.event(&e);
+                }
                 match e {
                     Event::Quit { .. } => return Ok(()),
-                    Event::KeyDown { .. } | Event::MouseButtonDown { .. } => break 'splash,
+                    Event::KeyDown { .. } | Event::MouseButtonDown { .. } | Event::ControllerButtonDown { .. } => break 'splash,
                     _ => {}
                 }
             }
@@ -427,6 +445,11 @@ fn run() -> Result<(), String> {
 
     loop {
         for e in events.poll_iter() {
+            // CD-DSK-020 : manettes
+            if let Some(ev) = p.input.pads.as_mut().and_then(|pads| pads.event(&e)) {
+                p.input.queue.push_back(ev);
+                continue;
+            }
             let ev = match e {
                 Event::Quit { .. } => Some(InputEvent::Quit),
                 Event::KeyDown { scancode: Some(sc), repeat: false, .. } if (sc as i32) < 256 => {
@@ -448,10 +471,10 @@ fn run() -> Result<(), String> {
                 }
                 _ => None,
             };
-            p.input.0.extend(ev);
+            p.input.queue.extend(ev);
         }
         // CD-API-004 : état de Verr Num tel que le voit SDL
-        p.input.2 = Some(sdl.keyboard().mod_state().contains(sdl2::keyboard::Mod::NUMMOD));
+        p.input.num_lock = Some(sdl.keyboard().mod_state().contains(sdl2::keyboard::Mod::NUMMOD));
         typist.tick(&mut s.extra_keys, s.machine.hw.frames);
         if s.frame(&mut p) != Action::Continue {
             break;

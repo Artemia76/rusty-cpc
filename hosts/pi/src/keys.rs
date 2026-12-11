@@ -1,5 +1,7 @@
 //! Codes des touches et manettes evdev (CD-PI-009, CD-PI-010).
 
+use host_common::pad::Role;
+
 /// Usage HID (page 7) → code Linux `KEY_*`, de 0x00 à 0x65 : table `hid_keyboard` du noyau
 /// (`drivers/hid/hid-input.c`). 0 : sans touche.
 const HID_TO_KEY: [u8; 0x66] = [
@@ -40,14 +42,6 @@ pub fn evdev_to_hid(code: u16) -> Option<u8> {
     KEY_TO_HID.get(code as usize).copied().filter(|&h| h != 0)
 }
 
-/// Bits de l'état d'une manette (`InputEvent::Joystick`).
-pub const UP: u16 = 1;
-pub const DOWN: u16 = 2;
-pub const LEFT: u16 = 4;
-pub const RIGHT: u16 = 8;
-pub const FIRE1: u16 = 16;
-pub const FIRE2: u16 = 32;
-
 /// Codes Linux utiles aux manettes.
 pub const ABS_X: u16 = 0x00;
 pub const ABS_Y: u16 = 0x01;
@@ -55,45 +49,40 @@ pub const ABS_HAT0X: u16 = 0x10;
 pub const ABS_HAT0Y: u16 = 0x11;
 pub const BTN_SOUTH: u16 = 0x130;
 pub const BTN_EAST: u16 = 0x131;
+pub const BTN_NORTH: u16 = 0x133;
+pub const BTN_WEST: u16 = 0x134;
+pub const BTN_SELECT: u16 = 0x13A;
+pub const BTN_START: u16 = 0x13B;
+pub const BTN_MODE: u16 = 0x13C;
 /// Premier bouton d'un joystick (`BTN_TRIGGER`) et son voisin (`BTN_THUMB`).
 pub const BTN_TRIGGER: u16 = 0x120;
 pub const BTN_THUMB: u16 = 0x121;
+pub const BTN_DPAD_UP: u16 = 0x220;
+pub const BTN_DPAD_DOWN: u16 = 0x221;
+pub const BTN_DPAD_LEFT: u16 = 0x222;
+pub const BTN_DPAD_RIGHT: u16 = 0x223;
 
-/// Un changement lu sur une manette.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PadInput {
-    /// Axe avec sa course (`min`, `max`).
-    Axis { code: u16, value: i32, min: i32, max: i32 },
-    Button { code: u16, pressed: bool },
+/// Rôle d'un bouton de manette evdev, par position (comme SDL). CD-PI-010, CD-PAD-001.
+pub fn evdev_role(code: u16) -> Option<Role> {
+    Some(match code {
+        BTN_SOUTH | BTN_WEST | BTN_TRIGGER => Role::Fire1,
+        BTN_EAST | BTN_NORTH | BTN_THUMB => Role::Fire2,
+        BTN_START | BTN_MODE => Role::Menu,
+        BTN_SELECT => Role::Select,
+        BTN_DPAD_UP => Role::Up,
+        BTN_DPAD_DOWN => Role::Down,
+        BTN_DPAD_LEFT => Role::Left,
+        BTN_DPAD_RIGHT => Role::Right,
+        _ => return None,
+    })
 }
 
-/// Nouvel état de la manette. CD-PI-010.
-pub fn pad_state(state: u16, input: PadInput) -> u16 {
-    let set = |s: u16, neg: u16, pos: u16, dir: i32| s & !(neg | pos) | if dir < 0 { neg } else if dir > 0 { pos } else { 0 };
-    match input {
-        PadInput::Axis { code, value, min, max } => {
-            // au-delà du quart de la course depuis le centre ; une croix (hat) va de -1 à 1
-            let centre = (min + max) / 2;
-            let dead = ((max - min) / 4).max(0);
-            let dir = if value > centre + dead { 1 } else if value < centre - dead { -1 } else { 0 };
-            match code {
-                ABS_X | ABS_HAT0X => set(state, LEFT, RIGHT, dir),
-                ABS_Y | ABS_HAT0Y => set(state, UP, DOWN, dir),
-                _ => state,
-            }
-        }
-        PadInput::Button { code, pressed } => {
-            let bit = match code {
-                BTN_SOUTH | BTN_TRIGGER => FIRE1,
-                BTN_EAST | BTN_THUMB => FIRE2,
-                _ => return state,
-            };
-            if pressed {
-                state | bit
-            } else {
-                state & !bit
-            }
-        }
+/// Axe d'une manette evdev : `Some(vertical)` pour le stick gauche et la croix (hat). CD-PI-010.
+pub fn evdev_axis(code: u16) -> Option<bool> {
+    match code {
+        ABS_X | ABS_HAT0X => Some(false),
+        ABS_Y | ABS_HAT0Y => Some(true),
+        _ => None,
     }
 }
 
@@ -143,31 +132,25 @@ mod tests {
 
     /// Vérifie : CD-PI-010
     #[test]
-    fn pad_state_axes_and_buttons() {
-        let axis = |code, value| PadInput::Axis { code, value, min: 0, max: 255 };
-        let mut s = pad_state(0, axis(ABS_X, 0));
-        assert_eq!(s, LEFT);
-        s = pad_state(s, axis(ABS_Y, 255));
-        assert_eq!(s, LEFT | DOWN);
-        s = pad_state(s, axis(ABS_X, 140));
-        assert_eq!(s, DOWN, "zone morte autour du centre");
-        s = pad_state(s, PadInput::Button { code: BTN_SOUTH, pressed: true });
-        s = pad_state(s, PadInput::Button { code: BTN_EAST, pressed: true });
-        assert_eq!(s, DOWN | FIRE1 | FIRE2);
-        s = pad_state(s, PadInput::Button { code: BTN_SOUTH, pressed: false });
-        assert_eq!(s, DOWN | FIRE2);
-        // croix (hat) de -1 à 1
-        let hat = |code, value| PadInput::Axis { code, value, min: -1, max: 1 };
-        s = pad_state(0, hat(ABS_HAT0Y, -1));
-        assert_eq!(s, UP);
-        s = pad_state(s, hat(ABS_HAT0X, 1));
-        assert_eq!(s, UP | RIGHT);
-        s = pad_state(s, hat(ABS_HAT0Y, 0));
-        assert_eq!(s, RIGHT);
-        // axe signé (-32768 à 32767) ; bouton sans rôle ignoré
-        let s = pad_state(0, PadInput::Axis { code: ABS_X, value: 30000, min: -32768, max: 32767 });
-        assert_eq!(s, RIGHT);
-        assert_eq!(pad_state(s, PadInput::Button { code: 0x13A, pressed: true }), RIGHT);
-        assert_eq!(pad_state(0, PadInput::Button { code: BTN_TRIGGER, pressed: true }), FIRE1);
+    fn evdev_roles() {
+        for (code, role) in [
+            (BTN_SOUTH, Role::Fire1),
+            (BTN_WEST, Role::Fire1),
+            (BTN_TRIGGER, Role::Fire1),
+            (BTN_EAST, Role::Fire2),
+            (BTN_NORTH, Role::Fire2),
+            (BTN_THUMB, Role::Fire2),
+            (BTN_START, Role::Menu),
+            (BTN_MODE, Role::Menu),
+            (BTN_SELECT, Role::Select),
+            (BTN_DPAD_UP, Role::Up),
+            (BTN_DPAD_RIGHT, Role::Right),
+        ] {
+            assert_eq!(evdev_role(code), Some(role), "{code:#x}");
+        }
+        assert_eq!(evdev_role(0x13D), None, "BTN_THUMBL sans rôle");
+        assert_eq!(evdev_axis(ABS_X), Some(false));
+        assert_eq!(evdev_axis(ABS_HAT0Y), Some(true));
+        assert_eq!(evdev_axis(0x03), None, "stick droit ignoré");
     }
 }

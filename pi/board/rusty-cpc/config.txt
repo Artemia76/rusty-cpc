@@ -10,7 +10,12 @@ avoid_warnings=1
 force_eeprom_read=0
 
 # image et son par KMS (le Pi 5 prend la variante -pi5 de l'overlay)
-dtoverlay=vc4-kms-v3d
+# deux tampons d'image jusqu'en 3440x1440 (20 Mo chacun) : 128 Mo de CMA (64 par défaut)
+dtoverlay=vc4-kms-v3d,cma-128
 max_framebuffers=2
+# le firmware ne règle pas l'écran (le noyau le fait) : son réglage, en 3840x2160 sur un écran
+# 21:9, retardait de 1 à 2 s soit la lecture du noyau, soit le pilote vc4 (démarrage 12 -> 9 s)
+hdmi_ignore_hotplug:0=1
+hdmi_ignore_hotplug:1=1
 disable_overscan=1
 dtparam=audio=on

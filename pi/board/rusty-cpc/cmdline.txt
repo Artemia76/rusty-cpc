@@ -1,1 +1,1 @@
-root=PARTUUID=52435043-02 rootfstype=squashfs ro rootwait init=/sbin/rusty-init console=tty3 quiet loglevel=0 vt.global_cursor_default=0
+root=PARTUUID=52435043-02 rootfstype=squashfs ro rootwait init=/sbin/rusty-init console=tty3 quiet loglevel=0 vt.global_cursor_default=0 driver_async_probe=bcmgenet,brcm-pcie

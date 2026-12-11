@@ -88,4 +88,45 @@ impl Platform for Pi {
     fn power_menu(&self) -> bool {
         true
     }
+    /// CD-API-007 : toujours en plein écran.
+    fn fullscreen_only(&self) -> bool {
+        true
+    }
+}
+
+/// CD-PIS-010 : journal du firmware (`/proc/device-tree/chosen/log` : adresse et taille, en
+/// grand-boutiste), lu dans la mémoire du VideoCore par `/dev/mem`.
+pub fn firmware_log() -> Result<Vec<(u32, String)>, String> {
+    use std::os::fd::AsRawFd;
+    let dt = std::fs::read("/proc/device-tree/chosen/log").map_err(|e| format!("arbre : {e}"))?;
+    let be = |i: usize| dt.get(i..i + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+    let (start, size) = (be(0).ok_or("arbre court")? & 0x3fff_ffff, be(4).ok_or("arbre court")?);
+    let mem = std::fs::File::open("/dev/mem").map_err(|e| format!("/dev/mem : {e}"))?;
+    let base = start & !0xfff;
+    let len = (start - base + size) as usize;
+    // SAFETY : projection en lecture seule d'une zone réservée au VideoCore, libérée plus bas
+    let p = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_SHARED, mem.as_raw_fd(), base as libc::off_t) };
+    if p == libc::MAP_FAILED {
+        return Err(format!("mmap : {}", std::io::Error::last_os_error()));
+    }
+    // lecture par mots alignés : la mémoire du VideoCore n'accepte pas les accès quelconques
+    let read = |addr: u32, n: usize| -> Option<Vec<u8>> {
+        let off = (addr & 0x3fff_ffff).checked_sub(base)? as usize;
+        if off + n > len {
+            return None;
+        }
+        let first = off & !3;
+        let words = (off + n - first).div_ceil(4);
+        let mut bytes = Vec::with_capacity(words * 4);
+        for k in 0..words {
+            // SAFETY : dans la projection (first + 4k + 4 <= len, len multiple de 4 au pire arrondi par la page)
+            let w = unsafe { std::ptr::read_volatile((p as *const u8).add(first + 4 * k) as *const u32) };
+            bytes.extend_from_slice(&w.to_le_bytes());
+        }
+        Some(bytes[off - first..off - first + n].to_vec())
+    };
+    let out = crate::fwlog::messages(&read, start);
+    // SAFETY : projection faite ci-dessus, plus utilisée
+    unsafe { libc::munmap(p, len) };
+    out
 }

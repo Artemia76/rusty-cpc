@@ -49,6 +49,8 @@ pub struct Config {
     pub layout: Layout,
     pub kb_mode: KbMode,
     pub joy_keys: bool,
+    /// Joysticks 1 et 2 échangés (manettes). CD-PAD-005.
+    pub joy_swap: bool,
     pub monitor: Monitor,
     pub scanlines: bool,
     /// Taille de la fenêtre : 1 ou 2.
@@ -75,6 +77,7 @@ impl Default for Config {
             layout: Layout::Auto,
             kb_mode: KbMode::Symbolic,
             joy_keys: false,
+            joy_swap: false,
             monitor: Monitor::Colour,
             scanlines: false,
             scale: 1,
@@ -192,6 +195,7 @@ impl Config {
                     }
                 }
                 ("keyboard", "joystick_keys") => c.joy_keys = parse_bool(&lv).unwrap_or(d.joy_keys),
+                ("keyboard", "joystick_swap") => c.joy_swap = parse_bool(&lv).unwrap_or(d.joy_swap),
                 ("video", "monitor") => {
                     c.monitor = match lv.as_str() {
                         "green" => Monitor::Green,
@@ -225,7 +229,7 @@ impl Config {
              [machine]\nmodel = {}\nrom = {}\ncartridge = {}\nmultiface = {}\n\n\
              [roms]\n{}\n\
              [media]\ndisk_a = {}\ndisk_b = {}\ntape = {}\n\n\
-             [keyboard]\nlayout = {}\nmode = {}\njoystick_keys = {}\n\n\
+             [keyboard]\nlayout = {}\nmode = {}\njoystick_keys = {}\njoystick_swap = {}\n\n\
              [video]\nmonitor = {}\nscanlines = {}\nscale = {}\nfullscreen = {}\n\n\
              [audio]\nvolume = {}\nstereo = {}\ntape_sound = {}\n",
             model_name(self.model),
@@ -242,6 +246,7 @@ impl Config {
                 KbMode::Symbolic => "symbolic",
             },
             on_off(self.joy_keys),
+            on_off(self.joy_swap),
             match self.monitor {
                 Monitor::Colour => "colour",
                 Monitor::Green => "green",
@@ -275,6 +280,7 @@ mod tests {
             layout: Layout::Fr,
             kb_mode: KbMode::Symbolic,
             joy_keys: true,
+            joy_swap: true,
             monitor: Monitor::Green,
             scanlines: true,
             scale: 2,

@@ -5,7 +5,7 @@ use crate::config::{KbMode, Layout};
 use crate::keymap::positional;
 use alloc::vec::Vec;
 use cpc_core::keys::{char_to_key, CLR, COPY, CUR_DOWN, CUR_LEFT, CUR_RIGHT, CUR_UP, SHIFT};
-use platform_api::InputEvent;
+use platform_api::{InputEvent, PAD_SELECT};
 
 /// Début de la table « normale » du firmware, identique dans toutes les langues. CD-KBD-001.
 const TABLE_PREFIX: [u8; 17] =
@@ -264,6 +264,8 @@ pub struct Keyboard {
     altgr: bool,
     /// Lignes 9 (manette 0) et 6 (manette 1).
     pads: [u8; 2],
+    /// Select de chaque manette : touche Espace (CD-KBD-006).
+    pad_space: [bool; 2],
     joy_from_keys: u8,
     /// Verr Num de l'hôte (CD-API-004, CD-KBD-008).
     pub num_lock: bool,
@@ -282,6 +284,7 @@ impl Keyboard {
             host_shift: 0,
             altgr: false,
             pads: [0; 2],
+            pad_space: [false; 2],
             joy_from_keys: 0,
             num_lock: true,
         }
@@ -303,6 +306,7 @@ impl Keyboard {
         self.host_shift = 0;
         self.altgr = false;
         self.pads = [0; 2];
+        self.pad_space = [false; 2];
         self.joy_from_keys = 0;
     }
 
@@ -423,6 +427,7 @@ impl Keyboard {
             InputEvent::Joystick { pad, state } => {
                 if let Some(p) = self.pads.get_mut(pad as usize) {
                     *p = (state & 0x3F) as u8;
+                    self.pad_space[pad as usize] = state & PAD_SELECT != 0;
                 }
             }
             InputEvent::Quit => {}
@@ -452,6 +457,10 @@ impl Keyboard {
         }
         m[9] |= self.pads[0] | self.joy_from_keys;
         m[6] |= self.pads[1];
+        // Select d'une manette : Espace (touche 47, ligne 5 bit 7)
+        if self.pad_space.contains(&true) {
+            m[5] |= 0x80;
+        }
         self.last_shift = m[SHIFT.0 as usize] & (1 << SHIFT.1) != 0;
         // Les touches retenues seront appuyées à la trame suivante ; les touches relâchées
         // ont été vues une trame : on les oublie.
@@ -712,6 +721,13 @@ mod tests {
         assert_eq!(m[0] | m[2], 0, "ni curseur ni CONTROL");
         kb.event(InputEvent::KeyUp(0x52));
         assert_eq!(kb.matrix()[9], 0x10);
+        // Select (bit 7) : Espace ; le bit du menu (6) ne va pas au joystick
+        kb.event(InputEvent::Joystick { pad: 1, state: 0x80 | 0x40 | 0x01 });
+        let m = kb.matrix();
+        assert_eq!(m[5] & 0x80, 0x80, "Espace");
+        assert_eq!(m[6], 0x01);
+        kb.event(InputEvent::Joystick { pad: 1, state: 0 });
+        assert_eq!(kb.matrix()[5] & 0x80, 0);
     }
 
     /// Vérifie : CD-KBD-007

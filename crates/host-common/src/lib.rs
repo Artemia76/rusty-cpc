@@ -6,3 +6,4 @@ pub mod fs;
 pub mod layout;
 pub mod open;
 pub mod pacer;
+pub mod pad;

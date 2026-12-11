@@ -10,7 +10,7 @@ use cpc_formats::sna::SnaState;
 use hypervisor::config::{Config, KbMode, Layout, Monitor, CONFIG_PATH};
 use hypervisor::session::{Action, Session};
 use hypervisor::vfs::MemFs;
-use platform_api::InputEvent;
+use platform_api::{InputEvent, PAD_DOWN, PAD_FIRE1, PAD_MENU, PAD_SELECT, PAD_UP};
 
 /// ROM OS + BASIC de 32 Ko qui boucle sur place (`JR $`).
 fn rom() -> Vec<u8> {
@@ -719,4 +719,54 @@ fn int_023_new_media_from_menu() {
     p.keys(&[RIGHT]);
     frames(&mut s, &mut p, 1);
     assert!(!s.machine.hw.tape.is_recording() && !s.machine.hw.tape.is_playing(), "-> arrêt");
+}
+
+/// Vérifie : INT-024 (CD-PAD-004, CD-PAD-005, CD-KBD-006)
+#[test]
+fn int_024_gamepad_menu_and_swap() {
+    let (mut p, _) = platform();
+    p.input.2 = [Some("Manette USB".into()), None];
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+    frames(&mut s, &mut p, 2);
+    // un bouton : appuyé puis relâché
+    let press = |p: &mut FakePlatform, bit: u16| {
+        p.input.0.push_back(InputEvent::Joystick { pad: 0, state: bit });
+        p.input.0.push_back(InputEvent::Joystick { pad: 0, state: 0 });
+    };
+
+    // Start ouvre le menu
+    press(&mut p, PAD_MENU);
+    frames(&mut s, &mut p, 1);
+    assert!(s.is_paused(), "Start = F12");
+    // Clavier (3e entrée), puis « Echanger les joysticks » (3 lignes plus bas), validé par A
+    for _ in 0..3 {
+        press(&mut p, PAD_DOWN);
+    }
+    press(&mut p, PAD_FIRE1);
+    for _ in 0..3 {
+        press(&mut p, PAD_DOWN);
+    }
+    press(&mut p, PAD_FIRE1);
+    frames(&mut s, &mut p, 1);
+    assert!(s.config.joy_swap, "échange choisi à la manette");
+    let ini = String::from_utf8(p.read("/rusty-cpc/config.ini").unwrap()).unwrap();
+    assert!(ini.contains("joystick_swap = on"), "{ini}");
+    // Start ferme le menu
+    press(&mut p, PAD_MENU);
+    frames(&mut s, &mut p, 1);
+    assert!(!s.is_paused());
+
+    // manette 0 échangée : joystick 2 du CPC (ligne 6), matrice active à 0
+    p.input.0.push_back(InputEvent::Joystick { pad: 0, state: PAD_UP });
+    frames(&mut s, &mut p, 1);
+    let kb = s.machine.hw.kb.0;
+    assert_eq!((kb[6] & 1, kb[9] & 1), (0, 1), "haut sur la ligne 6 seulement");
+    // Select : Espace (ligne 5, bit 7)
+    p.input.0.push_back(InputEvent::Joystick { pad: 0, state: PAD_SELECT });
+    frames(&mut s, &mut p, 1);
+    assert_eq!(s.machine.hw.kb.0[5] & 0x80, 0, "Espace appuyée");
+    p.input.0.push_back(InputEvent::Joystick { pad: 0, state: 0 });
+    frames(&mut s, &mut p, 1);
+    let kb = s.machine.hw.kb.0;
+    assert_eq!((kb[5] & 0x80, kb[6] & 1), (0x80, 1), "tout relâché");
 }

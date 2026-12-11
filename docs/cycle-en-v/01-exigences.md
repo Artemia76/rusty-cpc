@@ -11,7 +11,7 @@ Priorité : **M** (obligatoire), **S** (souhaitable), **C** (confort).
 | EX-PLT-003 | Comme sur le CPC d'origine, l'écran BASIC (ou le menu de la cartouche sur les Plus) apparaît en 3 s au plus après la mise sous tension ; l'objectif est 2 s. | M | REC-PLT-003 |
 | EX-PLT-004 | La sortie vidéo est en HDMI à 50 Hz, et l'image reste fluide, sans déchirure. | M | REC-PLT-004 |
 | EX-PLT-005 | Le son sort par HDMI, ou par le jack 3,5 mm sur le Pi 4, sans craquement. | M | REC-PLT-005 |
-| EX-PLT-006 | Un clavier USB (y compris un clavier mécanique programmable) et une manette USB sont pris en charge. | M | REC-PLT-006 |
+| EX-PLT-006 | Un clavier USB (y compris un clavier mécanique programmable) et une manette USB (EX-HYP-009) sont pris en charge. | M | REC-PLT-006 |
 | EX-PLT-007 | Les médias (ROMs, disquettes, cassettes, cartouches, snapshots) et la configuration sont sur une partition de la carte SD lisible et modifiable depuis n'importe quel PC (FAT32). Une coupure de courant n'abîme ni le système ni cette partition au-delà du fichier en cours d'écriture. | M | REC-PLT-007 |
 | EX-PLT-008 | Le menu propose d'éteindre et de redémarrer le Pi proprement. | M | REC-PLT-008 |
 
@@ -61,6 +61,7 @@ Priorité : **M** (obligatoire), **S** (souhaitable), **C** (confort).
 | EX-HYP-006 | La configuration est conservée d'un démarrage à l'autre (carte SD sur le Pi, fichier de configuration sur PC). | M | REC-HYP-006 |
 | EX-HYP-007 | Les actions courantes sont accessibles par les touches F1 à F12, sans passer par les menus (aide, plein écran, capture d'écran, cassette, retourner la disquette, reset, snapshot rapide, joystick, accélération, médias). | S | REC-HYP-007 |
 | EX-HYP-008 | Les médias (disquettes, cassettes, snapshots, cartouches, ROMs) se chargent directement depuis les archives ZIP dans lesquelles ils circulent, sans décompression préalable. | S | REC-HYP-008 |
+| EX-HYP-009 | Une manette USB moderne (croix, stick, boutons A, B, X, Y, Start, Select) sert de joystick du CPC, sur PC comme sur Pi : directions, deux boutons de tir, Start ouvre le menu (où la manette navigue), Select appuie sur Espace. Deux manettes jouent à deux ; le menu montre quelle manette est quel joystick et permet de les échanger. | M | REC-HYP-011 |
 
 ## Réseau et stockage (EX-NET)
 

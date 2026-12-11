@@ -110,9 +110,13 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
         if let Err(e) = first_run(&layout) {
             eprintln!("{} : {e}", opt.media.display());
         }
-        let (video, pace) = match DrmVideo::open() {
+        // CD-PI-002 : jusqu'à 5 s d'attente du pilote vc4, aucune pour un essai sans affichage
+        let wait = if opt.frames.is_some() { Duration::ZERO } else { Duration::from_secs(5) };
+        let (video, pace) = match DrmVideo::open(wait) {
             Ok(v) => {
-                eprintln!("écran : {}", v.mode_name);
+                bootlog(&opt.media, "écran prêt");
+                eprintln!("écran : {}, image {:?}", v.mode_name, v.image_rect());
+                eprintln!("modes de l'écran : {}", v.modes);
                 let pace = if v.vsync50 { Pace::Vsync } else { Pace::Clock };
                 (PiVideo::Drm(Box::new(v)), pace)
             }
@@ -127,6 +131,7 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
         if let Some(e) = audio_err {
             eprintln!("{e}");
         }
+        eprintln!("{}", audio.setup());
         let input = EvdevInput::new(Path::new("/dev/input"));
         let (kb, pads) = input.counts();
         eprintln!("claviers : {kb}, manettes : {pads}");
@@ -154,7 +159,15 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
             eprintln!("{m}");
         }
         bootlog(&opt.media, "première trame");
+        // CD-PIS-010 : avec bootlog, étapes du firmware avant le noyau (en ms.µs depuis la mise sous tension)
+        if opt.media.join("bootlog").is_file() {
+            match rusty_cpc_pi::linux::firmware_log() {
+                Ok(msgs) => msgs.iter().for_each(|(t, m)| eprintln!("firmware {:5}.{:03} ms : {m}", t / 1000, t % 1000)),
+                Err(e) => eprintln!("journal du firmware : {e}"),
+            }
+        }
         let action = run_loop(&mut s, &mut p, pace, opt.frames);
+        eprintln!("{}", p.audio.report());
         if let Some(path) = &opt.dump {
             write_ppm(path, p.video.back_buffer(), (768, 560)).map_err(|e| format!("{} : {e}", path.display()))?;
             eprintln!("image enregistrée : {}", path.display());

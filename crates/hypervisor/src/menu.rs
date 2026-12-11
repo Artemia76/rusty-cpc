@@ -100,6 +100,10 @@ pub struct Status<'a> {
     pub layout: Layout,
     /// Éteindre et Redémarrer au lieu de Quitter (Pi). CD-API-006.
     pub power_menu: bool,
+    /// Toujours en plein écran (Pi) : réglages de fenêtre masqués. CD-API-007.
+    pub fullscreen_only: bool,
+    /// Nom de la manette de chaque joystick de la plate-forme (avant échange). CD-PAD-005.
+    pub pads: [Option<&'a str>; 2],
 }
 
 impl<'a> Status<'a> {
@@ -114,6 +118,8 @@ impl<'a> Status<'a> {
             message: None,
             layout: Layout::Us,
             power_menu: false,
+            fullscreen_only: false,
+            pads: [None, None],
         }
     }
 }
@@ -150,6 +156,7 @@ enum Field {
     Layout,
     KbMode,
     JoyKeys,
+    JoySwap,
     Monitor,
     Scanlines,
     Scale,
@@ -401,6 +408,7 @@ fn cycle(cfg: &Config, f: Field, fwd: bool) -> Config {
         Field::Layout => c.layout = next(&LAYOUTS, c.layout, fwd),
         Field::KbMode => c.kb_mode = next(&[KbMode::Positional, KbMode::Symbolic], c.kb_mode, fwd),
         Field::JoyKeys => c.joy_keys = !c.joy_keys,
+        Field::JoySwap => c.joy_swap = !c.joy_swap,
         Field::Monitor => c.monitor = next(&[Monitor::Colour, Monitor::Green], c.monitor, fwd),
         Field::Scanlines => c.scanlines = !c.scanlines,
         Field::Scale => c.scale = if c.scale == 2 { 1 } else { 2 },
@@ -480,7 +488,7 @@ impl Menu {
                     blank(),
                     sub("Medias", "", PageId::Media),
                     sub("Machine", if st.power_pending { "a rallumer" } else { "" }, PageId::Machine),
-                    sub("Clavier", "", PageId::Keyboard),
+                    sub("Clavier et manettes", "", PageId::Keyboard),
                     sub("Video", "", PageId::Video),
                     sub("Audio", "", PageId::Audio),
                     sub("Systeme", "", PageId::System),
@@ -646,7 +654,7 @@ impl Menu {
                 )
             }
             Page::Fixed(PageId::Keyboard) => (
-                "Clavier".into(),
+                "Clavier et manettes".into(),
                 String::new(),
                 vec![
                     choice(
@@ -665,20 +673,31 @@ impl Menu {
                     ),
                     choice("Joystick au clavier (F8)", on_off(c.joy_keys), Act::Choice(Field::JoyKeys)),
                     blank(),
+                    head("Manettes"),
+                    // CD-PAD-005 : joystick du CPC n ← manette n, ou l'autre si échangés
+                    info("Joystick 1", st.pads[usize::from(c.joy_swap)].unwrap_or("(aucune)")),
+                    info("Joystick 2", st.pads[usize::from(!c.joy_swap)].unwrap_or("(aucune)")),
+                    choice("Echanger les joysticks", on_off(c.joy_swap), Act::Choice(Field::JoySwap)),
+                    blank(),
                     retour(),
                 ],
             ),
             Page::Fixed(PageId::Video) => (
                 "Video".into(),
                 String::new(),
-                vec![
-                    choice("Moniteur", if c.monitor == Monitor::Green { "vert" } else { "couleur" }, Act::Choice(Field::Monitor)),
-                    choice("Scanlines", on_off(c.scanlines), Act::Choice(Field::Scanlines)),
-                    choice("Taille de la fenetre", &format!("x{}", c.scale), Act::Choice(Field::Scale)),
-                    choice("Plein ecran (F2)", on_off(c.fullscreen), Act::Choice(Field::Fullscreen)),
-                    blank(),
-                    retour(),
-                ],
+                {
+                    let mut v = vec![
+                        choice("Moniteur", if c.monitor == Monitor::Green { "vert" } else { "couleur" }, Act::Choice(Field::Monitor)),
+                        choice("Scanlines", on_off(c.scanlines), Act::Choice(Field::Scanlines)),
+                    ];
+                    // CD-API-007 : sur le Pi, toujours en plein écran
+                    if !st.fullscreen_only {
+                        v.push(choice("Taille de la fenetre", &format!("x{}", c.scale), Act::Choice(Field::Scale)));
+                        v.push(choice("Plein ecran (F2)", on_off(c.fullscreen), Act::Choice(Field::Fullscreen)));
+                    }
+                    v.extend([blank(), retour()]);
+                    v
+                },
             ),
             Page::Fixed(PageId::Audio) => {
                 let v = c.volume.min(10) as usize;
@@ -737,7 +756,7 @@ impl Menu {
                 ("ROMs d'extension".into(), format!("CPC {}", model_name(c.model)), v)
             }
             Page::Fixed(PageId::Help) => {
-                let mut v: Vec<Item> = HELP.iter().map(|&l| info(l, "")).collect();
+                let mut v: Vec<Item> = HELP.iter().filter(|l| !(st.fullscreen_only && l.starts_with("F2 "))).map(|&l| info(l, "")).collect();
                 v.extend([blank(), retour()]);
                 ("Raccourcis".into(), String::new(), v)
             }
@@ -1115,7 +1134,7 @@ mod tests {
         let v = view(&m, &cfg);
         assert_eq!((v.title.as_str(), v.right.as_str()), ("Rusty CPC", "CPC 6128"));
         let items: Vec<&str> = v.lines.iter().filter(|l| l.style.selectable()).map(|l| l.label.as_str()).collect();
-        assert_eq!(items, ["Reprendre", "Medias", "Machine", "Clavier", "Video", "Audio", "Systeme"]);
+        assert_eq!(items, ["Reprendre", "Medias", "Machine", "Clavier et manettes", "Video", "Audio", "Systeme"]);
         assert!(v.lines[2].sub, "sous-menu : >");
         assert_eq!(value(&v, "A"), "(vide)");
         for (i, page) in [PageId::Media, PageId::Machine, PageId::Keyboard, PageId::Video, PageId::Audio, PageId::System]
@@ -1203,6 +1222,46 @@ mod tests {
         m.open(PageId::System);
         assert!(labels(&m, &cfg).iter().any(|n| n == "Quitter"));
         assert!(!labels(&m, &cfg).iter().any(|n| n == "Eteindre"));
+    }
+
+    /// Vérifie : CD-PAD-005
+    #[test]
+    fn keyboard_page_pads() {
+        let mut cfg = Config::default();
+        let mut m = Menu::new();
+        m.open(PageId::Keyboard);
+        let st = Status { pads: [Some("Manette A"), None], ..Status::new(&cfg) };
+        let v = m.view(&st);
+        assert_eq!(value(&v, "Joystick 1"), "Manette A");
+        assert_eq!(value(&v, "Joystick 2"), "(aucune)");
+        assert!(value(&v, "Echanger les joysticks").contains("non"));
+        // la croix va de « Joystick au clavier » à « Echanger », sans s'arrêter sur les noms
+        let c = press_st(&mut m, &st, &mut fss(), &[Nav::Down, Nav::Down, Nav::Down, Nav::Enter]);
+        let Some(Command::Config(c)) = c else { panic!("{c:?}") };
+        assert!(c.joy_swap);
+        cfg.joy_swap = true;
+        let st = Status { pads: [Some("Manette A"), None], ..Status::new(&cfg) };
+        let v = m.view(&st);
+        assert_eq!((value(&v, "Joystick 1").as_str(), value(&v, "Joystick 2").as_str()), ("(aucune)", "Manette A"), "échangés");
+    }
+
+    /// Vérifie : CD-API-007
+    #[test]
+    fn fullscreen_only_hides_window_settings() {
+        let cfg = Config::default();
+        let mut m = Menu::new();
+        m.open(PageId::Video);
+        let st = Status { fullscreen_only: true, ..Status::new(&cfg) };
+        let pi: Vec<String> = m.view(&st).lines.into_iter().map(|l| l.label).collect();
+        assert!(pi.iter().any(|n| n == "Scanlines"), "{pi:?}");
+        assert!(!pi.iter().any(|n| n.starts_with("Taille") || n.starts_with("Plein")), "{pi:?}");
+        // sur PC : les deux réglages restent
+        assert!(labels(&m, &cfg).iter().any(|n| n.starts_with("Plein ecran")));
+        // aide sans F2 sur le Pi
+        m.open(PageId::Help);
+        let help: Vec<String> = m.view(&st).lines.into_iter().map(|l| l.label).collect();
+        assert!(!help.iter().any(|n| n.starts_with("F2 ")), "{help:?}");
+        assert!(labels(&m, &cfg).iter().any(|n| n.starts_with("F2 ")));
     }
 
     /// Vérifie : CD-MNU-003

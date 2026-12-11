@@ -1,5 +1,5 @@
 # Rusty CPC (CD-PIS-003) : pilotes utiles avant l'émulateur intégrés au noyau,
-# le reste en modules chargés en arrière-plan.
+# le reste en modules, chargés seulement à la demande (Wi-Fi).
 
 # carte SD, système et partition des médias
 CONFIG_MMC=y
@@ -20,6 +20,12 @@ CONFIG_DEVTMPFS_MOUNT=y
 # image et son HDMI, jack du Pi 4
 CONFIG_DRM=y
 CONFIG_DRM_VC4=y
+# bus DDC du HDMI (brcm,bcm2711-hdmi-i2c) : vc4 l'attend pour créer /dev/dri ;
+# sans udev, un module ne serait jamais chargé
+CONFIG_I2C=y
+CONFIG_I2C_BRCMSTB=y
+CONFIG_I2C_BCM2835=y
+CONFIG_DRM_DISPLAY_CONNECTOR=y
 CONFIG_SND=y
 CONFIG_SND_SOC=y
 CONFIG_SND_BCM2835=y
@@ -37,6 +43,17 @@ CONFIG_HID_GENERIC=y
 CONFIG_USB_HID=y
 CONFIG_INPUT_EVDEV=y
 CONFIG_INPUT_JOYDEV=y
+# manettes : sans udev ni chargement des modules (il coupait le son HDMI), leurs
+# pilotes doivent être intégrés. xpad : Xbox et compatibles (Logitech F310 en mode X…)
+CONFIG_INPUT_FF_MEMLESS=y
+CONFIG_JOYSTICK_XPAD=y
+CONFIG_JOYSTICK_XPAD_FF=y
+CONFIG_HID_LOGITECH=y
+CONFIG_HID_MICROSOFT=y
+CONFIG_HID_SONY=y
+CONFIG_LEDS_CLASS_MULTICOLOR=y
+CONFIG_HID_PLAYSTATION=y
+CONFIG_HID_NINTENDO=y
 
 # Pi 5 : puce RP1 (GPIO, USB, Ethernet)
 CONFIG_MFD_RP1=y
@@ -55,3 +72,25 @@ CONFIG_NFS_FS=m
 # CONFIG_FRAMEBUFFER_CONSOLE is not set
 # CONFIG_LOGO is not set
 CONFIG_CONSOLE_LOGLEVEL_QUIET=0
+
+# CD-PIS-003 : noyau allégé. Le firmware lit le noyau à environ 7 Mo/s (24 Mo en 3,5 s) ;
+# chaque Mo retiré avance le démarrage d'environ 0,14 s. Rien de ceci ne sert à l'émulateur.
+# CONFIG_FTRACE is not set
+# CONFIG_KPROBES is not set
+# CONFIG_PROFILING is not set
+# CONFIG_VIRTUALIZATION is not set
+# CONFIG_BPF_SYSCALL is not set
+# CONFIG_KALLSYMS_ALL is not set
+# CONFIG_EXT4_FS is not set
+# CONFIG_F2FS_FS is not set
+# CONFIG_SECURITY is not set
+# CONFIG_AUDIT is not set
+# CONFIG_NETFILTER is not set
+# CONFIG_MD is not set
+# CONFIG_NUMA is not set
+# CONFIG_EFI is not set
+# CONFIG_DEBUG_FS is not set
+# CONFIG_SCHED_DEBUG is not set
+# CONFIG_SLUB_DEBUG is not set
+# CONFIG_BLK_DEV_INITRD is not set
+# CONFIG_SWAP is not set

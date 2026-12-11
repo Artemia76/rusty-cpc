@@ -1,6 +1,6 @@
 //! Vidéo DRM/KMS : deux tampons « dumb » présentés par page flip (CD-PI-002 à CD-PI-005).
 
-use crate::scale::{pick_mode, ModeDesc, Scaler};
+use crate::scale::{mode_list, pick_mode, ModeDesc, Scaler};
 use drm::buffer::{Buffer as _, DrmFourcc};
 use drm::control::{connector, crtc, dumbbuffer::DumbBuffer, framebuffer, Device as ControlDevice, Mode, ModeFlags, ModeTypeFlags, PageFlipFlags};
 use platform_api::{Pixel, Video};
@@ -43,6 +43,8 @@ pub struct DrmVideo {
     pub vsync50: bool,
     /// Mode choisi, pour le journal (ex. « 1280x720@50 »).
     pub mode_name: String,
+    /// Modes proposés par l'écran, pour le journal.
+    pub modes: String,
     saved: Option<crtc::Info>,
 }
 
@@ -73,8 +75,20 @@ fn buffer(card: &Card, w: u32, h: u32) -> std::io::Result<(Buffer, usize)> {
 }
 
 impl DrmVideo {
-    /// Première carte qui a un écran branché. CD-PI-002.
-    pub fn open() -> Result<DrmVideo, String> {
+    /// Première carte qui a un écran branché. Le pilote vc4 peut finir de s'initialiser après le
+    /// lancement de l'émulateur : nouvel essai toutes les 100 ms pendant `wait`. CD-PI-002.
+    pub fn open(wait: std::time::Duration) -> Result<DrmVideo, String> {
+        let deadline = std::time::Instant::now() + wait;
+        loop {
+            match DrmVideo::try_open() {
+                Ok(v) => return Ok(v),
+                Err(e) if std::time::Instant::now() >= deadline => return Err(e),
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            }
+        }
+    }
+
+    fn try_open() -> Result<DrmVideo, String> {
         let mut errors = Vec::new();
         for n in 0..8 {
             let path = format!("/dev/dri/card{n}");
@@ -98,7 +112,8 @@ impl DrmVideo {
             .find(|i| i.state() == connector::State::Connected && !i.modes().is_empty())
             .ok_or("aucun écran branché")?;
         let modes = con.modes();
-        let (i, vsync50) = pick_mode(&modes.iter().map(desc).collect::<Vec<_>>()).ok_or("aucun mode")?;
+        let descs: Vec<_> = modes.iter().map(desc).collect();
+        let (i, vsync50) = pick_mode(&descs).ok_or("aucun mode")?;
         let mode = modes[i];
         // CRTC : celui de l'encodeur en place, sinon le premier possible
         let crtc = con
@@ -127,8 +142,14 @@ impl DrmVideo {
             src: vec![0; SRC_W * SRC_H],
             vsync50,
             mode_name: format!("{w}x{h}@{}", mode.vrefresh()),
+            modes: mode_list(&descs),
             saved,
         })
+    }
+
+    /// Place de l'image du CPC dans l'écran, pour le journal.
+    pub fn image_rect(&self) -> crate::scale::Rect {
+        self.scaler.rect
     }
 
     /// Attend la fin du flip en cours (événement DRM).

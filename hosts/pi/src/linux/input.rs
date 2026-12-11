@@ -1,38 +1,113 @@
 //! Claviers et manettes evdev (CD-PI-008 à CD-PI-010).
 
-use crate::keys::{evdev_to_hid, pad_state, PadInput, BTN_SOUTH, BTN_TRIGGER};
+use crate::keys::{evdev_axis, evdev_role, evdev_to_hid, BTN_SOUTH, BTN_TRIGGER};
+use host_common::pad::{pad_state, PadInput, Slots};
 use evdev::{Device, EventSummary, KeyCode};
 use platform_api::{Input, InputEvent};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver, Sender};
 
-/// Relecture de `/dev/input` toutes les N lectures (une par trame) : branchement à chaud.
-const RESCAN: u32 = 50;
+/// Contrôle de `/dev/input` toutes les 200 ms, dans un fil à part : ouvrir un périphérique peut
+/// prendre des centaines de millisecondes (constaté : 230 à 330 ms au branchement du clavier),
+/// ce qui viderait la file du son et ferait sauter l'image. Le dossier n'est relu que si son
+/// contenu a changé (date de modification).
+const RESCAN: std::time::Duration = std::time::Duration::from_millis(200);
 const ENODEV: i32 = 19;
+
+/// Manette : joystick attribué (aucun au-delà de deux manettes), état et nom.
+struct Pad {
+    slot: Option<u8>,
+    state: u16,
+    name: String,
+}
 
 struct Dev {
     path: PathBuf,
     dev: Device,
-    /// Manette : numéro et état.
-    pad: Option<(u8, u16)>,
+    pad: Option<Pad>,
     /// Course des axes (min, max), par code d'axe.
     abs: Vec<(i32, i32)>,
 }
 
+/// Périphérique ouvert par le fil de balayage, prêt à être lu.
+struct Opened {
+    path: PathBuf,
+    dev: Device,
+    pad: bool,
+    name: String,
+    abs: Vec<(i32, i32)>,
+}
+
 pub struct EvdevInput {
-    dir: PathBuf,
     devs: Vec<Dev>,
     queue: VecDeque<InputEvent>,
     /// Lecture des périphériques à faire au prochain `poll` (une fois par trame).
     refill: bool,
-    reads: u32,
+    /// Périphériques ouverts par le fil de balayage.
+    opened: Receiver<Opened>,
+    /// Périphériques refermés (débranchés), à rouvrir s'ils reviennent.
+    closed: Sender<PathBuf>,
+    /// Joysticks 0 et 1 du CPC. CD-PAD-003.
+    slots: Slots<PathBuf>,
+}
+
+/// Fil de balayage : ouvre les nouveaux claviers et manettes. CD-PI-008.
+fn watch(dir: PathBuf, opened: Sender<Opened>, closed: Receiver<PathBuf>) {
+    let mut known: Vec<PathBuf> = Vec::new();
+    // ni clavier ni manette (CEC, prises HDMI…) : pas rouverts entre deux changements
+    let mut ignored: Vec<PathBuf> = Vec::new();
+    let mut stamp = None;
+    loop {
+        for p in closed.try_iter() {
+            known.retain(|k| *k != p);
+            stamp = None;
+        }
+        let now = std::fs::metadata(&dir).and_then(|m| m.modified()).ok();
+        if now.is_none() || now != stamp {
+            // contenu changé : un nœud peut avoir été réutilisé par un autre périphérique
+            stamp = now;
+            ignored.clear();
+            if let Ok(rd) = std::fs::read_dir(&dir) {
+                let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("event"))).collect();
+                paths.sort();
+                for path in paths {
+                    if known.contains(&path) || ignored.contains(&path) {
+                        continue;
+                    }
+                    let Ok(mut dev) = Device::open(&path) else { continue };
+                    let keys = dev.supported_keys();
+                    let keyboard = keys.is_some_and(|k| k.contains(KeyCode::KEY_A));
+                    let pad = keys.is_some_and(|k| k.contains(KeyCode(BTN_SOUTH)) || k.contains(KeyCode(BTN_TRIGGER)));
+                    if !keyboard && !pad {
+                        ignored.push(path);
+                        continue;
+                    }
+                    if dev.set_nonblocking(true).is_err() {
+                        continue;
+                    }
+                    // exclusivité : la console ne reçoit plus les frappes
+                    let _ = dev.grab();
+                    let abs = dev.get_abs_state().map(|a| a.iter().map(|i| (i.minimum, i.maximum)).collect()).unwrap_or_default();
+                    let name = dev.name().unwrap_or("manette").to_string();
+                    known.push(path.clone());
+                    if opened.send(Opened { path, dev, pad: pad && !keyboard, name, abs }).is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+        std::thread::sleep(RESCAN);
+    }
 }
 
 impl EvdevInput {
     pub fn new(dir: &Path) -> EvdevInput {
-        let mut i = EvdevInput { dir: dir.to_path_buf(), devs: Vec::new(), queue: VecDeque::new(), refill: true, reads: 0 };
-        i.scan();
-        i
+        let (tx_open, opened) = channel();
+        let (closed, rx_closed) = channel();
+        let dir = dir.to_path_buf();
+        std::thread::Builder::new().name("entrees".into()).spawn(move || watch(dir, tx_open, rx_closed)).expect("fil des entrées");
+        EvdevInput { devs: Vec::new(), queue: VecDeque::new(), refill: true, opened, closed, slots: Slots::default() }
     }
 
     /// Nombre de claviers et de manettes ouverts.
@@ -41,57 +116,48 @@ impl EvdevInput {
         (self.devs.len() - pads, pads)
     }
 
-    /// Ouvre les nouveaux claviers et manettes. CD-PI-008.
-    fn scan(&mut self) {
-        let Ok(rd) = std::fs::read_dir(&self.dir) else { return };
-        let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("event"))).collect();
-        paths.sort();
-        for path in paths {
-            if self.devs.iter().any(|d| d.path == path) {
-                continue;
+    /// Reçoit les périphériques ouverts par le fil de balayage ; une manette sans joystick (la
+    /// troisième) en reprend un dès qu'il se libère. CD-PAD-003.
+    fn adopt(&mut self) {
+        while let Ok(o) = self.opened.try_recv() {
+            let pad = o.pad.then_some(Pad { slot: None, state: 0, name: o.name });
+            self.devs.push(Dev { path: o.path, dev: o.dev, pad, abs: o.abs });
+        }
+        for d in &mut self.devs {
+            if let Some(p) = d.pad.as_mut().filter(|p| p.slot.is_none()) {
+                p.slot = self.slots.attach(d.path.clone());
             }
-            let Ok(mut dev) = Device::open(&path) else { continue };
-            let keys = dev.supported_keys();
-            let keyboard = keys.is_some_and(|k| k.contains(KeyCode::KEY_A));
-            let pad = keys.is_some_and(|k| k.contains(KeyCode(BTN_SOUTH)) || k.contains(KeyCode(BTN_TRIGGER)));
-            if !keyboard && !pad {
-                continue;
-            }
-            if dev.set_nonblocking(true).is_err() {
-                continue;
-            }
-            // exclusivité : la console ne reçoit plus les frappes
-            let _ = dev.grab();
-            let pad = (pad && !keyboard).then(|| {
-                let n = self.devs.iter().filter(|d| d.pad.is_some()).count().min(1) as u8;
-                (n, 0u16)
-            });
-            let abs = dev.get_abs_state().map(|a| a.iter().map(|i| (i.minimum, i.maximum)).collect()).unwrap_or_default();
-            self.devs.push(Dev { path, dev, pad, abs });
         }
     }
 
     /// Lit tous les événements en attente.
     fn fill(&mut self) {
-        self.reads += 1;
-        if self.reads.is_multiple_of(RESCAN) {
-            self.scan();
-        }
+        self.adopt();
         let queue = &mut self.queue;
+        let closed = &self.closed;
+        let slots = &mut self.slots;
         self.devs.retain_mut(|d| {
             let events = match d.dev.fetch_events() {
                 Ok(ev) => ev.collect::<Vec<_>>(),
-                Err(e) if e.raw_os_error() == Some(ENODEV) => return false,
+                Err(e) if e.raw_os_error() == Some(ENODEV) => {
+                    let _ = closed.send(d.path.clone());
+                    // manette débranchée : joystick libéré, rien ne reste appuyé
+                    if let Some(n) = slots.detach(&d.path) {
+                        queue.push_back(InputEvent::Joystick { pad: n, state: 0 });
+                    }
+                    return false;
+                }
                 Err(_) => return true,
             };
             for ev in events {
                 match (ev.destructure(), d.pad.as_mut()) {
-                    (EventSummary::Key(_, code, value), Some((n, state))) => {
-                        if value != 2 {
-                            let s = pad_state(*state, PadInput::Button { code: code.0, pressed: value != 0 });
-                            if s != *state {
-                                *state = s;
-                                queue.push_back(InputEvent::Joystick { pad: *n, state: s });
+                    (EventSummary::Key(_, code, value), Some(p)) => {
+                        // 2 : répétition automatique, ignorée
+                        if let (Some(role), Some(n), 0 | 1) = (evdev_role(code.0), p.slot, value) {
+                            let s = pad_state(p.state, PadInput::Button { role, pressed: value == 1 });
+                            if s != p.state {
+                                p.state = s;
+                                queue.push_back(InputEvent::Joystick { pad: n, state: s });
                             }
                         }
                     }
@@ -101,12 +167,14 @@ impl EvdevInput {
                             queue.push_back(if value == 1 { InputEvent::KeyDown(h) } else { InputEvent::KeyUp(h) });
                         }
                     }
-                    (EventSummary::AbsoluteAxis(_, code, value), Some((n, state))) => {
-                        let (min, max) = d.abs.get(code.0 as usize).copied().unwrap_or((-1, 1));
-                        let s = pad_state(*state, PadInput::Axis { code: code.0, value, min, max });
-                        if s != *state {
-                            *state = s;
-                            queue.push_back(InputEvent::Joystick { pad: *n, state: s });
+                    (EventSummary::AbsoluteAxis(_, code, value), Some(p)) => {
+                        if let (Some(vertical), Some(n)) = (evdev_axis(code.0), p.slot) {
+                            let (min, max) = d.abs.get(code.0 as usize).copied().unwrap_or((-1, 1));
+                            let s = pad_state(p.state, PadInput::Axis { vertical, value, min, max });
+                            if s != p.state {
+                                p.state = s;
+                                queue.push_back(InputEvent::Joystick { pad: n, state: s });
+                            }
                         }
                     }
                     _ => {}
@@ -128,5 +196,16 @@ impl Input for EvdevInput {
             self.refill = true;
         }
         ev
+    }
+
+    /// CD-API-008 : nom de la manette de chaque joystick.
+    fn pad_names(&self) -> [Option<String>; 2] {
+        let mut names = [None, None];
+        for p in self.devs.iter().filter_map(|d| d.pad.as_ref()) {
+            if let Some(n) = p.slot {
+                names[n as usize] = Some(p.name.clone());
+            }
+        }
+        names
     }
 }

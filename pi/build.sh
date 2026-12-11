@@ -20,5 +20,10 @@ fi
 if [ ! -f "$OUT/.config" ] || [ "$PI_DIR/configs/rusty_cpc_pi_defconfig" -nt "$OUT/.config" ]; then
 	make -C "$BR" O="$OUT" BR2_EXTERNAL="$PI_DIR" rusty_cpc_pi_defconfig
 fi
+# Le paquet rusty-cpc (SITE_METHOD local) n'est recopié qu'une fois par Buildroot : pour une
+# construction complète, ses étapes sont relancées (cargo ne recompile que ce qui a changé).
+if [ $# -eq 0 ]; then
+	rm -f "$OUT"/build/rusty-cpc-local/.stamp_*
+fi
 make -C "$BR" O="$OUT" "$@"
 ls -l "$OUT"/images/*.img.xz 2>/dev/null || true

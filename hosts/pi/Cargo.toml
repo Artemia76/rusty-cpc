@@ -20,3 +20,5 @@ font8x8 = { version = "0.3", default-features = false }
 drm = "0.15"
 alsa = "0.12"
 evdev = "0.13"
+# journal du firmware lu par /dev/mem (fwlog, CD-PIS-010)
+libc = "0.2"
