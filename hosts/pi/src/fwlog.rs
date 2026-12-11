@@ -11,7 +11,7 @@ fn word(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
 }
 
-/// Messages (temps en ms, texte) du journal dont la table est à `toc`, lus par `read(adresse, longueur)`.
+/// Messages (temps en µs depuis le départ du VideoCore, texte) du journal dont la table est à `toc`, lus par `read(adresse, longueur)`.
 pub fn messages(read: &dyn Fn(u32, usize) -> Option<Vec<u8>>, toc: u32) -> Result<Vec<(u32, String)>, String> {
     let t = read(toc, TOC_LEN).ok_or("table illisible")?;
     if word(&t, 0) != Some(LOG_ID) {

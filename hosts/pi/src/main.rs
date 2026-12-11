@@ -159,10 +159,10 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
             eprintln!("{m}");
         }
         bootlog(&opt.media, "première trame");
-        // CD-PIS-010 : avec bootlog, étapes du firmware avant le noyau (temps en ms depuis son départ)
+        // CD-PIS-010 : avec bootlog, étapes du firmware avant le noyau (en ms.µs depuis la mise sous tension)
         if opt.media.join("bootlog").is_file() {
             match rusty_cpc_pi::linux::firmware_log() {
-                Ok(msgs) => msgs.iter().for_each(|(t, m)| eprintln!("firmware {:3}.{:03} : {m}", t / 1000, t % 1000)),
+                Ok(msgs) => msgs.iter().for_each(|(t, m)| eprintln!("firmware {:5}.{:03} ms : {m}", t / 1000, t % 1000)),
                 Err(e) => eprintln!("journal du firmware : {e}"),
             }
         }

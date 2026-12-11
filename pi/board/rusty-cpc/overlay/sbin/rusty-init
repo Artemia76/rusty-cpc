@@ -126,6 +126,10 @@ journal() {
 		cat /run/asound.conf
 		echo "--- noyau : HDMI, son, DMA"
 		dmesg | grep -iE 'hdmi|snd|audio|dma|vc4|asoc'
+		echo "--- chargeur de l'EEPROM (chosen/bootloader, octets en hexadécimal)"
+		for f in /proc/device-tree/chosen/bootloader/*; do
+			echo "$(basename "$f") : $(hexdump -v -e '/1 "%02x"' "$f")"
+		done
 	} > "$MEDIA/journal.txt" 2>&1
 }
 

@@ -2,6 +2,10 @@
 # Le même noyau (bcm2711, pages de 4 Ko) démarre le Pi 4 et le Pi 5.
 kernel=Image
 arm_64bit=1
+# Pi 4 : noyau compressé, que le firmware décompresse (lecture de la carte bien plus lente)
+[pi4]
+kernel=Image.gz
+[all]
 
 # démarrage court, sans écran arc-en-ciel ni avertissements
 boot_delay=0
