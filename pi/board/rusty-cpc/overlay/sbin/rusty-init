@@ -64,11 +64,24 @@ agrandir() {
 [ -f "$MEDIA/.agrandir" ] && agrandir
 touch "$MEDIA/.en-service"
 
-# CD-PI-006 : sortie son, HDMI par défaut, jack du Pi 4 si [audio] output=jack
-carte="hdmi:CARD=vc4hdmi0,DEV=0"
+# CD-PI-006 : sortie son, HDMI par défaut, jack du Pi 4 si [audio] output=jack.
+# Le son suit l'écran : l'émulateur prend le premier port HDMI branché (HDMI-A-1, sinon
+# HDMI-A-2), dont la carte son est vc4hdmi0 ou vc4hdmi1. Le pilote vc4 peut ne pas encore
+# avoir créé ses connecteurs : attente de 3 s au plus.
+port=0
+n=0
+while ! ls /sys/class/drm/card*-HDMI-A-1/status > /dev/null 2>&1 && [ $n -lt 30 ]; do
+	sleep 0.1
+	n=$((n + 1))
+done
+if ! grep -qs '^connected' /sys/class/drm/card*-HDMI-A-1/status && grep -qs '^connected' /sys/class/drm/card*-HDMI-A-2/status; then
+	port=1
+fi
+carte="hdmi:CARD=vc4hdmi$port,DEV=0"
 if grep -qi '^ *output *= *jack' "$MEDIA/config.ini" 2>/dev/null; then
 	carte="plughw:CARD=Headphones,DEV=0"
 fi
+log "son : $carte"
 printf 'pcm.!default {\n\ttype plug\n\tslave.pcm "%s"\n}\nctl.!default {\n\ttype hw\n\tcard 0\n}\n' "$carte" > /run/asound.conf
 
 # CD-PIS-006, CD-PIS-008 : réseau en arrière-plan, après le lancement de l'émulateur
@@ -105,8 +118,21 @@ reseau() {
 }
 reseau &
 
+# CD-PIS-010 : avec bootlog, journal de l'émulateur et cartes son dans journal.txt
+journal() {
+	[ -f "$MEDIA/bootlog" ] || return 0
+	{
+		cat /tmp/rusty-cpc-pi.log
+		echo "--- cartes son"
+		cat /proc/asound/cards
+		echo "--- /run/asound.conf"
+		cat /run/asound.conf
+	} > "$MEDIA/journal.txt" 2>&1
+}
+
 arret() {
 	log "arrêt ($1)"
+	journal
 	rm -f "$MEDIA/.en-service"
 	sync
 	umount "$MEDIA"
