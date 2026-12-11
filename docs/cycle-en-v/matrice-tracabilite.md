@@ -19,7 +19,7 @@ Exigence → spécification → conception → tests. Mise à jour à chaque pha
 | EX-HYP-008 Médias en ZIP | SP-HYP-008 | CD-FMT-050 à 053, CD-VFS-004, CD-VFS-005 | `zip::*`, `vfs_zip_*` | INT-018 | REC-HYP-008 ⬜ | 🟡 codé et testé ; essai interactif à faire |
 | EX-HYP-003/007 Retourner la disquette | SP-HYP-003, SP-HYP-007 | CD-VFS-006, CD-SES-008, CD-HOT-013 | `disk_sides` | INT-019 | REC-HYP-009 ⬜ | 🟡 codé et testé ; essai interactif à faire |
 | EX-HYP-003 Médias vierges et enregistrement cassette, menu F12 | SP-HYP-003, SP-MED-002 | CD-MNU-001 à 006, CD-UI-002, CD-SES-010, CD-SES-011, CD-TAP-006, CD-FMT-017 | `records_written_levels`, `write_roundtrip`, `new_media_dialog`, `drive_page`, `line_layout` | INT-022 ✅, INT-023 ✅, SYS-MED-006 ✅ | REC-HYP-010 ✅ | ✅ vérifié |
-| EX-HYP-009 Manettes USB | SP-HYP-009 | CD-API-008, CD-KBD-006, CD-PAD-001 à 005, CD-DSK-020, CD-PI-010 | `pad_state_roles`, `slots_assign_and_free`, `sdl_role`, `evdev_role`, `joystick_mapping`, `keyboard_page_pads` | INT-024 | REC-HYP-011 ⬜ | ⬜ en cours |
+| EX-HYP-009 Manettes USB | SP-HYP-009 | CD-API-008, CD-KBD-006, CD-PAD-001 à 005, CD-DSK-020, CD-PI-010 | `pad_state_roles`, `slots_assign_and_free`, `sdl_roles`, `evdev_roles`, `joystick_mapping`, `keyboard_page_pads` | INT-024 | REC-HYP-011 ⬜ | ⬜ en cours |
 | EX-PLT-001 à 005, EX-PLT-007, EX-PLT-008 Pi | SP-PI-001 à 008, SP-PI-010 | CD-HCO-001 à 004, CD-PI-001 à 011, CD-API-006, CD-PIS-001 à 011 | `atomic_write`, `pacer::*`, `pick_mode`, `fit`, `blit`, `evdev_to_hid`, `pad_state`, `exit_code` | INT-021 | REC-PLT-001 à 008 ⬜ | ⬜ phase 7 |
 | EX-NET-004/005 Wi-Fi, DHCP | SP-PI-009 | CD-PIS-006, CD-PIS-008 | | | REC-NET-004 ⬜ | ⬜ phase 7 |
 | EX-NET-001 à 003, EX-NET-006/007 Fichiers, interface web | | | | | | ⬜ phase 10 |
