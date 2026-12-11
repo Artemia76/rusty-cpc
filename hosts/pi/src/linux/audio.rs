@@ -2,6 +2,7 @@
 
 use alsa::pcm::{Access, Format, HwParams, PCM};
 use alsa::{Direction, ValueOr};
+use crate::dither::Dither;
 use platform_api::Audio;
 
 /// Fréquence demandée : celle de l'HDMI.
@@ -13,7 +14,7 @@ const EAGAIN: i32 = 11;
 
 /// Sortie ALSA, ou sortie muette si aucune carte son ne s'ouvre.
 pub enum PiAudio {
-    Alsa { pcm: PCM, rate: u32, stats: Stats },
+    Alsa { pcm: PCM, rate: u32, stats: Stats, dither: Dither },
     /// Sans carte son : file constante à la réserve visée, pour que la session n'émule pas en rafale.
     Silent,
 }
@@ -61,7 +62,7 @@ fn open_alsa(device: &str) -> alsa::Result<(PCM, u32)> {
 impl PiAudio {
     pub fn open(device: &str) -> (PiAudio, Option<String>) {
         match open_alsa(device) {
-            Ok((pcm, rate)) => (PiAudio::Alsa { pcm, rate, stats: Stats::default() }, None),
+            Ok((pcm, rate)) => (PiAudio::Alsa { pcm, rate, stats: Stats::default(), dither: Dither::default() }, None),
             Err(e) => (PiAudio::Silent, Some(format!("son indisponible ({device} : {e})"))),
         }
     }
@@ -107,11 +108,12 @@ impl Audio for PiAudio {
     }
 
     fn push(&mut self, frames: &[[i16; 2]]) -> usize {
-        let PiAudio::Alsa { pcm, stats, .. } = self else { return frames.len() };
+        let PiAudio::Alsa { pcm, stats, dither, .. } = self else { return frames.len() };
         stats.calls += 1;
         stats.offered += frames.len() as u64;
-        // SAFETY : [[i16; 2]] et [i16] ont la même représentation
-        let flat = unsafe { std::slice::from_raw_parts(frames.as_ptr() as *const i16, frames.len() * 2) };
+        // CD-PI-006 : jamais de silence numérique parfait
+        let noisy = dither.apply(frames);
+        let flat = noisy.as_slice();
         let io = match pcm.io_i16() {
             Ok(io) => io,
             Err(e) => {

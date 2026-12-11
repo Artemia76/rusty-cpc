@@ -4,6 +4,7 @@
 //! Les modules `scale`, `keys` et `run` sont purs et testés partout ; les pilotes (`linux`) ne se
 //! compilent que sous Linux.
 
+pub mod dither;
 pub mod keys;
 pub mod run;
 pub mod scale;
