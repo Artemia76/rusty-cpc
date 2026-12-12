@@ -163,7 +163,8 @@ impl Audio for DesktopAudio {
 }
 
 struct DesktopInput {
-    queue: VecDeque<InputEvent>,
+    /// événements et leur heure d'arrivée (CD-DSK-021)
+    queue: VecDeque<(InputEvent, u64)>,
     layout: Option<&'static str>,
     num_lock: Option<bool>,
     /// manettes (CD-DSK-020) ; absentes si SDL n'a pas pu ouvrir leur sous-système
@@ -171,7 +172,10 @@ struct DesktopInput {
 }
 impl Input for DesktopInput {
     fn poll(&mut self) -> Option<InputEvent> {
-        self.queue.pop_front()
+        self.queue.pop_front().map(|(e, _)| e)
+    }
+    fn poll_timed(&mut self) -> Option<(InputEvent, Option<u64>)> {
+        self.queue.pop_front().map(|(e, t)| (e, Some(t)))
     }
     fn host_layout(&self) -> Option<&'static str> {
         self.layout
@@ -442,12 +446,15 @@ fn run() -> Result<(), String> {
     let headless = opt.frames.is_some();
     let mut frame: u64 = 0;
     let mut pacer = Pacer::new(Instant::now());
+    // événements reçus pendant l'attente entre deux trames, avec leur heure (CD-DSK-021)
+    let mut arrived: Vec<(Event, u64)> = Vec::new();
 
     loop {
-        for e in events.poll_iter() {
+        arrived.extend(events.poll_iter().map(|e| (e, p.clock.micros())));
+        for (e, time) in arrived.drain(..) {
             // CD-DSK-020 : manettes
             if let Some(ev) = p.input.pads.as_mut().and_then(|pads| pads.event(&e)) {
-                p.input.queue.push_back(ev);
+                p.input.queue.push_back((ev, time));
                 continue;
             }
             let ev = match e {
@@ -471,7 +478,7 @@ fn run() -> Result<(), String> {
                 }
                 _ => None,
             };
-            p.input.queue.extend(ev);
+            p.input.queue.extend(ev.map(|ev| (ev, time)));
         }
         // CD-API-004 : état de Verr Num tel que le voit SDL
         p.input.num_lock = Some(sdl.keyboard().mod_state().contains(sdl2::keyboard::Mod::NUMMOD));
@@ -507,7 +514,20 @@ fn run() -> Result<(), String> {
         // CD-DSK-004 : cadence de 50 Hz à l'horloge de l'hôte ; son en manque : rattrapage
         if !headless {
             let wait = pacer.next(Instant::now(), s.audio_low(&mut p));
-            std::thread::sleep(wait);
+            let end = Instant::now() + wait;
+            // CD-DSK-021 : l'attente se fait sur la file de SDL, chaque événement est daté à son
+            // arrivée ; la dernière milliseconde, trop courte pour SDL, est dormie
+            loop {
+                let left = end.saturating_duration_since(Instant::now());
+                let ms = left.as_millis() as u32;
+                if ms < 2 {
+                    std::thread::sleep(left);
+                    break;
+                }
+                if let Some(e) = events.wait_event_timeout(ms - 1) {
+                    arrived.push((e, p.clock.micros()));
+                }
+            }
         }
     }
 
