@@ -27,6 +27,8 @@ pub const FB_H: usize = 280;
 const H_OFFSET: u32 = 14;
 const V_OFFSET: u32 = 32;
 const MAX_LINES: u32 = 320;
+/// Durée maximale d'une trame sans VSYNC (µs). CD-MAC-006.
+pub const FRAME_LIMIT: u64 = 40_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Model {
@@ -594,11 +596,21 @@ impl Machine {
 
     /// Exécute jusqu'à la fin de la trame. CD-MAC-006.
     pub fn run_frame(&mut self) {
+        self.start_frame();
+        self.run_until(self.hw.us + FRAME_LIMIT);
+    }
+
+    /// Nouvelle trame, à exécuter par morceaux avec `run_until`. CD-MAC-006.
+    pub fn start_frame(&mut self) {
         self.hw.frame_done = false;
-        let limit = self.hw.us + 40_000;
-        while !self.hw.frame_done && self.hw.us < limit {
+    }
+
+    /// Exécute jusqu'à l'instant `us` (horloge `hw.us`) ou la fin de la trame ; vrai si elle est finie.
+    pub fn run_until(&mut self, us: u64) -> bool {
+        while !self.hw.frame_done && self.hw.us < us {
             self.step();
         }
+        self.hw.frame_done
     }
 
     /// API clavier. CD-MAC-009.

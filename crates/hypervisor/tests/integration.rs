@@ -770,3 +770,66 @@ fn int_024_gamepad_menu_and_swap() {
     let kb = s.machine.hw.kb.0;
     assert_eq!((kb[5] & 0x80, kb[6] & 1), (0x80, 1), "tout relâché");
 }
+
+/// INT-025 (CD-SES-014, CD-API-009) — une touche arrive au CPC à l'instant où elle a été pressée dans la trame ; le joystick
+/// et les événements sans date, dès le début.
+#[test]
+fn int_025_dated_keys() {
+    use platform_api::{Clock, InputEvent::{KeyDown, KeyUp}};
+    const FRAME: u64 = 19_968;
+    let (mut p, _) = platform();
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+    let mut t = 1_000_000;
+    let mut frame = |s: &mut Session, p: &mut FakePlatform| {
+        t += FRAME;
+        p.clock.sleep_until(t);
+        frames(s, p, 1);
+        t
+    };
+    for _ in 0..60 {
+        frame(&mut s, &mut p);
+    }
+    // programme : chronomètre, en tours de boucle, l'arrivée d'Espace (ligne 5) après la VSYNC
+    #[rustfmt::skip]
+    let prog = [
+        0xF3, 0x01, 0x0E, 0xF4, 0xED, 0x49,             // di ; port A = 14 (registre du clavier)
+        0x01, 0xC0, 0xF6, 0xED, 0x49,                   // sélection du registre
+        0x01, 0x00, 0xF6, 0xED, 0x49,
+        0x01, 0x92, 0xF7, 0xED, 0x49,                   // port A en entrée
+        0x01, 0x45, 0xF6, 0xED, 0x49,                   // lecture, ligne 5
+        0x06, 0xF5, 0xED, 0x78, 0x1F, 0x38, 0xFB,       // VSYNC basse
+        0x06, 0xF5, 0xED, 0x78, 0x1F, 0x30, 0xFB,       // front montant
+        0x21, 0x00, 0x00,                               // ld hl,0
+        0x06, 0xF4, 0xED, 0x78, 0xE6, 0x80, 0x28, 0x06, // Espace ? -> fin
+        0x23, 0x7C, 0xFE, 0x30, 0x38, 0xF2,             // inc hl, boucle tant que h < &30
+        0x22, 0x00, 0x90, 0x18, 0xFE,                   // ld (&9000),hl ; jr $
+    ];
+    let mut measure = |ev: InputEvent, after: Option<u64>| {
+        s.machine.hw.mem.ram_mut()[0x8000..0x8000 + prog.len()].copy_from_slice(&prog);
+        s.machine.hw.mem.ram_mut()[0x9001] = 0xFF;
+        s.machine.cpu.pc = 0x8000;
+        s.machine.cpu.halted = false;
+        let t = frame(&mut s, &mut p);
+        match after {
+            Some(a) => p.input.3.push_back((ev, t + a)),
+            None => p.input.0.push_back(ev),
+        }
+        for _ in 0..30 {
+            frame(&mut s, &mut p);
+        }
+        let ram = s.machine.hw.mem.ram_mut();
+        let n = u16::from_le_bytes([ram[0x9000], ram[0x9001]]);
+        if let KeyDown(h) = ev {
+            p.input.0.push_back(KeyUp(h));
+        }
+        frame(&mut s, &mut p);
+        frame(&mut s, &mut p);
+        n
+    };
+    let space = KeyDown(0x2C);
+    let now = measure(space, None);
+    let (early, mid, late) = (measure(space, Some(2_000)), measure(space, Some(9_000)), measure(space, Some(16_000)));
+    assert!(now < early && early < mid && mid < late, "{now} {early} {mid} {late}");
+    let (d1, d2) = ((mid - early) as i32, (late - mid) as i32);
+    assert!(d1 > 100 && (d1 - d2).abs() <= 3, "7 ms d'écart à chaque fois : {d1} et {d2} tours");
+}

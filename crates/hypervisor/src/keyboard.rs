@@ -3,6 +3,7 @@
 
 use crate::config::{KbMode, Layout};
 use crate::keymap::positional;
+use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 use cpc_core::keys::{char_to_key, CLR, COPY, CUR_DOWN, CUR_LEFT, CUR_RIGHT, CUR_UP, SHIFT};
 use platform_api::{InputEvent, PAD_SELECT};
@@ -238,6 +239,18 @@ pub fn host_char(layout: Layout, hid: u8, shift: bool, altgr: bool) -> Option<ch
 /// Touche CPC (ligne, bit) et SHIFT imposé (mode symbolique, opérateurs du pavé).
 type Mapping = ((u8, u8), Option<bool>);
 
+/// Durée minimale (µs) d'un appui, et avance du SHIFT imposé sur sa touche : un peu plus d'une
+/// trame, pour que le firmware (une lecture par trame) les voie toujours. CD-KBD-004, CD-KBD-007.
+pub const HOLD_US: u64 = 20_968;
+
+/// Événement à appliquer à un instant de l'horloge du clavier. CD-KBD-011.
+#[derive(Clone, Copy, Debug)]
+struct Pending {
+    at: u64,
+    ev: InputEvent,
+    num_lock: Option<bool>,
+}
+
 /// Touche CPC tenue pour une touche de l'hôte.
 #[derive(Clone, Copy, Debug)]
 struct Held {
@@ -245,8 +258,10 @@ struct Held {
     key: (u8, u8),
     /// SHIFT du CPC imposé tant que la touche est tenue (mode symbolique).
     shift: Option<bool>,
-    /// Touche retenue une trame, le temps que le firmware voie le nouveau SHIFT. CD-KBD-004.
-    wait: bool,
+    /// Début de l'appui ; retardé de `HOLD_US` si SHIFT change, le temps que le firmware le voie. CD-KBD-004.
+    from: u64,
+    /// Fin de l'appui, une fois la touche relâchée. CD-KBD-007.
+    until: Option<u64>,
 }
 
 /// État du clavier et des joysticks du CPC vu depuis l'hôte.
@@ -256,9 +271,11 @@ pub struct Keyboard {
     pub joy_keys: bool,
     tables: Option<RomTables>,
     held: Vec<Held>,
-    /// Touches relâchées depuis la dernière trame : appuyées une trame. CD-KBD-007.
-    latched: Vec<Held>,
-    /// SHIFT du CPC appliqué à la trame précédente.
+    /// Horloge du clavier : µs émulées depuis le début de la session.
+    pub now: u64,
+    /// Événements datés pas encore arrivés, dans l'ordre. CD-KBD-011.
+    pending: VecDeque<Pending>,
+    /// Dernier état de SHIFT appliqué au CPC.
     last_shift: bool,
     host_shift: u8,
     altgr: bool,
@@ -279,7 +296,8 @@ impl Keyboard {
             joy_keys,
             tables: None,
             held: Vec::new(),
-            latched: Vec::new(),
+            now: 0,
+            pending: VecDeque::new(),
             last_shift: false,
             host_shift: 0,
             altgr: false,
@@ -302,12 +320,30 @@ impl Keyboard {
     /// Tout relâcher (pause, changement de machine).
     pub fn release_all(&mut self) {
         self.held.clear();
-        self.latched.clear();
+        self.pending.clear();
         self.host_shift = 0;
         self.altgr = false;
         self.pads = [0; 2];
         self.pad_space = [false; 2];
         self.joy_from_keys = 0;
+    }
+
+    /// La touche commande le joystick (appliquée sans attendre, comme les manettes).
+    pub fn is_joy(&self, hid: u8) -> bool {
+        self.joy_bit(hid).is_some()
+    }
+
+    /// Événement à appliquer `offset` µs après `now`, avec l'état de Verr Num de l'hôte s'il est
+    /// connu. CD-KBD-011.
+    pub fn schedule(&mut self, ev: InputEvent, offset: u64, num_lock: Option<bool>) {
+        let last = self.pending.back().map_or(0, |p| p.at);
+        self.pending.push_back(Pending { at: (self.now + offset).max(last), ev, num_lock });
+    }
+
+    /// Prochain instant, après `now`, où la matrice peut changer.
+    pub fn next_change(&self) -> Option<u64> {
+        let keys = self.held.iter().flat_map(|h| [Some(h.from), h.until]).flatten();
+        keys.chain(self.pending.front().map(|p| p.at)).filter(|&t| t > self.now).min()
     }
 
     fn joy_bit(&self, hid: u8) -> Option<u8> {
@@ -373,6 +409,7 @@ impl Keyboard {
         .map(|k| (k, None)))
     }
 
+    /// Applique un événement à l'instant `now`.
     pub fn event(&mut self, ev: InputEvent) {
         match ev {
             InputEvent::KeyDown(hid) => {
@@ -380,7 +417,7 @@ impl Keyboard {
                     self.joy_from_keys |= b;
                     return;
                 }
-                if self.held.iter().any(|h| h.hid == hid) {
+                if self.held.iter().any(|h| h.hid == hid && h.until.is_none()) {
                     return;
                 }
                 if hid == HID_NUM_LOCK {
@@ -406,8 +443,8 @@ impl Keyboard {
                     }
                 };
                 if let Some((key, shift)) = mapped {
-                    let wait = shift.is_some_and(|s| s != self.last_shift);
-                    self.held.push(Held { hid, key, shift, wait });
+                    let wait = if shift.is_some_and(|s| s != self.last_shift) { HOLD_US } else { 0 };
+                    self.held.push(Held { hid, key, shift, from: self.now + wait, until: None });
                 }
             }
             InputEvent::KeyUp(hid) => {
@@ -420,8 +457,9 @@ impl Keyboard {
                     HID_ALTGR => self.altgr = false,
                     _ => {}
                 }
-                if let Some(i) = self.held.iter().position(|h| h.hid == hid) {
-                    self.latched.push(self.held.remove(i));
+                let now = self.now;
+                if let Some(h) = self.held.iter_mut().find(|h| h.hid == hid && h.until.is_none()) {
+                    h.until = Some(now.max(h.from + HOLD_US));
                 }
             }
             InputEvent::Joystick { pad, state } => {
@@ -434,16 +472,27 @@ impl Keyboard {
         }
     }
 
-    /// Matrice à appliquer pour la trame (bit à 1 = touche appuyée). CD-KBD-004, 006, 007.
+    /// Applique les événements arrivés, puis donne la matrice à l'instant `now` (bit à 1 = touche
+    /// appuyée). CD-KBD-004, 006, 007, 011.
     pub fn matrix(&mut self) -> [u8; 10] {
+        while let Some(p) = self.pending.pop_front_if(|p| p.at <= self.now) {
+            if let Some(n) = p.num_lock {
+                self.num_lock = n;
+            }
+            self.event(p.ev);
+            if let Some(n) = p.num_lock {
+                self.num_lock = n;
+            }
+        }
+        let now = self.now;
+        self.held.retain(|h| h.until.is_none_or(|u| u > now));
         let mut m = [0u8; 10];
-        let all = || self.held.iter().chain(self.latched.iter());
-        for h in all().filter(|h| !h.wait) {
+        for h in self.held.iter().filter(|h| h.from <= now) {
             m[h.key.0 as usize] |= 1 << h.key.1;
         }
         // SHIFT imposé par la dernière touche qui en demande un (les deux modes, CD-KBD-008),
         // sinon SHIFT de l'hôte en mode symbolique.
-        let forced = all().rev().find_map(|h| h.shift);
+        let forced = self.held.iter().rev().find_map(|h| h.shift);
         let shift = match (forced, self.mode) {
             (Some(s), _) => Some(s),
             (None, KbMode::Symbolic) => Some(self.host_shift != 0),
@@ -462,12 +511,6 @@ impl Keyboard {
             m[5] |= 0x80;
         }
         self.last_shift = m[SHIFT.0 as usize] & (1 << SHIFT.1) != 0;
-        // Les touches retenues seront appuyées à la trame suivante ; les touches relâchées
-        // ont été vues une trame : on les oublie.
-        self.latched.retain(|h| h.wait);
-        for h in self.held.iter_mut().chain(self.latched.iter_mut()) {
-            h.wait = false;
-        }
         m
     }
 }
@@ -565,6 +608,52 @@ mod tests {
         assert_eq!(host_char(Layout::Us, 0x28, false, false), None, "Entrée n'est pas un caractère");
     }
 
+    impl Keyboard {
+        /// Matrice vue par une lecture du firmware, puis avance d'une trame (un peu plus que `HOLD_US`).
+        fn frame(&mut self) -> [u8; 10] {
+            let m = self.matrix();
+            self.now += 21_000;
+            m
+        }
+    }
+
+    /// Vérifie : CD-KBD-011, CD-KBD-007
+    #[test]
+    fn dated_events() {
+        const A: (u8, u8) = (8, 5);
+        let mut kb = Keyboard::new(Layout::Us, KbMode::Positional, false);
+        kb.now = 1_000_000;
+        // appui à +7 ms, relâché à +15 ms : tenu au moins HOLD_US
+        kb.schedule(InputEvent::KeyDown(0x04), 7_000, None);
+        kb.schedule(InputEvent::KeyUp(0x04), 15_000, None);
+        assert!(!pressed(&kb.matrix(), A));
+        assert_eq!(kb.next_change(), Some(1_007_000));
+        kb.now = 1_006_999;
+        assert!(!pressed(&kb.matrix(), A), "pas avant son instant");
+        kb.now = 1_007_000;
+        assert!(pressed(&kb.matrix(), A));
+        assert_eq!(kb.next_change(), Some(1_015_000));
+        kb.now = 1_015_000;
+        assert!(pressed(&kb.matrix(), A));
+        assert_eq!(kb.next_change(), Some(1_007_000 + HOLD_US));
+        kb.now = 1_007_000 + HOLD_US;
+        assert!(!pressed(&kb.matrix(), A));
+        assert_eq!(kb.next_change(), None);
+        // appui long : relâché à l'instant même
+        kb.schedule(InputEvent::KeyDown(0x04), 0, None);
+        kb.matrix();
+        kb.now += 100_000;
+        kb.schedule(InputEvent::KeyUp(0x04), 500, None);
+        assert!(pressed(&kb.matrix(), A));
+        kb.now += 500;
+        assert!(!pressed(&kb.matrix(), A));
+        // tout relâcher oublie aussi les événements en attente
+        kb.schedule(InputEvent::KeyDown(0x04), 500, None);
+        kb.release_all();
+        kb.now += 1_000;
+        assert_eq!((kb.matrix(), kb.next_change()), ([0; 10], None));
+    }
+
     fn pressed(m: &[u8; 10], k: (u8, u8)) -> bool {
         m[k.0 as usize] & (1 << k.1) != 0
     }
@@ -577,28 +666,28 @@ mod tests {
         // AZERTY : Maj + touche « = » donne « + », SHIFT du CPC appuyé avec la touche ; du CPC
         kb.event(InputEvent::KeyDown(HID_LSHIFT));
         kb.event(InputEvent::KeyDown(0x2E));
-        kb.matrix(); // SHIFT d'abord (CD-KBD-004)
-        let m = kb.matrix();
+        kb.frame(); // SHIFT d'abord (CD-KBD-004)
+        let m = kb.frame();
         let (l, b, s) = char_to_key('+').unwrap();
         assert!(pressed(&m, (l, b)) && s && pressed(&m, SHIFT));
         kb.event(InputEvent::KeyUp(0x2E));
         kb.event(InputEvent::KeyUp(HID_LSHIFT));
-        kb.matrix();
+        kb.frame();
         // AZERTY : Maj + « & » donne « 1 » : la touche 1 du CPC sans SHIFT
         kb.event(InputEvent::KeyDown(HID_LSHIFT));
         kb.event(InputEvent::KeyDown(0x1E));
-        kb.matrix();
-        let m = kb.matrix();
+        kb.frame();
+        let m = kb.frame();
         assert!(pressed(&m, (8, 0)) && !pressed(&m, SHIFT), "SHIFT de l'hôte masqué");
         kb.event(InputEvent::KeyUp(0x1E));
-        kb.matrix();
-        assert!(pressed(&kb.matrix(), SHIFT), "état réel rétabli");
+        kb.frame();
+        assert!(pressed(&kb.frame(), SHIFT), "état réel rétabli");
         kb.event(InputEvent::KeyUp(HID_LSHIFT));
         // Touches sans caractère : positionnelles ; caractère absent : rien
         kb.event(InputEvent::KeyDown(0x28));
         kb.event(InputEvent::KeyDown(0xE0));
         kb.event(InputEvent::KeyDown(0x1F)); // é : absent de la ROM anglaise
-        let m = kb.matrix();
+        let m = kb.frame();
         assert!(pressed(&m, RETURN) && pressed(&m, CONTROL));
         assert_eq!(m.iter().map(|x| x.count_ones()).sum::<u32>(), 2);
     }
@@ -609,27 +698,27 @@ mod tests {
         let mut kb = Keyboard::new(Layout::Fr, KbMode::Symbolic, false);
         kb.set_rom(&english_rom());
         kb.event(InputEvent::KeyDown(HID_LSHIFT));
-        assert!(pressed(&kb.matrix(), SHIFT));
+        assert!(pressed(&kb.frame(), SHIFT));
         // Maj + « ; » de l'AZERTY = « . » : SHIFT relâché d'abord, la touche ensuite
         kb.event(InputEvent::KeyDown(0x36));
-        let m = kb.matrix();
+        let m = kb.frame();
         assert!(!pressed(&m, SHIFT) && !pressed(&m, (3, 7)), "trame 1 : SHIFT seul relâché");
-        let m = kb.matrix();
+        let m = kb.frame();
         assert!(!pressed(&m, SHIFT) && pressed(&m, (3, 7)), "trame 2 : « . »");
         // Appui bref (relâché avant la trame) : la touche est quand même vue
         kb.event(InputEvent::KeyUp(0x36));
-        kb.matrix();
-        assert!(pressed(&kb.matrix(), SHIFT));
+        kb.frame();
+        assert!(pressed(&kb.frame(), SHIFT));
         kb.event(InputEvent::KeyDown(0x37));
         kb.event(InputEvent::KeyUp(0x37));
-        let m = kb.matrix();
+        let m = kb.frame();
         assert!(!pressed(&m, SHIFT) && !pressed(&m, (3, 6)));
-        let m = kb.matrix();
+        let m = kb.frame();
         assert!(!pressed(&m, SHIFT) && pressed(&m, (3, 6)), "« / » appuyé une trame");
-        assert!(!pressed(&kb.matrix(), (3, 6)));
+        assert!(!pressed(&kb.frame(), (3, 6)));
         // Même état de SHIFT : pas d'attente
         kb.event(InputEvent::KeyDown(0x10)); // Maj + « , » = « ? », SHIFT déjà appuyé
-        assert!(pressed(&kb.matrix(), (3, 6)));
+        assert!(pressed(&kb.frame(), (3, 6)));
     }
 
     /// Vérifie : CD-KBD-008, CD-API-004
@@ -640,26 +729,26 @@ mod tests {
             kb.set_rom(&english_rom());
             assert!(kb.num_lock, "allumé au départ");
             kb.event(InputEvent::KeyDown(0x60)); // pavé 8
-            assert!(pressed(&kb.matrix(), (1, 3)), "Verr Num allumé : f8");
+            assert!(pressed(&kb.frame(), (1, 3)), "Verr Num allumé : f8");
             kb.event(InputEvent::KeyUp(0x60));
-            kb.matrix();
+            kb.frame();
             kb.event(InputEvent::KeyDown(HID_NUM_LOCK));
             kb.event(InputEvent::KeyUp(HID_NUM_LOCK));
             assert!(!kb.num_lock);
             for (hid, key) in [(0x60, CUR_UP), (0x5A, CUR_DOWN), (0x5C, CUR_LEFT), (0x5E, CUR_RIGHT), (0x5D, COPY), (0x63, CLR)] {
                 kb.event(InputEvent::KeyDown(hid));
-                let m = kb.matrix();
+                let m = kb.frame();
                 assert!(pressed(&m, key), "{mode:?} {hid:#x}");
                 assert_eq!(m.iter().map(|x| x.count_ones()).sum::<u32>(), 1);
                 kb.event(InputEvent::KeyUp(hid));
-                kb.matrix();
+                kb.frame();
             }
             kb.event(InputEvent::KeyDown(0x5F)); // 7 = Origine : rien
-            assert_eq!(kb.matrix(), [0; 10]);
+            assert_eq!(kb.frame(), [0; 10]);
             kb.event(InputEvent::KeyUp(0x5F));
             kb.num_lock = true; // imposé par la plate-forme
             kb.event(InputEvent::KeyDown(0x62));
-            assert!(pressed(&kb.matrix(), (1, 7)), "f0");
+            assert!(pressed(&kb.frame(), (1, 7)), "f0");
         }
     }
 
@@ -678,15 +767,15 @@ mod tests {
                 };
                 let (l, b, s) = char_to_key(c).unwrap();
                 kb.event(InputEvent::KeyDown(hid));
-                let mut m = kb.matrix();
+                let mut m = kb.frame();
                 if !pressed(&m, (l, b)) {
-                    m = kb.matrix(); // SHIFT changé d'abord (CD-KBD-004)
+                    m = kb.frame(); // SHIFT changé d'abord (CD-KBD-004)
                 }
                 assert!(pressed(&m, (l, b)), "{mode:?} {c}");
                 assert_eq!(pressed(&m, SHIFT), s, "{mode:?} {c} SHIFT");
                 kb.event(InputEvent::KeyUp(hid));
-                kb.matrix();
-                kb.matrix();
+                kb.frame();
+                kb.frame();
             }
         }
     }
@@ -698,7 +787,7 @@ mod tests {
         kb.set_rom(&english_rom());
         kb.event(InputEvent::KeyDown(HID_LSHIFT));
         kb.event(InputEvent::KeyDown(0x14)); // touche A de l'AZERTY = Q du CPC
-        let m = kb.matrix();
+        let m = kb.frame();
         assert!(pressed(&m, (8, 3)) && pressed(&m, SHIFT));
     }
 
@@ -708,26 +797,26 @@ mod tests {
         let mut kb = Keyboard::new(Layout::Us, KbMode::Positional, false);
         kb.event(InputEvent::Joystick { pad: 0, state: 0x11 });
         kb.event(InputEvent::Joystick { pad: 1, state: 0x08 });
-        let m = kb.matrix();
+        let m = kb.frame();
         assert_eq!((m[9], m[6]), (0x11, 0x08));
         kb.event(InputEvent::KeyDown(0x52));
-        assert!(pressed(&kb.matrix(), (0, 0)), "sans l'option : curseur haut");
+        assert!(pressed(&kb.frame(), (0, 0)), "sans l'option : curseur haut");
         kb.release_all();
         kb.joy_keys = true;
         kb.event(InputEvent::KeyDown(0x52));
         kb.event(InputEvent::KeyDown(HID_RCTRL));
-        let m = kb.matrix();
+        let m = kb.frame();
         assert_eq!(m[9], 0x11);
         assert_eq!(m[0] | m[2], 0, "ni curseur ni CONTROL");
         kb.event(InputEvent::KeyUp(0x52));
-        assert_eq!(kb.matrix()[9], 0x10);
+        assert_eq!(kb.frame()[9], 0x10);
         // Select (bit 7) : Espace ; le bit du menu (6) ne va pas au joystick
         kb.event(InputEvent::Joystick { pad: 1, state: 0x80 | 0x40 | 0x01 });
-        let m = kb.matrix();
+        let m = kb.frame();
         assert_eq!(m[5] & 0x80, 0x80, "Espace");
         assert_eq!(m[6], 0x01);
         kb.event(InputEvent::Joystick { pad: 1, state: 0 });
-        assert_eq!(kb.matrix()[5] & 0x80, 0);
+        assert_eq!(kb.frame()[5] & 0x80, 0);
     }
 
     /// Vérifie : CD-KBD-007
@@ -736,7 +825,7 @@ mod tests {
         let mut kb = Keyboard::new(Layout::Us, KbMode::Positional, false);
         kb.event(InputEvent::KeyDown(0x04));
         kb.event(InputEvent::KeyUp(0x04));
-        assert!(pressed(&kb.matrix(), (8, 5)), "vue une trame");
-        assert!(!pressed(&kb.matrix(), (8, 5)), "puis relâchée");
+        assert!(pressed(&kb.frame(), (8, 5)), "vue une trame");
+        assert!(!pressed(&kb.frame(), (8, 5)), "puis relâchée");
     }
 }

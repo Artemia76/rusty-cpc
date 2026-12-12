@@ -13,7 +13,7 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use cpc_core::machine::{Machine, Model, Roms};
+use cpc_core::machine::{Machine, Model, Roms, FRAME_LIMIT};
 use cpc_core::memory::rom16;
 use cpc_core::tape::Tape;
 use cpc_formats::cpr::Cartridge;
@@ -21,7 +21,7 @@ use cpc_formats::dsk::{BlankFormat, Disk};
 use cpc_formats::rom::strip_amsdos_header;
 use cpc_formats::sna::SnaState;
 use cpc_formats::tzx;
-use platform_api::{Audio, FsError, Input, InputEvent, Platform, Video, PAD_MENU};
+use platform_api::{Audio, Clock, FsError, Input, InputEvent, Platform, Video, PAD_MENU};
 
 /// Résultat d'une trame. CD-SES-006.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +116,8 @@ pub struct Session {
     turbo: bool,
     /// Rééchantillonnage du son. CD-SES-009.
     resampler: Resampler,
+    /// Heure de l'hôte au début de la trame précédente. CD-SES-014.
+    last_frame: u64,
 }
 
 /// Rééchantillonnage linéaire continu d'une trame à l'autre. CD-SES-009.
@@ -187,6 +189,8 @@ const HID_LSHIFT: u8 = 0xE1;
 const HID_RSHIFT: u8 = 0xE5;
 const HID_RALT: u8 = 0xE6;
 const HID_BACKSPACE: u8 = 0x2A;
+/// Durée d'une trame du CPC (µs).
+const FRAME_US: u64 = 19_968;
 /// Trames émulées par appel de `frame()` pendant l'accélération. CD-HOT-010.
 pub const TURBO_FRAMES: usize = 5;
 /// Snapshot rapide (F6, F7). CD-HOT-008.
@@ -229,6 +233,7 @@ impl Session {
             next_snap: None,
             turbo: false,
             resampler: Resampler::default(),
+            last_frame: 0,
         };
         s.saved = s.config.clone();
         s.built = s.config.clone();
@@ -783,9 +788,38 @@ impl Session {
         }
     }
 
+    /// Une trame du CPC, coupée aux instants où la matrice du clavier change. CD-SES-014.
+    fn run_frame(&mut self) {
+        let (t0, k0) = (self.machine.hw.us, self.keyboard.now);
+        self.machine.start_frame();
+        loop {
+            let m = self.keyboard.matrix();
+            for (l, (&k, &x)) in m.iter().zip(self.extra_keys.iter()).enumerate() {
+                for b in 0..8 {
+                    self.machine.key(l as u8, b, (k | x) & (1 << b) != 0);
+                }
+            }
+            let next = self.keyboard.next_change().map_or(FRAME_LIMIT, |t| (t - k0).min(FRAME_LIMIT));
+            let done = self.machine.run_until(t0 + next);
+            let len = self.machine.hw.us - t0;
+            self.keyboard.now = k0 + len;
+            if done || len >= FRAME_LIMIT {
+                return;
+            }
+        }
+    }
+
     /// Une trame : entrées, émulation ou menu, son et image. CD-SES-002.
     pub fn frame<P: Platform>(&mut self, p: &mut P) -> Action {
-        while let Some(ev) = p.input().poll() {
+        // CD-SES-014 : les événements datés depuis la trame précédente gardent leur place dans celle-ci
+        let now = p.clock().micros();
+        let span = now.saturating_sub(self.last_frame).min(FRAME_US);
+        self.last_frame = now;
+        let offset = |t: u64| {
+            let after = (t + span).saturating_sub(now).min(span);
+            (after * FRAME_US).checked_div(span).unwrap_or(0).min(FRAME_US - 1)
+        };
+        while let Some((ev, time)) = p.input().poll_timed() {
             // CD-PAD-004 : joysticks échangés, puis Start (front montant) = F12
             let ev = match ev {
                 InputEvent::Joystick { pad, state } if pad < 2 && self.config.joy_swap => InputEvent::Joystick { pad: pad ^ 1, state },
@@ -870,12 +904,11 @@ impl Session {
                     }
                     // Verr Num de la plate-forme s'il est connu, sinon suivi par le clavier. CD-API-004.
                     let num_lock = p.input().num_lock();
-                    if let Some(n) = num_lock {
-                        self.keyboard.num_lock = n;
-                    }
-                    self.keyboard.event(ev);
-                    if let Some(n) = num_lock {
-                        self.keyboard.num_lock = n;
+                    match ev {
+                        // joysticks : sans attendre, la réactivité prime. CD-SES-014
+                        InputEvent::Joystick { .. } => self.keyboard.event(ev),
+                        InputEvent::KeyDown(h) | InputEvent::KeyUp(h) if self.keyboard.is_joy(h) => self.keyboard.event(ev),
+                        _ => self.keyboard.schedule(ev, time.map_or(0, offset), num_lock),
                     }
                 }
             }
@@ -914,13 +947,7 @@ impl Session {
             // CD-HOT-010 : plusieurs trames, son coupé, pendant l'accélération
             let n = if self.turbo { TURBO_FRAMES } else { 1 };
             for _ in 0..n {
-                let m = self.keyboard.matrix();
-                for (l, (&k, &x)) in m.iter().zip(self.extra_keys.iter()).enumerate() {
-                    for b in 0..8 {
-                        self.machine.key(l as u8, b, (k | x) & (1 << b) != 0);
-                    }
-                }
-                self.machine.run_frame();
+                self.run_frame();
                 if self.turbo {
                     self.machine.take_samples();
                 } else {

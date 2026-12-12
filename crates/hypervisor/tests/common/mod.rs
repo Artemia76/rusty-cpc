@@ -62,10 +62,14 @@ impl Audio for FakeAudio {
 }
 
 #[derive(Default)]
-pub struct FakeInput(pub VecDeque<InputEvent>, pub Option<&'static str>, pub [Option<String>; 2]);
+pub struct FakeInput(pub VecDeque<InputEvent>, pub Option<&'static str>, pub [Option<String>; 2], pub VecDeque<(InputEvent, u64)>);
 impl Input for FakeInput {
     fn poll(&mut self) -> Option<InputEvent> {
         self.0.pop_front()
+    }
+    /// Événements datés (4e champ), puis les autres.
+    fn poll_timed(&mut self) -> Option<(InputEvent, Option<u64>)> {
+        self.3.pop_front().map(|(e, t)| (e, Some(t))).or_else(|| self.poll().map(|e| (e, None)))
     }
     fn host_layout(&self) -> Option<&'static str> {
         self.1
