@@ -5,7 +5,7 @@ Exigence → spécification → conception → tests. Mise à jour à chaque pha
 | Exigence | Spécification | Conception | Tests unitaires | Intégration / système | Recette | État |
 |---|---|---|---|---|---|---|
 | EX-EMU-003 Z80 exact | SP-TIM-002 | CD-Z80-001 à 008 | `z80::tests::*` | zexdoc, zexall, z80test ×4 | REC-EMU-003 | ✅ vérifié |
-| EX-EMU-004 Timing µs | SP-TIM-001 à 005 | CD-Z80-009 à 011, CD-GA, CD-CRTC, CD-MAC-012 | `cpc_instruction_timings`, `gate_array::*`, `crtc::*`, `monitor_flywheel` | INT-002 ✅, INT-004 ✅, SYS-VID-001 ✅ | REC-EMU-004 | 🟡 bases OK, démos en phase 3 |
+| EX-EMU-004 Timing µs | SP-TIM-001 à 005 | CD-Z80-009 à 011, CD-GA, CD-CRTC, CD-MAC-012 | `cpc_instruction_timings`, `gate_array::*`, `crtc::*`, `monitor_flywheel` | INT-002 ✅, INT-004 ✅, SYS-VID-001 ✅, SYS-VID-003 ✅ | REC-EMU-004 | 🟡 bases OK, démos en phase 3 |
 | EX-EMU-001 464/664/6128 | SP-MAC-001 à 005, SP-MAC-007, SP-VID-*, SP-INP-* | CD-GA, CD-CRTC, CD-PPI, CD-PSG, CD-MEM, CD-MAC | 47 TU (`cpc-core`, `hypervisor`) | INT-001 à 003 ✅, SYS-MAC-003 ✅ (×3 modèles), SYS-MAC-006 ✅ (ROMs FR et SV) | REC-EMU-001 🟡 | 🟡 recette manuelle à faire |
 | EX-EMU-008 Son AY | SP-AUD-001 | CD-PSG | `psg::*` (7 TU) | — | REC-EMU-008a ⬜ | 🟡 écoute à faire |
 | EX-EMU-008 Son continu | SP-AUD-003 | CD-SES-009, CD-DSK-003, CD-DSK-004 | `audio_rate_control` | INT-020, SYS-AUD-002 ✅ | REC-EMU-008b ⬜ | 🟡 mesuré ; écoute à faire |

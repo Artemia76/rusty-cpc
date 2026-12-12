@@ -34,3 +34,4 @@ Architecture : AR-MEM, AR-MAC. Spécifications : SP-MAC-001 à 005, SP-TIM-001, 
 | ID | Description |
 |---|---|
 | SYS-VID-001 | Démo Batman Forever (`media/disks/`, ignoré si absente ; long, lancé à la main par `--ignored`) : dans le passage « H Interlaced Screen » (Mode R), deux trames successives sont décalées l'une par rapport à l'autre d'une fraction de caractère (pas d'un caractère entier), et deux lignes voisines d'une même trame ne diffèrent que d'un décalage d'au plus 2 pixels mode 2. |
+| SYS-VID-003 | Amiga Demo 4 (`media/disks/`, ignoré si absente ; lancé à la main par `--ignored`) : R6 relevé pendant la VSYNC, en cours de trame CRTC ; au-dessus de l'image, la barre de raster occupe toute la largeur, sans reste du texte défilant. La démo attend le niveau de la VSYNC et non son front : lancée pendant une VSYNC (environ 5 % des départs), elle se décale d'une interruption et s'affiche mal, sans que l'émulation soit en cause. |
