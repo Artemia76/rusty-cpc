@@ -34,6 +34,8 @@ pub struct Crtc {
     hsync_count: u8,
     vsync: bool,
     vsync_count: u8,
+    /// Fin d'affichage verticale atteinte (VCC = R6), jusqu'à la trame suivante. CD-CRTC-006.
+    v_off: bool,
 }
 
 impl Crtc {
@@ -52,6 +54,7 @@ impl Crtc {
             hsync_count: 0,
             vsync: false,
             vsync_count: 0,
+            v_off: false,
         };
         c.regs[..16].copy_from_slice(&CPC_DEFAULTS);
         c.new_frame();
@@ -91,7 +94,7 @@ impl Crtc {
     pub fn read_status(&self) -> u8 {
         match self.ctype {
             1 => {
-                if self.vcc >= self.regs[6] {
+                if self.v_off {
                     0x20
                 } else {
                     0
@@ -121,6 +124,7 @@ impl Crtc {
         self.vcc = 0;
         self.vlc = 0;
         self.in_adjust = false;
+        self.v_off = false;
         self.ma_row = (((self.regs[12] as u16) << 8) | self.regs[13] as u16) & 0x3FFF;
         self.check_vsync_start();
     }
@@ -137,7 +141,7 @@ impl Crtc {
         CrtcOut {
             ma: self.ma_row.wrapping_add(self.hcc as u16) & 0x3FFF,
             ra: self.vlc,
-            disp: self.hcc < self.regs[1] && self.vcc < self.regs[6] && !self.in_adjust,
+            disp: self.hcc < self.regs[1] && !self.v_off && !self.in_adjust,
             hsync: self.hsync,
             vsync: self.vsync,
         }
@@ -161,6 +165,10 @@ impl Crtc {
         if self.hcc == self.regs[2] && self.hsync_width() != 0 && !self.hsync {
             self.hsync = true;
             self.hsync_count = 0;
+        }
+        // égalité et non comparaison : relever R6 après coup ne rallume pas l'affichage
+        if self.vcc == self.regs[6] {
+            self.v_off = true;
         }
         self.output()
     }
@@ -306,6 +314,48 @@ mod tests {
             }
         }
         assert_eq!(n, 40 * 200);
+    }
+
+    /// Vérifie : CD-CRTC-006, CD-CRTC-008
+    #[test]
+    fn display_end_latch() {
+        /// Avance de `rows` rangées standard (8 lignes de 64 µs).
+        fn rows(c: &mut Crtc, rows: u32) {
+            for _ in 0..rows * 8 * 64 {
+                c.tick();
+            }
+        }
+        // R6 relevé après la coupure (Amiga Demo 4) : rien avant la trame suivante
+        let mut c = Crtc::new(1);
+        c.regs[6] = 10;
+        rows(&mut c, 9);
+        assert!(c.output().disp);
+        assert_eq!(c.read_status(), 0);
+        rows(&mut c, 3);
+        assert!(!c.output().disp);
+        assert_eq!(c.read_status(), 0x20);
+        c.regs[6] = 21;
+        rows(&mut c, 1);
+        assert!(!c.output().disp, "R6 relevé en cours de trame : affichage toujours coupé");
+        assert_eq!(c.read_status(), 0x20);
+        rows(&mut c, 26); // rangée 0 de la trame suivante
+        assert!(c.output().disp);
+        assert_eq!(c.read_status(), 0);
+
+        // R6 abaissé sous la rangée courante : l'égalité n'arrive plus, pas de coupure
+        rows(&mut c, 12);
+        c.regs[6] = 5;
+        rows(&mut c, 15);
+        assert!(c.output().disp);
+
+        // R6 = rangée courante : coupure immédiate
+        c.regs[6] = 27;
+        assert!(!c.tick().disp);
+
+        // R6 = 0 : rien d'affiché
+        let mut c = Crtc::new(0);
+        c.regs[6] = 0;
+        assert!((0..19_968).all(|_| !c.tick().disp));
     }
 
     /// Vérifie : CD-CRTC-007
