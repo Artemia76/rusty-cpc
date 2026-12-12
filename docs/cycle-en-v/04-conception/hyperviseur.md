@@ -19,7 +19,7 @@ qu'appeler `Session::frame()` une fois par trame et cadencer la boucle.
 | CD-API-006 | `Platform::power_menu()` : entrées « Eteindre » et « Redemarrer » sur Pi. Voir [pi-linux.md](pi-linux.md). | `menu::*` |
 | CD-API-007 | `Platform::fullscreen_only()` : sur Pi, toujours en plein écran ; réglages de fenêtre et touche F2 retirés. Voir [pi-linux.md](pi-linux.md). | `menu::fullscreen_only_hides_window_settings` |
 | CD-API-008 | `InputEvent::Joystick { pad, state }` : bits `PAD_UP` 0x01, `PAD_DOWN` 0x02, `PAD_LEFT` 0x04, `PAD_RIGHT` 0x08, `PAD_FIRE1` 0x10, `PAD_FIRE2` 0x20, `PAD_MENU` 0x40, `PAD_SELECT` 0x80. `Input::pad_names()` (vide par défaut) : nom de la manette de chaque joystick, pour le menu. | `joystick_mapping` |
-| CD-API-009 | `Input::poll_timed()` : événement et son instant d'arrivée à l'horloge de l'hôte (`Clock::micros`), ou aucune date si la plate-forme ne la connaît pas (par défaut ; c'est encore le cas du Pi). | INT-025 |
+| CD-API-009 | `Input::poll_timed()` : événement et son instant d'arrivée à l'horloge de l'hôte (`Clock::micros`), ou aucune date si la plate-forme ne la connaît pas (par défaut). | INT-025 |
 
 ## Clavier (`keyboard.rs`)
 
