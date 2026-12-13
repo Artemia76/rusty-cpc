@@ -4,7 +4,7 @@
 CMAKE_POLICY_VERSION_MINIMUM = "3.5"
 
 [alias]
-# Windows (et macOS) sans SDL2 installé : SDL2 compilé depuis ses sources et lié dans l'exécutable.
+# macOS sans SDL2 installé (sous Windows, c'est déjà le cas par défaut) : SDL2 compilé depuis ses sources et lié dans l'exécutable.
 # `cargo build` ne peut pas être redéfini (commande intégrée), d'où ces noms.
 build-static = "build --features static-sdl"
 run-static = "run --features static-sdl"
