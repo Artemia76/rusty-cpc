@@ -669,6 +669,11 @@ impl Session {
                     Err(e) => format!("config.ini : {}", e.explain(self.ui)),
                 });
             }
+            // CD-MNU-007
+            Command::OpenMediaFolder => {
+                let ok = p.open_media_folder();
+                self.message = Some(tr(self.ui, if ok { "dossier des medias ouvert" } else { "impossible d'ouvrir le dossier" }).into());
+            }
             Command::Quit => {
                 self.shutdown(p);
                 return Action::Quit;
@@ -964,6 +969,7 @@ impl Session {
                     let (tape, drives, power_pending) = (self.tape_status(), self.drive_status(), self.power_pending());
                     let names = p.input().pad_names();
                     let rom = self.system_rom();
+                    let (media_folder, places) = (p.media_folder(), p.places());
                     let st = Status {
                         config: &self.config,
                         tape,
@@ -978,6 +984,8 @@ impl Session {
                         power_menu: p.power_menu(),
                         fullscreen_only: p.fullscreen_only(),
                         pads: [names[0].as_deref(), names[1].as_deref()],
+                        media_folder: media_folder.as_deref(),
+                        places: &places,
                     };
                     let cmd = self.menu.handle(nav, &st, &mut Vfs { fss: p.filesystems() });
                     if let Some(cmd) = cmd {
@@ -1020,6 +1028,7 @@ impl Session {
             let (tape, drives, power_pending) = (self.tape_status(), self.drive_status(), self.power_pending());
             let names = p.input().pad_names();
             let rom = self.system_rom();
+            let (media_folder, places) = (p.media_folder(), p.places());
             let st = Status {
                 config: &self.config,
                 tape,
@@ -1034,6 +1043,8 @@ impl Session {
                 power_menu: p.power_menu(),
                 fullscreen_only: p.fullscreen_only(),
                 pads: [names[0].as_deref(), names[1].as_deref()],
+                media_folder: media_folder.as_deref(),
+                places: &places,
             };
             let view = self.menu.view(&st);
             let font = Font::from_os_rom(self.machine.hw.mem.os_rom());

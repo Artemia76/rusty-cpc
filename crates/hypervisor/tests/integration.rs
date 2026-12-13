@@ -834,3 +834,21 @@ fn int_026_interface_language() {
     let es = Config { ui_language: UiLanguage::Es, ..Config::default() };
     assert_eq!(banner(&mut p, es).0.as_deref(), Some("Sin Multiface (menu Maquina)"));
 }
+
+/// Vérifie : INT-027 (CD-MNU-007, CD-API-010) — ouvrir le dossier des médias depuis le menu Système
+#[test]
+fn int_027_open_media_folder() {
+    let (mut p, _) = platform();
+    p.media = Some(("~/Documents/Rusty CPC".into(), true));
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+    // Système -> Ouvrir le dossier des medias (après Langue, Sauver, Raccourcis)
+    p.keys(&[F12, UP, ENTER, DOWN, DOWN, DOWN, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!((p.opened, s.message()), (1, Some("dossier des medias ouvert")));
+    assert!(s.is_paused(), "le menu reste ouvert");
+    // échec du gestionnaire de fichiers : message, rien d'autre
+    p.media = Some(("~/Documents/Rusty CPC".into(), false));
+    p.keys(&[ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!((p.opened, s.message()), (2, Some("impossible d'ouvrir le dossier")));
+}

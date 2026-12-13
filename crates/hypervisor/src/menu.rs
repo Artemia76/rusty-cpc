@@ -7,7 +7,7 @@ use crate::config::{
 };
 use crate::i18n::{tr, trf, Explain, Ui};
 use crate::ui::{fit_left, Line, Style, View};
-use crate::vfs::{file_name, join, parent, zip_split, Kind, Vfs, ROOT};
+use crate::vfs::{file_name, join, parent, split, zip_split, Kind, Vfs, ROOT};
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -65,6 +65,8 @@ pub enum Command {
     Quit,
     /// Redémarrer l'appareil (Pi). CD-API-006.
     Reboot,
+    /// Ouvrir le dossier des médias dans le gestionnaire de fichiers de l'hôte. CD-MNU-007.
+    OpenMediaFolder,
 }
 
 /// État de la platine cassette montré par le menu (CD-MNU-001).
@@ -114,6 +116,10 @@ pub struct Status<'a> {
     pub fullscreen_only: bool,
     /// Nom de la manette de chaque joystick de la plate-forme (avant échange). CD-PAD-005.
     pub pads: [Option<&'a str>; 2],
+    /// Dossier des médias vu de l'hôte ; `None` : lignes masquées (Pi). CD-MNU-007.
+    pub media_folder: Option<&'a str>,
+    /// Dossiers de l'hôte proposés par le navigateur (libellé français, chemin VFS). CD-MNU-008.
+    pub places: &'a [(&'static str, String)],
 }
 
 impl<'a> Status<'a> {
@@ -133,6 +139,8 @@ impl<'a> Status<'a> {
             power_menu: false,
             fullscreen_only: false,
             pads: [None, None],
+            media_folder: None,
+            places: &[],
         }
     }
 }
@@ -249,6 +257,8 @@ enum Act {
     /// Navigateur d'une ROM, d'une cartouche, d'un slot ou du Multiface : revenir au défaut.
     Clear,
     Entry(DirEntry),
+    /// Raccourci du navigateur : ouvre ce dossier. CD-MNU-008.
+    Go(String),
     /// Ouvre le dialogue de création d'un média vierge. CD-MNU-006.
     NewMedia(Target),
     /// Choix de la platine : arrêt, lecture, enregistrement.
@@ -779,6 +789,15 @@ impl Menu {
                         sub(tx("Raccourcis"), "F1", PageId::Help),
                         blank(),
                     ];
+                    // CD-MNU-007 : où mettre ses fichiers, et y aller
+                    if let Some(dir) = st.media_folder {
+                        v.push(
+                            it(tx("Ouvrir le dossier des medias"), "", Act::Cmd(Command::OpenMediaFolder))
+                                .hint("Entree : ouvrir le dossier"),
+                        );
+                        v.push(info("", fit_left(dir, 40)));
+                        v.push(blank());
+                    }
                     // CD-API-006
                     if st.power_menu {
                         v.push(it(tx("Eteindre"), "", Act::Cmd(Command::Quit)).hint("Entree : eteindre l'appareil"));
@@ -881,6 +900,15 @@ impl Menu {
         }
         if parent(dir) != dir {
             v.push(it("..", "", Act::Up).hint("Entree : dossier parent"));
+        }
+        // CD-MNU-008 : dossiers de l'hôte depuis celui des médias, et retour
+        let home = target.kind().home();
+        if dir == home {
+            for (label, url) in st.places {
+                v.push(it(format!("[{}]", tx(label)), "", Act::Go(url.clone())).hint("Entree : ouvrir le dossier"));
+            }
+        } else if !st.places.is_empty() && split(dir).0 != split(&home).0 {
+            v.push(it(format!("[{}]", tx("Dossier des medias")), "", Act::Go(home)).hint("Entree : ouvrir le dossier"));
         }
         let inserted: Vec<(&Option<String>, &str)> = match target {
             Target::Disk(_) => vec![(&c.disk_a, "A"), (&c.disk_b, "B")],
@@ -1093,6 +1121,12 @@ impl Menu {
                         _ => {}
                     }
                     return Some(Command::Config(Box::new(c)));
+                }
+            }
+            Act::Go(d) => {
+                if let Some((Page::Picker { target, .. }, _)) = self.stack.last() {
+                    let t = *target;
+                    self.open_dir(vfs, st.ui, t, d.clone(), true);
                 }
             }
             Act::Up => {
@@ -1323,6 +1357,54 @@ mod tests {
         let help: Vec<String> = m.view(&st).lines.into_iter().map(|l| l.label).collect();
         assert!(!help.iter().any(|n| n.starts_with("F2 ")), "{help:?}");
         assert!(labels(&m, &cfg).iter().any(|n| n.starts_with("F2 ")));
+    }
+
+    /// Vérifie : CD-MNU-007
+    #[test]
+    fn media_folder_lines() {
+        let cfg = Config::default();
+        let mut fs = fss();
+        let mut m = Menu::new();
+        m.open(PageId::System);
+        assert!(!labels(&m, &cfg).iter().any(|n| n == "Ouvrir le dossier des medias"), "masqué sans dossier (Pi)");
+        let st = Status { media_folder: Some("~/Documents/Rusty CPC"), ..Status::new(&cfg) };
+        let v = m.view(&st);
+        let i = v.lines.iter().position(|l| l.label == "Ouvrir le dossier des medias").expect("ligne");
+        assert_eq!(v.lines[i + 1].value, "~/Documents/Rusty CPC", "chemin sous l'action");
+        assert_eq!(press_st(&mut m, &st, &mut fs, &[Down, Down, Down, Enter]), Some(Command::OpenMediaFolder));
+        let st = Status { ui: Ui::Es, ..st };
+        assert!(m.view(&st).lines.iter().any(|l| l.label == "Abrir la carpeta de medios"));
+    }
+
+    /// Vérifie : CD-MNU-008
+    #[test]
+    fn picker_places() {
+        let cfg = Config::default();
+        let mut fs = fss();
+        fs.push(Box::new(MemFs::new("file").with("/home/u/Downloads/jeu.dsk", &[0])));
+        let places = [("Dossier personnel", "file:/home/u".to_string()), ("Telechargements", "file:/home/u/Downloads".to_string())];
+        let st = Status { places: &places, ..Status::new(&cfg) };
+        let names = |m: &Menu, st: &Status| -> Vec<String> { m.view(st).lines.into_iter().skip(1).map(|l| l.label).collect() };
+        let mut m = Menu::new();
+        // Médias -> Lecteur A -> Insérer... : raccourcis dans le dossier des médias
+        press_st(&mut m, &st, &mut fs, &[Down, Enter, Enter, Enter]);
+        assert_eq!(names(&m, &st), ["(nouvelle disquette ici...)", "..", "[Dossier personnel]", "[Telechargements]", "[jeux]", "b.dsk"]);
+        // Téléchargements, puis retour possible au dossier des médias
+        press_st(&mut m, &st, &mut fs, &[Down, Down, Down, Enter]);
+        assert_eq!(m.view(&st).lines[0].value, "file:/home/u/Downloads");
+        assert_eq!(names(&m, &st), ["(nouvelle disquette ici...)", "..", "[Dossier des medias]", "jeu.dsk"]);
+        let c = press_st(&mut m, &st, &mut fs, &[Down, Down, Down, Enter]);
+        assert_eq!(c, Some(Command::InsertDisk(0, "file:/home/u/Downloads/jeu.dsk".into())));
+        let cfg_a = Config { disk_a: Some("file:/home/u/Downloads/jeu.dsk".into()), ..cfg.clone() };
+        let st = Status { places: &places, ..Status::new(&cfg_a) };
+        press_st(&mut m, &st, &mut fs, &[Enter, Down, Down, Enter]);
+        assert_eq!(m.view(&st).lines[0].value, "sd:/rusty-cpc/disks");
+        // ailleurs dans le dossier des médias, ni raccourcis ni retour ; en espagnol, traduits
+        press_st(&mut m, &st, &mut fs, &[Down, Down, Down, Down, Enter]);
+        assert_eq!(names(&m, &st), ["(nouvelle disquette ici...)", "..", "a.dsk"]);
+        press_st(&mut m, &st, &mut fs, &[Down, Enter]);
+        let st = Status { ui: Ui::Es, ..st };
+        assert!(names(&m, &st).iter().any(|n| n == "[Descargas]"));
     }
 
     /// Vérifie : CD-MNU-003

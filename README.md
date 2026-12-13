@@ -64,6 +64,11 @@ Vos ROMs vont dans le sous-dossier `roms/`. Une installation 0.1.0 qui avait dé
 l'ancien dossier (`~/.local/share/rusty-cpc/roms`, `%APPDATA%\Rusty CPC\roms` ou
 `~/Library/Application Support/Rusty CPC/roms`) continue de s'en servir.
 
+Pour trouver ce dossier : F12 → Système → « Ouvrir le dossier des medias » l'ouvre dans le
+gestionnaire de fichiers, et son chemin est écrit dessous. Le navigateur de fichiers du menu
+(Insérer...) mène aussi au dossier personnel et aux Téléchargements : un jeu téléchargé s'insère
+sans avoir à le déplacer.
+
 Version portable : un dossier `media/` à côté de l'exécutable contient tout. `--media DIR` (ou la
 variable `RUSTY_CPC_MEDIA`) impose un dossier unique, organisé comme le dossier `rusty-cpc/` de la
 carte SD du Pi.

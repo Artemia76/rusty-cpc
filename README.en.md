@@ -65,6 +65,10 @@ Your ROMs go into the `roms/` subfolder. A 0.1.0 installation that already had R
 folder (`~/.local/share/rusty-cpc/roms`, `%APPDATA%\Rusty CPC\roms` or
 `~/Library/Application Support/Rusty CPC/roms`) keeps using it.
 
+To find this folder: F12 → System → "Open the media folder" opens it in the file manager, and its
+path is written below. The menu's file browser (Insert...) also leads to your home folder and to
+Downloads: a downloaded game can be inserted without moving it.
+
 Portable version: a `media/` folder next to the executable holds everything. `--media DIR` (or the
 `RUSTY_CPC_MEDIA` variable) sets a single folder, organised like the `rusty-cpc/` folder of the Pi's
 SD card.

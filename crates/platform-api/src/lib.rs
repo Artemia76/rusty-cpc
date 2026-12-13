@@ -156,4 +156,19 @@ pub trait Platform {
     fn fullscreen_only(&self) -> bool {
         false
     }
+    /// Dossier des médias tel que l'utilisateur le voit sur l'hôte (`~/Documents/Rusty CPC`),
+    /// montré dans le menu Système ; `None` s'il n'est pas accessible depuis l'hôte (Pi). CD-API-010.
+    fn media_folder(&self) -> Option<String> {
+        None
+    }
+    /// Ouvre le dossier des médias dans le gestionnaire de fichiers de l'hôte ; faux en cas
+    /// d'échec. CD-API-010.
+    fn open_media_folder(&mut self) -> bool {
+        false
+    }
+    /// Dossiers de l'hôte proposés par le navigateur de fichiers : (libellé français, chemin VFS
+    /// `file:`). Le libellé est traduit par le menu. CD-API-011.
+    fn places(&self) -> Vec<(&'static str, String)> {
+        Vec::new()
+    }
 }

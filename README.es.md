@@ -66,6 +66,10 @@ Sus ROMs van en la subcarpeta `roms/`. Una instalación 0.1.0 que ya tenía ROMs
 (`~/.local/share/rusty-cpc/roms`, `%APPDATA%\Rusty CPC\roms` o
 `~/Library/Application Support/Rusty CPC/roms`) sigue usándola.
 
+Para encontrar esta carpeta: F12 → Sistema → «Abrir la carpeta de medios» la abre en el gestor de
+archivos, y su ruta aparece debajo. El navegador de archivos del menú (Insertar...) lleva también a
+la carpeta personal y a Descargas: un juego descargado se inserta sin moverlo.
+
 Versión portátil: una carpeta `media/` junto al ejecutable lo contiene todo. `--media DIR` (o la
 variable `RUSTY_CPC_MEDIA`) impone una carpeta única, organizada como la carpeta `rusty-cpc/` de la
 tarjeta SD de la Pi.

@@ -147,6 +147,10 @@ pub struct FakePlatform {
     pub input: FakeInput,
     pub clock: FakeClock,
     pub fss: Vec<Box<dyn FileSystem>>,
+    /// Dossier des médias montré, et réussite de son ouverture (`None` : comme le Pi).
+    pub media: Option<(String, bool)>,
+    /// Ouvertures du dossier des médias demandées.
+    pub opened: u32,
 }
 
 impl FakePlatform {
@@ -158,6 +162,8 @@ impl FakePlatform {
             input: FakeInput(VecDeque::new(), None, Default::default(), Some("fr")),
             clock: FakeClock::default(),
             fss: vec![fs],
+            media: None,
+            opened: 0,
         }
     }
 
@@ -195,6 +201,13 @@ impl Platform for FakePlatform {
     }
     fn reboot(&mut self) -> ! {
         panic!("redémarrage demandé")
+    }
+    fn media_folder(&self) -> Option<String> {
+        self.media.as_ref().map(|m| m.0.clone())
+    }
+    fn open_media_folder(&mut self) -> bool {
+        self.opened += 1;
+        self.media.as_ref().is_some_and(|m| m.1)
     }
 }
 

@@ -288,6 +288,10 @@ struct Desktop {
     input: DesktopInput,
     clock: DesktopClock,
     fss: Vec<Box<dyn FileSystem>>,
+    /// Dossier des médias, et sa forme affichée dans le menu. CD-DSK-022.
+    docs: PathBuf,
+    docs_shown: String,
+    places: Vec<(&'static str, String)>,
 }
 
 impl Platform for Desktop {
@@ -312,6 +316,15 @@ impl Platform for Desktop {
     }
     fn reboot(&mut self) -> ! {
         std::process::exit(0)
+    }
+    fn media_folder(&self) -> Option<String> {
+        Some(self.docs_shown.clone())
+    }
+    fn open_media_folder(&mut self) -> bool {
+        paths::open_folder(&self.docs)
+    }
+    fn places(&self) -> Vec<(&'static str, String)> {
+        self.places.clone()
     }
 }
 
@@ -412,6 +425,9 @@ fn run(args: &[String], ui: Ui) -> Result<(), String> {
         },
         clock: DesktopClock(Instant::now()),
         fss: vec![Box::new(fs::SdFs { layout: places.clone() }), Box::new(fs::HostFs)],
+        docs: places.docs.clone(),
+        docs_shown: paths::shown(paths::Os::current(), &places.docs, dirs::home_dir().as_deref()),
+        places: paths::places(paths::Os::current(), dirs::home_dir(), dirs::download_dir(), &|d| d.is_dir()),
     };
 
     // CD-DSK-012 : la ligne de commande remplace la configuration enregistrée

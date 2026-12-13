@@ -28,6 +28,14 @@ pub fn parent(path: &str) -> String {
         Some(0) | None => "/",
         Some(i) => &p[..i],
     };
+    // lecteur Windows (`file:C:/a` → `file:C:/`, qui est sa propre racine)
+    let drive = |s: &str| s.len() == 2 && s.ends_with(':');
+    if drive(p) {
+        return format!("{scheme}:{p}/");
+    }
+    if drive(up) {
+        return format!("{scheme}:{up}/");
+    }
     format!("{scheme}:{up}")
 }
 
@@ -319,6 +327,9 @@ mod tests {
         assert_eq!(parent("sd:/rusty-cpc/disks/"), "sd:/rusty-cpc");
         assert_eq!(parent("sd:/rusty-cpc"), "sd:/");
         assert_eq!(parent("sd:/"), "sd:/");
+        assert_eq!(parent("file:C:/Users/u"), "file:C:/Users");
+        assert_eq!(parent("file:C:/Users"), "file:C:/");
+        assert_eq!(parent("file:C:/"), "file:C:/");
         assert_eq!(join("sd:/rusty-cpc", "roms"), "sd:/rusty-cpc/roms");
         assert_eq!(join("sd:/", "x"), "sd:/x");
         assert_eq!(file_name("sd:/rusty-cpc/disks/Sorcery.dsk"), "Sorcery.dsk");
