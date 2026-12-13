@@ -165,6 +165,8 @@ impl Audio for DesktopAudio {
 struct DesktopInput {
     queue: VecDeque<InputEvent>,
     layout: Option<&'static str>,
+    /// langue préférée du système (CD-API-009)
+    language: Option<&'static str>,
     num_lock: Option<bool>,
     /// manettes (CD-DSK-020) ; absentes si SDL n'a pas pu ouvrir leur sous-système
     pads: Option<pads::Pads>,
@@ -176,12 +178,26 @@ impl Input for DesktopInput {
     fn host_layout(&self) -> Option<&'static str> {
         self.layout
     }
+    fn host_language(&self) -> Option<&'static str> {
+        self.language
+    }
     fn num_lock(&self) -> Option<bool> {
         self.num_lock
     }
     fn pad_names(&self) -> [Option<String>; 2] {
         self.pads.as_ref().map_or([None, None], pads::Pads::names)
     }
+}
+
+/// Langue préférée du système, selon SDL (CD-API-009) : `fr`, `es` ou `en` pour toute autre langue ;
+/// rien si le système ne la donne pas.
+fn detect_language() -> Option<&'static str> {
+    let first = sdl2::locale::get_preferred_locales().next()?;
+    Some(match first.lang.to_ascii_lowercase().as_str() {
+        "fr" => "fr",
+        "es" => "es",
+        _ => "en",
+    })
 }
 
 /// Agencement du clavier du système, lu dans la table de SDL (vidéo initialisée). CD-API-003.
@@ -320,6 +336,7 @@ fn run() -> Result<(), String> {
         input: DesktopInput {
             queue: VecDeque::new(),
             layout: Some(layout),
+            language: detect_language(),
             num_lock: None,
             pads: sdl.game_controller().ok().map(pads::Pads::new),
         },

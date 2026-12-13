@@ -67,6 +67,10 @@ pub trait Input {
     fn host_layout(&self) -> Option<&'static str> {
         None
     }
+    /// Langue du système de l'hôte (code ISO 639-1 : `fr`, `en`…) si elle est connue. CD-API-009.
+    fn host_language(&self) -> Option<&'static str> {
+        None
+    }
     /// État de Verr Num de l'hôte s'il est connu. CD-API-004.
     fn num_lock(&self) -> Option<bool> {
         None

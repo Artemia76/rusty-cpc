@@ -62,7 +62,13 @@ impl Audio for FakeAudio {
 }
 
 #[derive(Default)]
-pub struct FakeInput(pub VecDeque<InputEvent>, pub Option<&'static str>, pub [Option<String>; 2]);
+/// File d'événements, disposition et langue de l'hôte, noms des manettes.
+pub struct FakeInput(
+    pub VecDeque<InputEvent>,
+    pub Option<&'static str>,
+    pub [Option<String>; 2],
+    pub Option<&'static str>,
+);
 impl Input for FakeInput {
     fn poll(&mut self) -> Option<InputEvent> {
         self.0.pop_front()
@@ -72,6 +78,9 @@ impl Input for FakeInput {
     }
     fn pad_names(&self) -> [Option<String>; 2] {
         self.2.clone()
+    }
+    fn host_language(&self) -> Option<&'static str> {
+        self.3
     }
 }
 
@@ -145,7 +154,8 @@ impl FakePlatform {
         FakePlatform {
             video: FakeVideo { buf: vec![0; W * H], presented: 0, display: Vec::new() },
             audio: FakeAudio::default(),
-            input: FakeInput::default(),
+            // menus en français par défaut, comme les messages attendus
+            input: FakeInput(VecDeque::new(), None, Default::default(), Some("fr")),
             clock: FakeClock::default(),
             fss: vec![fs],
         }

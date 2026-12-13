@@ -7,7 +7,7 @@ use common::*;
 use cpc_core::machine::Model;
 use cpc_formats::dsk::{BlankFormat, Disk};
 use cpc_formats::sna::SnaState;
-use hypervisor::config::{Config, KbMode, Language, Layout, Monitor, CONFIG_PATH};
+use hypervisor::config::{Config, KbMode, Language, Layout, Monitor, UiLanguage, CONFIG_PATH};
 use hypervisor::session::{Action, Session};
 use hypervisor::vfs::MemFs;
 use platform_api::{InputEvent, PAD_DOWN, PAD_FIRE1, PAD_MENU, PAD_SELECT, PAD_UP};
@@ -88,7 +88,7 @@ fn int_009_session_menus_media() {
     assert!(s.message().unwrap().contains("absent.cdt"));
 
     // Système -> Quitter
-    p.keys(&[UP, ENTER, DOWN, DOWN]);
+    p.keys(&[UP, ENTER, DOWN, DOWN, DOWN]);
     p.input.0.push_back(InputEvent::KeyDown(ENTER));
     assert_eq!(s.frame(&mut p), Action::Quit);
 
@@ -109,7 +109,7 @@ fn int_025_included_roms_and_language() {
     // Dossiers vides : ROMs incluses, anglaises par défaut, françaises sur un clavier français
     let mut p = FakePlatform::new(Box::new(MemFs::new("sd")));
     let s = Session::new(&mut p, Config::default()).expect("ROM incluse");
-    assert_eq!((s.system_rom(), s.banner()), ("6128 anglais (v3)", None));
+    assert_eq!((s.system_rom().as_str(), s.banner()), ("6128 anglais (v3)", None));
     p.input.1 = Some("fr");
     let s = Session::new(&mut p, Config::default()).unwrap();
     assert_eq!(s.system_rom(), "6128 francais (f3)");
@@ -147,7 +147,7 @@ fn int_010_config_saved_and_reloaded() {
     // Clavier -> Agencement : auto -> us -> uk -> fr ; Machine -> Modèle : 6128 -> 464+
     p.keys(&[F12, DOWN, DOWN, DOWN, ENTER, ENTER, ENTER, ENTER, ESC, UP, ENTER, ENTER, ESC]);
     // Système -> Sauver la configuration
-    p.keys(&[UP, UP, UP, ENTER, ENTER]);
+    p.keys(&[UP, UP, UP, ENTER, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.message(), Some("configuration sauvee"));
     assert_eq!(s.machine.model, Model::Cpc6128, "le modèle change à la mise sous tension");
@@ -805,4 +805,32 @@ fn int_024_gamepad_menu_and_swap() {
     frames(&mut s, &mut p, 1);
     let kb = s.machine.hw.kb.0;
     assert_eq!((kb[5] & 0x80, kb[6] & 1), (0x80, 1), "tout relâché");
+}
+
+/// Vérifie : INT-026 (CD-I18N-003) — langue des menus : celle de l'hôte, sinon le choix de l'utilisateur
+#[test]
+fn int_026_interface_language() {
+    use platform_api::InputEvent::{KeyDown, KeyUp};
+    const LSHIFT: u8 = 0xE1;
+    let banner = |p: &mut FakePlatform, cfg: Config| {
+        let mut s = Session::new(p, cfg).unwrap();
+        p.input.0.extend([KeyDown(LSHIFT), KeyDown(F12), KeyUp(F12), KeyUp(LSHIFT)]);
+        frames(&mut s, p, 1);
+        (s.banner().map(String::from), s.system_rom())
+    };
+    let mut p = FakePlatform::new(Box::new(MemFs::new("sd")));
+    p.input.3 = Some("es");
+    let (b, rom) = banner(&mut p, Config::default());
+    assert_eq!(b.as_deref(), Some("Sin Multiface (menu Maquina)"));
+    assert_eq!(rom, "6128 ingles (v3)", "menus en espagnol, ROM selon le clavier");
+    p.input.3 = Some("en-GB");
+    assert_eq!(banner(&mut p, Config::default()).0.as_deref(), Some("No Multiface (Machine menu)"));
+    // Hôte muet : clavier AZERTY -> français, sinon anglais
+    p.input.3 = None;
+    assert_eq!(banner(&mut p, Config::default()).0.as_deref(), Some("No Multiface (Machine menu)"));
+    p.input.1 = Some("fr");
+    assert_eq!(banner(&mut p, Config::default()).0.as_deref(), Some("Pas de Multiface (menu Machine)"));
+    // Choix explicite : prioritaire
+    let es = Config { ui_language: UiLanguage::Es, ..Config::default() };
+    assert_eq!(banner(&mut p, es).0.as_deref(), Some("Sin Multiface (menu Maquina)"));
 }

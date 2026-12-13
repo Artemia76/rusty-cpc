@@ -1,7 +1,8 @@
 //! Session : la machine émulée sous le contrôle de l'hyperviseur, une trame à la fois.
 //! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-SES).
 
-use crate::config::{language_label, resolve_language, resolve_layout, rom_slots, Config, Language, CONFIG_PATH};
+use crate::config::{language_label, resolve_language, resolve_layout, resolve_ui, rom_slots, Config, Language, CONFIG_PATH};
+use crate::i18n::{tr, trf, Ui};
 use crate::keyboard::{host_char, Keyboard};
 use crate::keymap::{is_hotkey, HID_MENU_KEY};
 use crate::menu::{Command, DriveStatus, Menu, Nav, PageId, Status, TapeStatus};
@@ -39,10 +40,28 @@ pub struct Built {
     pub machine: Machine,
     /// ROMs d'extension ou Multiface illisibles : message, menu ouvert.
     pub warnings: Vec<String>,
-    /// ROM système chargée : description de la ROM reconnue, sinon nom du fichier. CD-ROM-004.
-    pub system: String,
+    /// ROM système chargée. CD-ROM-004.
+    pub system: SystemRom,
     /// Langue indisponible ou ROM système au contenu inattendu : bandeau, sans arrêt. CD-ROM-004.
     pub notice: Option<String>,
+}
+
+/// ROM système chargée, montrée par le menu Machine dans la langue de l'interface. CD-ROM-004.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SystemRom {
+    /// Description de la ROM reconnue (`roms::KNOWN`).
+    Known(&'static str),
+    /// Nom du fichier d'une ROM inconnue.
+    Unknown(String),
+}
+
+impl SystemRom {
+    pub fn label(&self, ui: Ui) -> String {
+        match self {
+            SystemRom::Known(l) => tr(ui, l).into(),
+            SystemRom::Unknown(name) => trf(ui, "{} (inconnue)", &[name]),
+        }
+    }
 }
 
 /// Fichier système : celui de l'utilisateur dans `dir`, sinon celui inclus. CD-ROM-003.
@@ -51,8 +70,8 @@ fn system_file(vfs: &mut Vfs, dir: &str, name: &str) -> Option<Vec<u8>> {
 }
 
 /// Construction de la machine depuis la configuration, ROMs système dans la langue effective
-/// `lang`. CD-SES-001, CD-SES-007, CD-ROM-003, CD-ROM-004.
-pub fn build_machine(vfs: &mut Vfs, cfg: &Config, lang: Language, rate: u32) -> Result<Built, String> {
+/// `lang` ; messages dans la langue de l'interface `ui`. CD-SES-001, CD-SES-007, CD-ROM-003, CD-ROM-004.
+pub fn build_machine(vfs: &mut Vfs, cfg: &Config, lang: Language, ui: Ui, rate: u32) -> Result<Built, String> {
     let read = |vfs: &mut Vfs, p: &str| vfs.read(p).map_err(|e| format!("{p} : {e:?}"));
     // CD-FMT-040 : ROMs sans leur éventuel en-tête AMSDOS
     let rom = |d: Vec<u8>| strip_amsdos_header(&d).to_vec();
@@ -71,7 +90,7 @@ pub fn build_machine(vfs: &mut Vfs, cfg: &Config, lang: Language, rate: u32) -> 
                 .find_map(|(i, n)| system_file(vfs, &home, n).map(|d| (i, d)))
                 .ok_or_else(|| format!("{} : NotFound", join(&home, &names[0])))?;
             if i > 0 && cfg.language != Language::Auto {
-                notes.push(format!("Pas de ROM {} : ROM anglaise", language_label(lang)));
+                notes.push(trf(ui, "Pas de ROM {} : ROM anglaise", &[tr(ui, language_label(lang))]));
             }
             (names[i].clone(), data)
         }
@@ -79,12 +98,12 @@ pub fn build_machine(vfs: &mut Vfs, cfg: &Config, lang: Language, rate: u32) -> 
     let data = if plus { data } else { rom(data) };
     // CD-ROM-004 : ROM reconnue ; un fichier au nom d'une ROM connue doit en avoir le contenu
     let system = match roms::identify(&data) {
-        Some(k) => String::from(k.label),
+        Some(k) => SystemRom::Known(k.label),
         None => {
             if roms::KNOWN.iter().any(|k| k.file == name) {
-                notes.push(format!("{name} non reconnue (CRC {:08X})", crc32(&data)));
+                notes.push(trf(ui, "{} non reconnue (CRC {})", &[&name, &format!("{:08X}", crc32(&data))]));
             }
-            format!("{name} (inconnue)")
+            SystemRom::Unknown(name.clone())
         }
     };
     let mut m = if plus {
@@ -105,7 +124,7 @@ pub fn build_machine(vfs: &mut Vfs, cfg: &Config, lang: Language, rate: u32) -> 
     }
     // CD-MF2-010 : Multiface II
     if let Some(p) = &cfg.multiface {
-        if let Err(e) = plug_multiface(vfs, &mut m, p) {
+        if let Err(e) = plug_multiface(vfs, &mut m, p, ui) {
             warnings.push(e);
         }
     }
@@ -114,13 +133,13 @@ pub fn build_machine(vfs: &mut Vfs, cfg: &Config, lang: Language, rate: u32) -> 
 }
 
 /// Branche le Multiface II dont la ROM est `path`. CD-MF2-010.
-fn plug_multiface(vfs: &mut Vfs, m: &mut Machine, path: &str) -> Result<(), String> {
+fn plug_multiface(vfs: &mut Vfs, m: &mut Machine, path: &str, ui: Ui) -> Result<(), String> {
     if m.hw.profile.plus {
-        return Err("Multiface II : 464, 664 et 6128 seulement".into());
+        return Err(tr(ui, "Multiface II : 464, 664 et 6128 seulement").into());
     }
     match vfs.read(path) {
         Ok(d) if m.attach_multiface(&d) => Ok(()),
-        Ok(_) => Err(format!("{} : pas une ROM de Multiface II", file_name(path))),
+        Ok(_) => Err(trf(ui, "{} : pas une ROM de Multiface II", &[file_name(path)])),
         Err(e) => Err(format!("{} : {e:?}", file_name(path))),
     }
 }
@@ -151,7 +170,9 @@ pub struct Session {
     built: Config,
     /// Langue effective et ROM système de la dernière mise sous tension. CD-ROM-002, CD-ROM-004.
     built_language: Language,
-    system_rom: String,
+    system_rom: SystemRom,
+    /// Langue effective de l'interface. CD-I18N-001.
+    ui: Ui,
     /// Nom du prochain snapshot, relu à l'ouverture de la page Snapshots.
     next_snap: Option<String>,
     /// F9 maintenue : accélération. CD-HOT-010.
@@ -252,12 +273,15 @@ impl Session {
         let rate = p.audio().sample_rate();
         let layout = resolve_layout(config.layout, p.input().host_layout());
         let language = resolve_language(config.language, layout);
-        let Built { machine, warnings, system, notice } = build_machine(&mut Vfs { fss: p.filesystems() }, &config, language, rate)?;
+        let ui = resolve_ui(config.ui_language, p.input().host_language(), layout);
+        let Built { machine, warnings, system, notice } =
+            build_machine(&mut Vfs { fss: p.filesystems() }, &config, language, ui, rate)?;
         let mut s = Session {
             machine,
             keyboard: Keyboard::new(layout, config.kb_mode, config.joy_keys),
             built_language: language,
             system_rom: system,
+            ui,
             config,
             menu: Menu::new(),
             paused: false,
@@ -357,7 +381,7 @@ impl Session {
     fn flip_disk<P: Platform>(&mut self, p: &mut P, d: usize) {
         let letter = if d == 0 { 'A' } else { 'B' };
         let Some(path) = self.disk_slot(d).clone() else {
-            return self.notify(format!("Pas de disquette en {letter}"));
+            return self.notify(trf(self.ui, "Pas de disquette en {}", &[&format!("{letter}")]));
         };
         let dir = parent(&path);
         let names: Vec<String> = (Vfs { fss: p.filesystems() })
@@ -368,12 +392,12 @@ impl Session {
             .map(|e| e.name)
             .collect();
         let Some(next) = next_side(&names, file_name(&path)) else {
-            return self.notify(format!("Pas d'autre face pour {}", file_name(&path)));
+            return self.notify(trf(self.ui, "Pas d'autre face pour {}", &[file_name(&path)]));
         };
         let next = join(&dir, &next);
         self.insert_disk(p, d, next.clone());
         if self.disk_slot(d).as_ref() == Some(&next) {
-            self.notify(format!("Disque {letter} : {}", file_name(&next)));
+            self.notify(trf(self.ui, "Disque {} : {}", &[&format!("{letter}"), file_name(&next)]));
         }
     }
 
@@ -415,7 +439,7 @@ impl Session {
     /// Crée un média vierge ; `false` (avec un message) si le fichier existe ou ne peut être écrit. CD-MNU-006.
     fn create<P: Platform>(&mut self, p: &mut P, path: &str, data: &[u8]) -> bool {
         if Self::exists(p, path) {
-            self.fail(format!("{} existe deja", file_name(path)));
+            self.fail(trf(self.ui, "{} existe deja", &[file_name(path)]));
             return false;
         }
         match (Vfs { fss: p.filesystems() }).write(path, data) {
@@ -455,12 +479,12 @@ impl Session {
     fn save_snapshot<P: Platform>(&mut self, p: &mut P) {
         self.next_snap = None;
         let Some(name) = Self::free_snapshot(p) else {
-            return self.fail("plus de numero de snapshot libre".into());
+            return self.fail(tr(self.ui, "plus de numero de snapshot libre").into());
         };
         let mut vfs = Vfs { fss: p.filesystems() };
         let path = join(&Kind::Snapshot.home(), &name);
         match vfs.write(&path, &self.machine.snapshot().to_bytes()) {
-            Ok(()) => self.message = Some(format!("snapshot : {name}")),
+            Ok(()) => self.message = Some(trf(self.ui, "snapshot : {}", &[&name])),
             Err(e) => self.fail(format!("{name} : {e:?}")),
         }
     }
@@ -471,6 +495,7 @@ impl Session {
             Command::Resume => self.resume(),
             Command::Config(c) => {
                 self.keyboard.layout = resolve_layout(c.layout, p.input().host_layout());
+                self.ui = resolve_ui(c.ui_language, p.input().host_language(), self.keyboard.layout);
                 self.keyboard.mode = c.kb_mode;
                 self.keyboard.joy_keys = c.joy_keys;
                 // CD-PAD-004 : joysticks échangés, rien ne reste appuyé
@@ -487,12 +512,12 @@ impl Session {
                 let mf = (c.multiface != self.config.multiface).then(|| c.multiface.clone());
                 self.config = *c;
                 match mf {
-                    Some(Some(path)) => match plug_multiface(&mut Vfs { fss: p.filesystems() }, &mut self.machine, &path) {
-                        Ok(()) => self.notify("Multiface II branche  (Maj+F12 : STOP)".into()),
+                    Some(Some(path)) => match plug_multiface(&mut Vfs { fss: p.filesystems() }, &mut self.machine, &path, self.ui) {
+                        Ok(()) => self.notify(tr(self.ui, "Multiface II branche  (Maj+F12 : STOP)").into()),
                         Err(e) => self.notify(e),
                     },
                     Some(None) if !self.machine.detach_multiface() => {
-                        self.notify("Multiface en cours d'usage : retire a la mise sous tension".into())
+                        self.notify(tr(self.ui, "Multiface en cours d'usage : retire a la mise sous tension").into())
                     }
                     _ => {}
                 }
@@ -506,7 +531,7 @@ impl Session {
                 self.save_disk(p, 1);
                 self.save_tape(p);
                 let language = self.language();
-                match build_machine(&mut Vfs { fss: p.filesystems() }, &self.config, language, self.rate) {
+                match build_machine(&mut Vfs { fss: p.filesystems() }, &self.config, language, self.ui, self.rate) {
                     Ok(Built { machine, warnings, system, notice }) => {
                         self.machine = machine;
                         self.built = self.config.clone();
@@ -535,14 +560,24 @@ impl Session {
                 *self.disk_slot(d) = None;
                 let l = if d == 0 { 'A' } else { 'B' };
                 if let (Some(name), None) = (name, &self.message) {
-                    self.notify(if modified { format!("{name} sauvee, lecteur {l} vide") } else { format!("Lecteur {l} vide") });
+                    let l = format!("{l}");
+                    self.notify(if modified {
+                        trf(self.ui, "{} sauvee, lecteur {} vide", &[&name, &l])
+                    } else {
+                        trf(self.ui, "Lecteur {} vide", &[&l])
+                    });
                 }
             }
             Command::ProtectDisk(d, on) => {
                 if let Some(k) = self.machine.hw.fdc.disk_mut(d) {
                     k.write_protected = on;
                     let l = if d == 0 { 'A' } else { 'B' };
-                    self.notify(if on { format!("Disque {l} protege en ecriture") } else { format!("Disque {l} : ecriture permise") });
+                    let l = format!("{l}");
+                    self.notify(if on {
+                        trf(self.ui, "Disque {} protege en ecriture", &[&l])
+                    } else {
+                        trf(self.ui, "Disque {} : ecriture permise", &[&l])
+                    });
                 }
             }
             Command::InsertTape(path) => self.insert_tape(p, path),
@@ -550,13 +585,13 @@ impl Session {
                 if self.create(p, &path, &Disk::blank(format).to_edsk()) {
                     self.insert_disk(p, d, path.clone());
                     let f = if format == BlankFormat::Data { "DATA" } else { "SYSTEM" };
-                    self.notify(format!("Disque {} : {} ({f})", if d == 0 { 'A' } else { 'B' }, file_name(&path)));
+                    self.notify(format!("{} ({f})", trf(self.ui, "Disque {} : {}", &[if d == 0 { "A" } else { "B" }, file_name(&path)])));
                 }
             }
             Command::NewTape(path) => {
                 if self.create(p, &path, &tzx::write(&Default::default())) {
                     self.insert_tape(p, path.clone());
-                    self.notify(format!("Cassette vierge : {}", file_name(&path)));
+                    self.notify(trf(self.ui, "Cassette vierge : {}", &[file_name(&path)]));
                 }
             }
             Command::TapeRecord => {
@@ -571,7 +606,7 @@ impl Session {
                 self.machine.hw.tape = Tape::default();
                 self.config.tape = None;
                 if let (Some(name), None) = (name, &self.message) {
-                    self.notify(if saved { format!("{name} sauvee, platine vide") } else { "Platine vide".into() });
+                    self.notify(if saved { trf(self.ui, "{} sauvee, platine vide", &[&name]) } else { tr(self.ui, "Platine vide").into() });
                 }
             }
             Command::TapePlay => self.machine.hw.tape.play(),
@@ -595,16 +630,16 @@ impl Session {
             Command::QuickSave => {
                 let r = (Vfs { fss: p.filesystems() }).write(&quick_snapshot_path(), &self.machine.snapshot().to_bytes());
                 self.notify(match r {
-                    Ok(()) => "Snapshot rapide sauve  (F6)".into(),
+                    Ok(()) => tr(self.ui, "Snapshot rapide sauve  (F6)").into(),
                     Err(e) => format!("rapide.sna : {e:?}"),
                 });
             }
             Command::QuickLoad => match (Vfs { fss: p.filesystems() }).read(&quick_snapshot_path()) {
-                Err(FsError::NotFound) => self.notify("Pas de snapshot rapide (F6)".into()),
+                Err(FsError::NotFound) => self.notify(tr(self.ui, "Pas de snapshot rapide (F6)").into()),
                 _ => {
                     self.apply(p, Command::LoadSnapshot(quick_snapshot_path()));
                     if !self.paused {
-                        self.notify("Snapshot rapide charge  (F7)".into());
+                        self.notify(tr(self.ui, "Snapshot rapide charge  (F7)").into());
                     }
                 }
             },
@@ -613,7 +648,7 @@ impl Session {
                 self.message = Some(match r {
                     Ok(()) => {
                         self.saved = self.config.clone();
-                        "configuration sauvee".into()
+                        tr(self.ui, "configuration sauvee").into()
                     }
                     Err(e) => format!("config.ini : {e:?}"),
                 });
@@ -653,9 +688,9 @@ impl Session {
         })
     }
 
-    /// ROM système chargée à la dernière mise sous tension. CD-ROM-004.
-    pub fn system_rom(&self) -> &str {
-        &self.system_rom
+    /// ROM système chargée à la dernière mise sous tension, dans la langue de l'interface. CD-ROM-004.
+    pub fn system_rom(&self) -> String {
+        self.system_rom.label(self.ui)
     }
 
     /// Langue effective des ROMs système. CD-ROM-002.
@@ -689,8 +724,8 @@ impl Session {
         self.config.kb_mode = mode;
         self.keyboard.mode = mode;
         self.keyboard.release_all();
-        let name = if mode == KbMode::Symbolic { "symbolique" } else { "positionnel" };
-        self.banner = Some((format!("Clavier : {name}  (F11)"), BANNER_FRAMES));
+        let name = tr(self.ui, if mode == KbMode::Symbolic { "symbolique" } else { "positionnel" });
+        self.banner = Some((trf(self.ui, "Clavier : {}  (F11)", &[name]), BANNER_FRAMES));
     }
 
     /// Retour d'un raccourci : bandeau en marche, pied du menu en pause. CD-HOT-002 (aussi pour les fichiers déposés, CD-DSK-018).
@@ -712,10 +747,10 @@ impl Session {
         let dir = screenshot_dir();
         let names: Vec<String> = vfs.list(&dir).unwrap_or_default().into_iter().map(|e| e.name).collect();
         let Some(name) = (0..1000).map(|i| format!("ecran{i:03}.png")).find(|n| !names.contains(n)) else {
-            return self.notify("plus de numero de capture libre".into());
+            return self.notify(tr(self.ui, "plus de numero de capture libre").into());
         };
         let text = match vfs.write(&join(&dir, &name), &png::encode(&img, w, h)) {
-            Ok(()) => format!("Capture : {name}"),
+            Ok(()) => trf(self.ui, "Capture : {}", &[&name]),
             Err(e) => format!("{name} : {e:?}"),
         };
         self.notify(text);
@@ -725,12 +760,12 @@ impl Session {
     fn multiface_stop(&mut self) {
         self.resume();
         let text = match &self.machine.hw.mf2 {
-            None => "Pas de Multiface (menu Machine)",
-            Some(m) if m.stop => "Multiface deja actif",
+            None => tr(self.ui, "Pas de Multiface (menu Machine)"),
+            Some(m) if m.stop => tr(self.ui, "Multiface deja actif"),
             Some(_) => {
                 self.machine.multiface_stop();
                 self.keyboard.release_all();
-                "STOP du Multiface  (Maj+F12)"
+                tr(self.ui, "STOP du Multiface  (Maj+F12)")
             }
         };
         self.notify(text.into());
@@ -738,7 +773,8 @@ impl Session {
 
     /// Touches F1 à F10. CD-HOT-003 à 011.
     fn hotkey<P: Platform>(&mut self, p: &mut P, hid: u8) {
-        let on_off = |b: bool| if b { "oui" } else { "non" };
+        let ui = self.ui;
+        let on_off = |b: bool| tr(ui, if b { "oui" } else { "non" });
         match hid {
             HID_F1 => {
                 self.pause();
@@ -749,24 +785,24 @@ impl Session {
             HID_F2 => {
                 let c = Config { fullscreen: !self.config.fullscreen, ..self.config.clone() };
                 self.apply(p, Command::Config(Box::new(c)));
-                self.notify(format!("Plein ecran : {}  (F2)", on_off(self.config.fullscreen)));
+                self.notify(trf(ui, "Plein ecran : {}  (F2)", &[on_off(self.config.fullscreen)]));
             }
             HID_F3 => self.screenshot(p),
             HID_F4 => {
                 if self.config.tape.is_none() {
-                    return self.notify("Pas de cassette  (F4)".into());
+                    return self.notify(tr(ui, "Pas de cassette  (F4)").into());
                 }
                 let t = &self.machine.hw.tape;
                 let cmd = if t.is_playing() || t.is_recording() { Command::TapeStop } else { Command::TapePlay };
                 self.apply(p, cmd);
-                let state = if self.machine.hw.tape.is_playing() { "enfoncee" } else { "relevee" };
-                self.notify(format!("Touche PLAY : {state}  (F4)"));
+                let state = tr(ui, if self.machine.hw.tape.is_playing() { "enfoncee" } else { "relevee" });
+                self.notify(trf(ui, "Touche PLAY : {}  (F4)", &[state]));
             }
             HID_F5 if self.shift != 0 => {
                 self.apply(p, Command::Reset);
-                self.notify("Reset  (Maj+F5)".into());
+                self.notify(tr(ui, "Reset  (Maj+F5)").into());
             }
-            HID_F5 => self.notify("Reset : Maj+F5".into()),
+            HID_F5 => self.notify(tr(ui, "Reset : Maj+F5").into()),
             HID_F6 => {
                 self.apply(p, Command::QuickSave);
             }
@@ -777,7 +813,7 @@ impl Session {
                 let c = Config { joy_keys: !self.config.joy_keys, ..self.config.clone() };
                 self.apply(p, Command::Config(Box::new(c)));
                 self.keyboard.release_all();
-                self.notify(format!("Joystick au clavier : {}  (F8)", on_off(self.config.joy_keys)));
+                self.notify(trf(ui, "Joystick au clavier : {}  (F8)", &[on_off(self.config.joy_keys)]));
             }
             HID_F9 => self.turbo = !self.paused,
             HID_F10 if self.shift != 0 => {
@@ -911,6 +947,7 @@ impl Session {
                     self.message = None;
                     let (tape, drives, power_pending) = (self.tape_status(), self.drive_status(), self.power_pending());
                     let names = p.input().pad_names();
+                    let rom = self.system_rom();
                     let st = Status {
                         config: &self.config,
                         tape,
@@ -920,7 +957,8 @@ impl Session {
                         message: None,
                         layout: self.keyboard.layout,
                         language: self.language(),
-                        rom: &self.system_rom,
+                        rom: &rom,
+                        ui: self.ui,
                         power_menu: p.power_menu(),
                         fullscreen_only: p.fullscreen_only(),
                         pads: [names[0].as_deref(), names[1].as_deref()],
@@ -965,6 +1003,7 @@ impl Session {
             }
             let (tape, drives, power_pending) = (self.tape_status(), self.drive_status(), self.power_pending());
             let names = p.input().pad_names();
+            let rom = self.system_rom();
             let st = Status {
                 config: &self.config,
                 tape,
@@ -974,7 +1013,8 @@ impl Session {
                 message: self.message.as_deref(),
                 layout: self.keyboard.layout,
                 language: self.language(),
-                rom: &self.system_rom,
+                rom: &rom,
+                ui: self.ui,
                 power_menu: p.power_menu(),
                 fullscreen_only: p.fullscreen_only(),
                 pads: [names[0].as_deref(), names[1].as_deref()],
@@ -1001,7 +1041,7 @@ impl Session {
                 }
             }
             if self.turbo {
-                self.banner = Some((format!(">> Acceleration x{TURBO_FRAMES}  (F9)"), 1));
+                self.banner = Some((trf(self.ui, ">> Acceleration x{}  (F9)", &[&format!("{TURBO_FRAMES}")]), 1));
             }
             match self.banner.take() {
                 Some((text, left)) => {

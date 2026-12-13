@@ -4,6 +4,7 @@
 extern crate alloc;
 
 pub mod config;
+pub mod i18n;
 pub mod keyboard;
 pub mod keymap;
 pub mod menu;
