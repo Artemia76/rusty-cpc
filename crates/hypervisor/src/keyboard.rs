@@ -26,6 +26,8 @@ pub enum Charset {
     English,
     French,
     Swedish,
+    /// ñ et Ñ (codes &AB et &A1) sur la touche 29. CD-KBD-002.
+    Spanish,
 }
 
 /// Tables de traduction du firmware (80 touches, normale et SHIFT). CD-KBD-001.
@@ -47,6 +49,8 @@ impl RomTables {
             Charset::French
         } else if self.normal[17] == b'~' {
             Charset::Swedish
+        } else if self.normal[29] == 0xAB {
+            Charset::Spanish
         } else {
             Charset::English
         }
@@ -77,10 +81,12 @@ pub fn cpc_byte(c: char, cs: Charset) -> Option<u8> {
         ('É', b'@'),
         ('Ü', b'^'),
     ];
+    const ES: [(char, u8); 2] = [('ñ', 0xAB), ('Ñ', 0xA1)];
     let table: &[(char, u8)] = match cs {
         Charset::English => &[('£', 0xA3)],
         Charset::French => &FR,
         Charset::Swedish => &SV,
+        Charset::Spanish => &ES,
     };
     if let Some(&(_, b)) = table.iter().find(|(x, _)| *x == c) {
         return Some(b);
@@ -525,6 +531,26 @@ mod tests {
         assert_eq!(RomTables::find(&[0u8; 0x4000]), None);
     }
 
+    /// Vérifie : CD-KBD-002, sur les ROMs incluses (CD-ROM-001)
+    #[test]
+    fn charsets_of_included_roms() {
+        for (file, cs) in [
+            ("cpc464.rom", Charset::English),
+            ("cpc664.rom", Charset::English),
+            ("cpc6128.rom", Charset::English),
+            ("cpc6128f.rom", Charset::French),
+            ("cpc6128sp.rom", Charset::Spanish),
+            // cartouches des Plus : le firmware est dans le bloc 0, d'un seul tenant
+            ("AmstradPlus.v4.cpr", Charset::English),
+            ("AmstradPlus.f4.cpr", Charset::French),
+        ] {
+            let t = RomTables::find(crate::roms::embedded(file).unwrap()).unwrap_or_else(|| panic!("{file}"));
+            assert_eq!(t.charset(), cs, "{file}");
+        }
+        let sp = RomTables::find(crate::roms::embedded("cpc6128sp.rom").unwrap()).unwrap();
+        assert_eq!((sp.key_for(0xAB), sp.key_for(0xA1)), (Some((29, false)), Some((29, true))), "ñ, Ñ");
+    }
+
     /// Vérifie : CD-KBD-002
     #[test]
     fn national_charsets() {
@@ -540,6 +566,9 @@ mod tests {
         assert_eq!(cpc_byte('å', Charset::Swedish), Some(b'}'));
         assert_eq!(cpc_byte('£', Charset::English), Some(0xA3));
         assert_eq!(cpc_byte('a', Charset::Swedish), Some(b'a'));
+        assert_eq!(cpc_byte('ñ', Charset::Spanish), Some(0xAB));
+        assert_eq!(cpc_byte('Ñ', Charset::Spanish), Some(0xA1));
+        assert_eq!(cpc_byte(';', Charset::Spanish), Some(b';'));
         // é sur le 6128 français : touche 65 (le « 2 » du clavier AZERTY), sans SHIFT
         assert_eq!(fr.key_for(b'{'), Some((65, false)));
         assert_eq!(fr.key_for(b'2'), Some((65, true)));

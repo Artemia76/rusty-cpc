@@ -8,6 +8,7 @@ pub mod keyboard;
 pub mod keymap;
 pub mod menu;
 pub mod png;
+pub mod roms;
 pub mod session;
 pub mod ui;
 pub mod vfs;

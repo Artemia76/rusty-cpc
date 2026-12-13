@@ -1,7 +1,9 @@
 //! Menus de l'hyperviseur : machine à états qui produit des commandes.
 //! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-MNU).
 
-use crate::config::{layout_name, model_name, rom_slots, Config, KbMode, Layout, Monitor, LAYOUTS, MODELS};
+use crate::config::{
+    language_label, layout_name, model_name, rom_slots, Config, KbMode, Language, Layout, Monitor, LANGUAGES, LAYOUTS, MODELS,
+};
 use crate::ui::{fit_left, Line, Style, View};
 use crate::vfs::{file_name, join, parent, zip_split, Kind, Vfs, ROOT};
 use alloc::boxed::Box;
@@ -98,6 +100,10 @@ pub struct Status<'a> {
     pub message: Option<&'a str>,
     /// Agencement effectif (celui de la plate-forme si le réglage est `auto`).
     pub layout: Layout,
+    /// Langue effective des ROMs système (CD-ROM-002).
+    pub language: Language,
+    /// ROM système chargée à la dernière mise sous tension (CD-ROM-004).
+    pub rom: &'a str,
     /// Éteindre et Redémarrer au lieu de Quitter (Pi). CD-API-006.
     pub power_menu: bool,
     /// Toujours en plein écran (Pi) : réglages de fenêtre masqués. CD-API-007.
@@ -117,6 +123,8 @@ impl<'a> Status<'a> {
             next_snapshot: None,
             message: None,
             layout: Layout::Us,
+            language: Language::En,
+            rom: "",
             power_menu: false,
             fullscreen_only: false,
             pads: [None, None],
@@ -153,6 +161,7 @@ impl Target {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Field {
     Model,
+    Language,
     Layout,
     KbMode,
     JoyKeys,
@@ -202,6 +211,14 @@ pub const HELP: [&str; 14] = [
     "F11     Clavier symbolique/positionnel",
     "F12     Menu / reprendre",
     "Maj+F12 STOP du Multiface II",
+];
+
+/// Mention demandée par Amstrad pour la diffusion de ses ROMs, sous les raccourcis. CD-ROM-005.
+pub const ROM_NOTICE: [&str; 4] = [
+    "ROMs du CPC : (C) Amstrad plc,",
+    "BASIC et AMSDOS : (C) Locomotive",
+    "Software. Incluses avec l'autorisation",
+    "d'Amstrad, qui en garde les droits.",
 ];
 
 /// Longueur maximale d'un nom saisi. CD-MNU-006.
@@ -405,6 +422,7 @@ fn cycle(cfg: &Config, f: Field, fwd: bool) -> Config {
     let mut c = cfg.clone();
     match f {
         Field::Model => c.model = next(&MODELS, c.model, fwd),
+        Field::Language => c.language = next(&LANGUAGES, c.language, fwd),
         Field::Layout => c.layout = next(&LAYOUTS, c.layout, fwd),
         Field::KbMode => c.kb_mode = next(&[KbMode::Positional, KbMode::Symbolic], c.kb_mode, fwd),
         Field::JoyKeys => c.joy_keys = !c.joy_keys,
@@ -634,11 +652,23 @@ impl Menu {
                     vec![
                         head("Modele et ROMs"),
                         choice("Modele", model_name(c.model), Act::Choice(Field::Model)),
+                        // CD-ROM-002 : langue des ROMs système du modèle
+                        choice(
+                            "Langue",
+                            &if c.language == Language::Auto {
+                                format!("auto ({})", language_label(st.language))
+                            } else {
+                                language_label(c.language).to_string()
+                            },
+                            Act::Choice(Field::Language),
+                        ),
                         if plus {
                             pick("Cartouche", c.cartridge.as_deref().map_or("(systeme)", file_name), Target::Cartridge)
                         } else {
                             pick("ROM systeme", c.rom.as_deref().map_or("(du modele)", file_name), Target::Rom)
                         },
+                        // CD-ROM-004 : ROM reconnue à la dernière mise sous tension
+                        info("Version", st.rom),
                         sub("ROMs d'extension", format!("{added} ajoutee(s)"), PageId::Roms),
                         blank(),
                         head("Peripheriques"),
@@ -757,6 +787,8 @@ impl Menu {
             }
             Page::Fixed(PageId::Help) => {
                 let mut v: Vec<Item> = HELP.iter().filter(|l| !(st.fullscreen_only && l.starts_with("F2 "))).map(|&l| info(l, "")).collect();
+                v.push(blank());
+                v.extend(ROM_NOTICE.iter().map(|&l| info(l, "")));
                 v.extend([blank(), retour()]);
                 ("Raccourcis".into(), String::new(), v)
             }
@@ -1291,7 +1323,7 @@ mod tests {
         assert_eq!(m.page(), Some(PageId::Drive(0)));
         // ROM système : la commande porte la nouvelle configuration ; « (ROM du modele) » la retire
         m.reset();
-        let c = press(&mut m, &cfg, &[Down, Down, Enter, Down, Enter]);
+        let c = press(&mut m, &cfg, &[Down, Down, Enter, Down, Down, Enter]);
         assert_eq!(labels(&m, &cfg)[1..], ["(ROM du modele)", "..", "cpc6128f.rom"]);
         assert_eq!(c, None);
         let c = press(&mut m, &cfg, &[Down, Down, Enter]);
@@ -1307,7 +1339,7 @@ mod tests {
     fn rom_slots_page() {
         let cfg = Config::default(); // 6128
         let mut m = Menu::new();
-        press(&mut m, &cfg, &[Down, Down, Enter, Down, Down, Enter]);
+        press(&mut m, &cfg, &[Down, Down, Enter, Down, Down, Down, Enter]);
         assert_eq!(m.page(), Some(PageId::Roms));
         let v = view(&m, &cfg);
         assert_eq!(v.lines.len(), 16 + 3);
@@ -1346,6 +1378,25 @@ mod tests {
         assert_eq!(value(&m.view(&st), "Mise sous tension"), "(requise)");
     }
 
+    /// Vérifie : CD-ROM-002, CD-ROM-004
+    #[test]
+    fn language_and_version() {
+        let cfg = Config::default();
+        let mut m = Menu::new();
+        m.open(PageId::Machine);
+        let st = Status { language: Language::Fr, rom: "6128 francais (f3)", ..Status::new(&cfg) };
+        let v = m.view(&st);
+        assert_eq!(value(&v, "Langue"), "< auto (francais) >");
+        assert_eq!(value(&v, "Version"), "6128 francais (f3)");
+        // Langue : auto -> en -> fr -> es -> sv -> auto
+        let c = press(&mut m, &cfg, &[Down, Right]);
+        assert_eq!(c, Some(Command::Config(Box::new(Config { language: Language::En, ..cfg.clone() }))));
+        let es = Config { language: Language::Es, ..cfg.clone() };
+        assert_eq!(value(&view(&m, &es), "Langue"), "< espagnol >");
+        let c = press(&mut m, &cfg, &[Left]);
+        assert_eq!(c, Some(Command::Config(Box::new(Config { language: Language::Sv, ..cfg.clone() }))));
+    }
+
     /// Vérifie : CD-MF2-010
     #[test]
     fn multiface_menu() {
@@ -1354,7 +1405,7 @@ mod tests {
         press(&mut m, &cfg, &[Down, Down, Enter]);
         assert_eq!(m.page(), Some(PageId::Machine));
         assert_eq!(value(&view(&m, &cfg), "Multiface II..."), "(aucun)");
-        press(&mut m, &cfg, &[Down, Down, Down, Enter]);
+        press(&mut m, &cfg, &[Down, Down, Down, Down, Enter]);
         assert_eq!(labels(&m, &cfg)[1..], ["(retirer le Multiface)", "..", "cpc6128f.rom"]);
         let Some(Command::Config(c)) = press(&mut m, &cfg, &[Down, Down, Enter]) else { panic!() };
         assert_eq!(m.page(), Some(PageId::Machine), "retour à la page Machine");
@@ -1372,7 +1423,8 @@ mod tests {
         m.open(PageId::Help);
         assert_eq!(m.page(), Some(PageId::Help));
         let l = labels(&m, &cfg);
-        assert_eq!(l.len(), HELP.len() + 2);
+        assert_eq!(l.len(), HELP.len() + ROM_NOTICE.len() + 3);
+        assert_eq!(l[HELP.len() + 1], ROM_NOTICE[0], "CD-ROM-005 : mention d'Amstrad");
         assert!(l[4].starts_with("Maj+F5"));
         assert_eq!(selected(&m, &cfg), "Retour", "les raccourcis sont des informations");
         assert_eq!(press(&mut m, &cfg, &[Enter]), None);
@@ -1381,7 +1433,7 @@ mod tests {
         press(&mut m, &cfg, &[Up, Enter, Down, Enter]);
         assert_eq!(m.page(), Some(PageId::Help));
         // largeur : tient dans la fenêtre du menu
-        assert!(HELP.iter().all(|l| l.len() <= crate::ui::INNER));
+        assert!(HELP.iter().chain(&ROM_NOTICE).all(|l| l.len() <= crate::ui::INNER));
     }
 
     /// Vérifie : CD-MNU-004, CD-MNU-001 (platine)

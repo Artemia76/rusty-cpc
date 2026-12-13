@@ -18,6 +18,18 @@ pub enum Layout {
     De,
 }
 
+/// Langue des ROMs système. CD-ROM-002.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Language {
+    /// Celle du clavier effectif : français pour un clavier français, anglais sinon.
+    Auto,
+    En,
+    Fr,
+    Es,
+    /// Suédois-finlandais (6128 seulement ; ROM non incluse).
+    Sv,
+}
+
 /// Correspondance clavier. CD-KBD-004, CD-KBD-005.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KbMode {
@@ -35,6 +47,8 @@ pub enum Monitor {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     pub model: Model,
+    /// Langue des ROMs système du modèle (sans effet si `rom` ou `cartridge` est donné). CD-ROM-002.
+    pub language: Language,
     /// ROM OS + BASIC à la place de celle du modèle (chemin VFS).
     pub rom: Option<String>,
     /// Cartouche des Plus à la place de la cartouche système (chemin VFS).
@@ -67,6 +81,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             model: Model::Cpc6128,
+            language: Language::Auto,
             rom: None,
             cartridge: None,
             ext_roms: Default::default(),
@@ -90,6 +105,7 @@ impl Default for Config {
 }
 
 pub const MODELS: [Model; 5] = [Model::Cpc464, Model::Cpc664, Model::Cpc6128, Model::Cpc464Plus, Model::Cpc6128Plus];
+pub const LANGUAGES: [Language; 5] = [Language::Auto, Language::En, Language::Fr, Language::Es, Language::Sv];
 pub const LAYOUTS: [Layout; 5] = [Layout::Auto, Layout::Us, Layout::Uk, Layout::Fr, Layout::De];
 
 pub fn model_name(m: Model) -> &'static str {
@@ -118,6 +134,37 @@ pub fn resolve_layout(l: Layout, host: Option<&str>) -> Layout {
             .and_then(|h| LAYOUTS.iter().copied().find(|&x| x != Layout::Auto && layout_name(x) == h))
             .unwrap_or(Layout::Us),
         l => l,
+    }
+}
+
+/// Nom de la langue dans `config.ini`.
+pub fn language_name(l: Language) -> &'static str {
+    match l {
+        Language::Auto => "auto",
+        Language::En => "en",
+        Language::Fr => "fr",
+        Language::Es => "es",
+        Language::Sv => "sv",
+    }
+}
+
+/// Nom de la langue dans les menus et les messages.
+pub fn language_label(l: Language) -> &'static str {
+    match l {
+        Language::Auto => "auto",
+        Language::En => "anglais",
+        Language::Fr => "francais",
+        Language::Es => "espagnol",
+        Language::Sv => "suedois",
+    }
+}
+
+/// Langue effective : `Auto` suit l'agencement effectif du clavier (déjà résolu). CD-ROM-002.
+pub fn resolve_language(l: Language, kb: Layout) -> Language {
+    match (l, kb) {
+        (Language::Auto, Layout::Fr) => Language::Fr,
+        (Language::Auto, _) => Language::En,
+        (l, _) => l,
     }
 }
 
@@ -173,6 +220,9 @@ impl Config {
                 ("machine", "model") => {
                     c.model = MODELS.iter().copied().find(|&m| model_name(m) == lv).unwrap_or(d.model)
                 }
+                ("machine", "language") => {
+                    c.language = LANGUAGES.iter().copied().find(|&l| language_name(l) == lv).unwrap_or(d.language)
+                }
                 ("machine", "rom") => c.rom = path(v),
                 ("machine", "cartridge") => c.cartridge = path(v),
                 ("machine", "multiface") => c.multiface = path(v),
@@ -226,13 +276,14 @@ impl Config {
         }
         format!(
             "; Rusty CPC — configuration\n\
-             [machine]\nmodel = {}\nrom = {}\ncartridge = {}\nmultiface = {}\n\n\
+             [machine]\nmodel = {}\nlanguage = {}\nrom = {}\ncartridge = {}\nmultiface = {}\n\n\
              [roms]\n{}\n\
              [media]\ndisk_a = {}\ndisk_b = {}\ntape = {}\n\n\
              [keyboard]\nlayout = {}\nmode = {}\njoystick_keys = {}\njoystick_swap = {}\n\n\
              [video]\nmonitor = {}\nscanlines = {}\nscale = {}\nfullscreen = {}\n\n\
              [audio]\nvolume = {}\nstereo = {}\ntape_sound = {}\n",
             model_name(self.model),
+            language_name(self.language),
             o(&self.rom),
             o(&self.cartridge),
             o(&self.multiface),
@@ -270,8 +321,9 @@ mod tests {
     fn ini_round_trip() {
         let c = Config {
             model: Model::Cpc464Plus,
+            language: Language::Es,
             rom: Some("sd:/rusty-cpc/roms/cpc6128f.rom".into()),
-            cartridge: Some("sd:/rusty-cpc/cartridges/plus_en.cpr".into()),
+            cartridge: Some("sd:/rusty-cpc/cartridges/AmstradPlus.s4.cpr".into()),
             ext_roms: core::array::from_fn(|n| [3, 7, 15].contains(&n).then(|| format!("sd:/rusty-cpc/roms/r{n}.rom"))),
             multiface: Some("sd:/rusty-cpc/roms/multface.rom".into()),
             disk_a: Some("sd:/rusty-cpc/disks/Sorcery.dsk".into()),
@@ -311,6 +363,21 @@ mod tests {
         assert_eq!(r.ext_roms[5].as_deref(), Some("sd:/rusty-cpc/roms/maxam.rom"));
         assert_eq!(r.ext_roms.iter().flatten().count(), 1, "slots hors 0-15 ou vides ignorés");
         assert_eq!(Config::parse(""), Config::default());
+    }
+
+    /// Vérifie : CD-ROM-002
+    #[test]
+    fn language_auto() {
+        assert_eq!(resolve_language(Language::Auto, Layout::Fr), Language::Fr);
+        for kb in [Layout::Us, Layout::Uk, Layout::De] {
+            assert_eq!(resolve_language(Language::Auto, kb), Language::En);
+        }
+        assert_eq!(resolve_language(Language::Es, Layout::Fr), Language::Es, "choix explicite prioritaire");
+        assert_eq!(Config::parse("[machine]\nlanguage = FR\n").language, Language::Fr);
+        assert_eq!(Config::parse("[machine]\nlanguage = xx\n").language, Language::Auto);
+        for l in LANGUAGES {
+            assert_eq!(Config::parse(&Config { language: l, ..Config::default() }.to_ini()).language, l);
+        }
     }
 
     /// Vérifie : CD-KBD-003

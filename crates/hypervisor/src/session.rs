@@ -1,19 +1,20 @@
 //! Session : la machine émulée sous le contrôle de l'hyperviseur, une trame à la fois.
 //! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-SES).
 
-use crate::config::{model_name, resolve_layout, rom_slots, Config, CONFIG_PATH};
+use crate::config::{language_label, resolve_language, resolve_layout, rom_slots, Config, Language, CONFIG_PATH};
 use crate::keyboard::{host_char, Keyboard};
 use crate::keymap::{is_hotkey, HID_MENU_KEY};
 use crate::menu::{Command, DriveStatus, Menu, Nav, PageId, Status, TapeStatus};
 use crate::config::KbMode;
 use crate::png;
+use crate::roms;
 use crate::ui::{dim, draw_banner, draw_menu, output, Font};
 use crate::vfs::{file_name, join, next_side, parent, Kind, Vfs, ROOT};
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use cpc_core::machine::{Machine, Model, Roms};
+use cpc_core::machine::{Machine, Roms};
 use cpc_core::memory::rom16;
 use cpc_core::tape::Tape;
 use cpc_formats::cpr::Cartridge;
@@ -21,6 +22,7 @@ use cpc_formats::dsk::{BlankFormat, Disk};
 use cpc_formats::rom::strip_amsdos_header;
 use cpc_formats::sna::SnaState;
 use cpc_formats::tzx;
+use cpc_formats::zip::crc32;
 use platform_api::{Audio, FsError, Input, InputEvent, Platform, Video, PAD_MENU};
 
 /// Résultat d'une trame. CD-SES-006.
@@ -32,29 +34,65 @@ pub enum Action {
     Reboot,
 }
 
-/// Cartouche système par défaut des Plus.
-pub const SYSTEM_CART: &str = "AmstradPlus.f4.cpr";
-
-/// Chemin de la ROM OS + BASIC d'un modèle classique.
-pub fn rom_path(m: Model) -> String {
-    join(&Kind::Rom.home(), &format!("cpc{}.rom", model_name(m)))
+/// Machine construite et ce qu'en affiche le menu. CD-SES-001.
+pub struct Built {
+    pub machine: Machine,
+    /// ROMs d'extension ou Multiface illisibles : message, menu ouvert.
+    pub warnings: Vec<String>,
+    /// ROM système chargée : description de la ROM reconnue, sinon nom du fichier. CD-ROM-004.
+    pub system: String,
+    /// Langue indisponible ou ROM système au contenu inattendu : bandeau, sans arrêt. CD-ROM-004.
+    pub notice: Option<String>,
 }
 
-/// Construction de la machine depuis la configuration. CD-SES-001, CD-SES-007.
-/// Renvoie la machine et les messages des ROMs d'extension illisibles (non bloquants).
-pub fn build_machine(vfs: &mut Vfs, cfg: &Config, rate: u32) -> Result<(Machine, Vec<String>), String> {
+/// Fichier système : celui de l'utilisateur dans `dir`, sinon celui inclus. CD-ROM-003.
+fn system_file(vfs: &mut Vfs, dir: &str, name: &str) -> Option<Vec<u8>> {
+    vfs.read(&join(dir, name)).ok().or_else(|| roms::embedded(name).map(<[u8]>::to_vec))
+}
+
+/// Construction de la machine depuis la configuration, ROMs système dans la langue effective
+/// `lang`. CD-SES-001, CD-SES-007, CD-ROM-003, CD-ROM-004.
+pub fn build_machine(vfs: &mut Vfs, cfg: &Config, lang: Language, rate: u32) -> Result<Built, String> {
     let read = |vfs: &mut Vfs, p: &str| vfs.read(p).map_err(|e| format!("{p} : {e:?}"));
     // CD-FMT-040 : ROMs sans leur éventuel en-tête AMSDOS
     let rom = |d: Vec<u8>| strip_amsdos_header(&d).to_vec();
-    let mut m = if cfg.model.profile().plus {
-        let path = cfg.cartridge.clone().unwrap_or_else(|| join(&Kind::Cartridge.home(), SYSTEM_CART));
-        let cart = Cartridge::parse(&read(vfs, &path)?).map_err(|e| format!("{path} : {e:?}"))?;
+    let plus = cfg.model.profile().plus;
+    let mut notes: Vec<String> = Vec::new();
+    // CD-ROM-003 : fichier choisi, sinon celui du modèle dans la langue, sinon en anglais ;
+    // chacun dans les dossiers de l'utilisateur, sinon inclus
+    let (name, data) = match if plus { &cfg.cartridge } else { &cfg.rom } {
+        Some(path) => (String::from(file_name(path)), read(vfs, path)?),
+        None => {
+            let home = if plus { Kind::Cartridge.home() } else { Kind::Rom.home() };
+            let names = roms::candidates(cfg.model, lang);
+            let (i, data) = names
+                .iter()
+                .enumerate()
+                .find_map(|(i, n)| system_file(vfs, &home, n).map(|d| (i, d)))
+                .ok_or_else(|| format!("{} : NotFound", join(&home, &names[0])))?;
+            if i > 0 && cfg.language != Language::Auto {
+                notes.push(format!("Pas de ROM {} : ROM anglaise", language_label(lang)));
+            }
+            (names[i].clone(), data)
+        }
+    };
+    let data = if plus { data } else { rom(data) };
+    // CD-ROM-004 : ROM reconnue ; un fichier au nom d'une ROM connue doit en avoir le contenu
+    let system = match roms::identify(&data) {
+        Some(k) => String::from(k.label),
+        None => {
+            if roms::KNOWN.iter().any(|k| k.file == name) {
+                notes.push(format!("{name} non reconnue (CRC {:08X})", crc32(&data)));
+            }
+            format!("{name} (inconnue)")
+        }
+    };
+    let mut m = if plus {
+        let cart = Cartridge::parse(&data).map_err(|e| format!("{name} : {e:?}"))?;
         Machine::new(cfg.model, &Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) }, rate)
     } else {
-        let path = cfg.rom.clone().unwrap_or_else(|| rom_path(cfg.model));
-        let os = rom(read(vfs, &path)?);
-        let ams = vfs.read(&join(&Kind::Rom.home(), "amsdos.rom")).ok().map(rom);
-        Machine::new(cfg.model, &Roms { os_basic: &os, amsdos: ams.as_deref(), cartridge: None }, rate)
+        let ams = system_file(vfs, &Kind::Rom.home(), "amsdos.rom").map(rom);
+        Machine::new(cfg.model, &Roms { os_basic: &data, amsdos: ams.as_deref(), cartridge: None }, rate)
     };
     // ROMs d'extension ; sur un Plus, carte de ROMs sur le connecteur d'extension (CD-MEM-011)
     let mut warnings = Vec::new();
@@ -71,7 +109,8 @@ pub fn build_machine(vfs: &mut Vfs, cfg: &Config, rate: u32) -> Result<(Machine,
             warnings.push(e);
         }
     }
-    Ok((m, warnings))
+    let notice = (!notes.is_empty()).then(|| notes.join(" ; "));
+    Ok(Built { machine: m, warnings, system, notice })
 }
 
 /// Branche le Multiface II dont la ROM est `path`. CD-MF2-010.
@@ -110,6 +149,9 @@ pub struct Session {
     altgr: bool,
     /// Configuration de la dernière mise sous tension (modèle et ROMs).
     built: Config,
+    /// Langue effective et ROM système de la dernière mise sous tension. CD-ROM-002, CD-ROM-004.
+    built_language: Language,
+    system_rom: String,
     /// Nom du prochain snapshot, relu à l'ouverture de la page Snapshots.
     next_snap: Option<String>,
     /// F9 maintenue : accélération. CD-HOT-010.
@@ -208,10 +250,14 @@ impl Session {
     /// CD-SES-001 : une ROM manquante est une erreur ; un média manquant ouvre le menu.
     pub fn new<P: Platform>(p: &mut P, config: Config) -> Result<Session, String> {
         let rate = p.audio().sample_rate();
-        let (machine, warnings) = build_machine(&mut Vfs { fss: p.filesystems() }, &config, rate)?;
+        let layout = resolve_layout(config.layout, p.input().host_layout());
+        let language = resolve_language(config.language, layout);
+        let Built { machine, warnings, system, notice } = build_machine(&mut Vfs { fss: p.filesystems() }, &config, language, rate)?;
         let mut s = Session {
             machine,
-            keyboard: Keyboard::new(resolve_layout(config.layout, p.input().host_layout()), config.kb_mode, config.joy_keys),
+            keyboard: Keyboard::new(layout, config.kb_mode, config.joy_keys),
+            built_language: language,
+            system_rom: system,
             config,
             menu: Menu::new(),
             paused: false,
@@ -236,6 +282,7 @@ impl Session {
         s.keyboard.set_rom(s.machine.hw.mem.os_rom());
         s.machine.hw.tape_sound = s.config.tape_sound;
         s.insert_config_media(p);
+        s.banner = notice.map(|n| (n, BANNER_FRAMES));
         if !warnings.is_empty() {
             s.fail(warnings.join(" ; "));
         }
@@ -458,10 +505,16 @@ impl Session {
                 self.save_disk(p, 0);
                 self.save_disk(p, 1);
                 self.save_tape(p);
-                match build_machine(&mut Vfs { fss: p.filesystems() }, &self.config, self.rate) {
-                    Ok((m, warnings)) => {
-                        self.machine = m;
+                let language = self.language();
+                match build_machine(&mut Vfs { fss: p.filesystems() }, &self.config, language, self.rate) {
+                    Ok(Built { machine, warnings, system, notice }) => {
+                        self.machine = machine;
                         self.built = self.config.clone();
+                        self.built_language = language;
+                        self.system_rom = system;
+                        if let Some(n) = notice {
+                            self.banner = Some((n, BANNER_FRAMES));
+                        }
                         self.keyboard.set_rom(self.machine.hw.mem.os_rom());
                         self.machine.hw.tape_sound = self.config.tape_sound;
                         self.resume();
@@ -600,10 +653,26 @@ impl Session {
         })
     }
 
-    /// Modèle ou ROMs changés depuis la dernière mise sous tension.
+    /// ROM système chargée à la dernière mise sous tension. CD-ROM-004.
+    pub fn system_rom(&self) -> &str {
+        &self.system_rom
+    }
+
+    /// Langue effective des ROMs système. CD-ROM-002.
+    fn language(&self) -> Language {
+        resolve_language(self.config.language, self.keyboard.layout)
+    }
+
+    /// Modèle ou ROMs changés depuis la dernière mise sous tension (dont la langue effective,
+    /// quand les ROMs système sont celles du modèle). CD-ROM-002.
     fn power_pending(&self) -> bool {
         let (a, b) = (&self.built, &self.config);
-        a.model != b.model || a.rom != b.rom || a.cartridge != b.cartridge || a.ext_roms != b.ext_roms
+        let by_language = if b.model.profile().plus { b.cartridge.is_none() } else { b.rom.is_none() };
+        a.model != b.model
+            || a.rom != b.rom
+            || a.cartridge != b.cartridge
+            || a.ext_roms != b.ext_roms
+            || (by_language && self.language() != self.built_language)
     }
 
     /// Bandeau en cours, s'il y en a un.
@@ -850,6 +919,8 @@ impl Session {
                         next_snapshot: self.next_snap.as_deref(),
                         message: None,
                         layout: self.keyboard.layout,
+                        language: self.language(),
+                        rom: &self.system_rom,
                         power_menu: p.power_menu(),
                         fullscreen_only: p.fullscreen_only(),
                         pads: [names[0].as_deref(), names[1].as_deref()],
@@ -902,6 +973,8 @@ impl Session {
                 next_snapshot: self.next_snap.as_deref(),
                 message: self.message.as_deref(),
                 layout: self.keyboard.layout,
+                language: self.language(),
+                rom: &self.system_rom,
                 power_menu: p.power_menu(),
                 fullscreen_only: p.fullscreen_only(),
                 pads: [names[0].as_deref(), names[1].as_deref()],

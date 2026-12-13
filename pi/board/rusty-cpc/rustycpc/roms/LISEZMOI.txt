@@ -1,11 +1,22 @@
 Rusty CPC - ROMs systeme
 
-Les ROMs du CPC ne sont pas fournies avec l'application (droits d'auteur).
-Deposez ici les fichiers suivants :
+Les ROMs systeme du CPC sont incluses dans Rusty CPC, avec l'autorisation
+d'Amstrad : 464, 664 et 6128 en anglais, 6128 en francais et en espagnol,
+cartouche des 464+ et 6128+ en anglais et en francais. La langue suit le
+clavier ; elle se change dans le menu Machine (F12).
 
-  CPC464     cpc464.rom   (OS 1.0 + BASIC 1.0, 32 Ko)
-  CPC664     cpc664.rom   (OS + BASIC 1.1, 32 Ko) et amsdos.rom (16 Ko)
-  CPC6128    cpc6128.rom  (OS + BASIC 1.1, 32 Ko) et amsdos.rom (16 Ko)
+Une ROM deposee ici sous l'un de ces noms remplace celle incluse :
 
-Pour le 464+ et le 6128+, la cartouche systeme AmstradPlus.f4.cpr va dans
-le dossier cartridges/ des documents de Rusty CPC.
+  CPC464     cpc464.rom    (OS 1.0 + BASIC 1.0, 32 Ko)
+  CPC664     cpc664.rom    (OS + BASIC 1.1, 32 Ko)
+  CPC6128    cpc6128.rom   (OS + BASIC 1.1, 32 Ko)
+  664, 6128  amsdos.rom    (16 Ko)
+
+Autres langues : suffixe f (francais), sp (espagnol) ou s (suedois),
+par exemple cpc6128f.rom, cpc464sp.rom, cpc6128s.rom.
+
+Cartouche systeme des Plus, dans le dossier cartridges/ des documents :
+AmstradPlus.v4.cpr (anglais), AmstradPlus.f4.cpr (francais),
+AmstradPlus.s4.cpr (espagnol).
+
+ROMs du CPC : (C) Amstrad plc ; BASIC et AMSDOS : (C) Locomotive Software.

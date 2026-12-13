@@ -7,7 +7,7 @@ use common::*;
 use cpc_core::machine::Model;
 use cpc_formats::dsk::{BlankFormat, Disk};
 use cpc_formats::sna::SnaState;
-use hypervisor::config::{Config, KbMode, Layout, Monitor, CONFIG_PATH};
+use hypervisor::config::{Config, KbMode, Language, Layout, Monitor, CONFIG_PATH};
 use hypervisor::session::{Action, Session};
 use hypervisor::vfs::MemFs;
 use platform_api::{InputEvent, PAD_DOWN, PAD_FIRE1, PAD_MENU, PAD_SELECT, PAD_UP};
@@ -96,10 +96,46 @@ fn int_009_session_menus_media() {
     p.input.0.push_back(InputEvent::Quit);
     assert_eq!(s.frame(&mut p), Action::Quit);
 
-    // ROM absente : erreur rendue à l'hôte
+    // ROM choisie absente : erreur rendue à l'hôte
     let mut empty = FakePlatform::new(Box::new(MemFs::new("sd")));
-    let e = Session::new(&mut empty, Config::default()).err().unwrap();
-    assert!(e.contains("cpc6128.rom"), "{e}");
+    let cfg = Config { rom: Some("sd:/rusty-cpc/roms/absente.rom".into()), ..Config::default() };
+    let e = Session::new(&mut empty, cfg).err().unwrap();
+    assert!(e.contains("absente.rom"), "{e}");
+}
+
+/// Vérifie : INT-025 (CD-ROM-002 à 004) — ROMs système incluses, langue, priorité à l'utilisateur
+#[test]
+fn int_025_included_roms_and_language() {
+    // Dossiers vides : ROMs incluses, anglaises par défaut, françaises sur un clavier français
+    let mut p = FakePlatform::new(Box::new(MemFs::new("sd")));
+    let s = Session::new(&mut p, Config::default()).expect("ROM incluse");
+    assert_eq!((s.system_rom(), s.banner()), ("6128 anglais (v3)", None));
+    p.input.1 = Some("fr");
+    let s = Session::new(&mut p, Config::default()).unwrap();
+    assert_eq!(s.system_rom(), "6128 francais (f3)");
+    let plus = Config { model: Model::Cpc6128Plus, ..Config::default() };
+    assert_eq!(Session::new(&mut p, plus.clone()).unwrap().system_rom(), "Plus francaise (f4)");
+    let es = Config { language: Language::Es, ..plus };
+    assert_eq!(Session::new(&mut p, es).unwrap().system_rom(), "Plus anglaise (v4)", "pas de Plus espagnol inclus");
+    // Langue choisie absente pour le modèle : ROM anglaise, bandeau, sans menu
+    let cfg = Config { model: Model::Cpc464, language: Language::Es, ..Config::default() };
+    let s = Session::new(&mut p, cfg).unwrap();
+    assert_eq!(s.system_rom(), "464 anglais (v1)");
+    assert_eq!(s.banner(), Some("Pas de ROM espagnol : ROM anglaise"));
+    assert!(!s.is_paused());
+    // ROM de l'utilisateur : prioritaire, signalée si son contenu n'est pas celui attendu
+    let mut p = FakePlatform::new(Box::new(MemFs::new("sd").with("/rusty-cpc/roms/cpc6128.rom", &rom())));
+    let s = Session::new(&mut p, Config::default()).unwrap();
+    assert_eq!(s.system_rom(), "cpc6128.rom (inconnue)");
+    assert!(s.banner().unwrap().starts_with("cpc6128.rom non reconnue (CRC "), "{:?}", s.banner());
+    assert!(!s.is_paused());
+    // Changer la langue demande une mise sous tension
+    let mut p = FakePlatform::new(Box::new(MemFs::new("sd")));
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+    let fr = Config { language: Language::Fr, ..Config::default() };
+    s.apply(&mut p, hypervisor::menu::Command::Config(Box::new(fr)));
+    s.apply(&mut p, hypervisor::menu::Command::PowerOn);
+    assert_eq!(s.system_rom(), "6128 francais (f3)");
 }
 
 /// Vérifie : INT-010 (CD-CFG-002)
@@ -327,7 +363,7 @@ fn int_016_extension_rom_slots() {
     assert_eq!(slot(&mut s, 5), [0; 4], "slot vide : ROM du BASIC");
 
     // Machine -> ROMs d'extension -> Slot 5 -> ext.rom, puis « Mise sous tension »
-    p.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER]);
+    p.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]);
     p.keys(&[DOWN; 5]);
     p.keys(&[ENTER, DOWN, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
@@ -341,7 +377,7 @@ fn int_016_extension_rom_slots() {
     assert!(Session::load_config(&mut p).ext_roms[5].is_some(), "enregistré");
 
     // Vider le slot : défaut rendu à la mise sous tension suivante
-    p.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER]);
+    p.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]);
     p.keys(&[DOWN; 5]);
     p.keys(&[ENTER, ENTER]);
     p.keys(&[DOWN; 11]);
@@ -351,12 +387,12 @@ fn int_016_extension_rom_slots() {
     assert_eq!(slot(&mut s, 5), [0; 4]);
 
     // 6128 Plus : carte de ROMs sur le connecteur d'extension, la ROM remplace la cartouche (CD-MEM-011)
-    let fs = MemFs::new("sd").with("/rusty-cpc/cartridges/AmstradPlus.f4.cpr", &[0x55u8; 0x8000]).with("/rusty-cpc/roms/ext.rom", &ext);
+    let fs = MemFs::new("sd").with("/rusty-cpc/cartridges/AmstradPlus.v4.cpr", &[0x55u8; 0x8000]).with("/rusty-cpc/roms/ext.rom", &ext);
     let mut pp = FakePlatform::new(Box::new(fs));
     let plus = Config { model: Model::Cpc6128Plus, ..Config::default() };
     let mut sp = Session::new(&mut pp, plus).unwrap();
     // Machine -> ROMs d'extension -> Slot 5 -> ext.rom, puis « Mise sous tension »
-    pp.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER]);
+    pp.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]);
     pp.keys(&[DOWN; 5]);
     pp.keys(&[ENTER, DOWN, DOWN, ENTER]);
     pp.keys(&[DOWN; 11]);
@@ -414,7 +450,7 @@ fn int_017_multiface_stop() {
     // Machine -> Multiface II -> mf2.rom : branché aussitôt, sans mise sous tension
     s.machine.cpu.pc = 0x4000; // programme en cours (NOP en RAM)
     p.keys(&[F12, DOWN, DOWN, ENTER]);
-    p.keys(&[DOWN; 3]);
+    p.keys(&[DOWN; 4]);
     p.keys(&[ENTER, DOWN, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.config.multiface.as_deref(), Some("sd:/rusty-cpc/roms/mf2.rom"));
@@ -438,7 +474,7 @@ fn int_017_multiface_stop() {
 
     // Retirer pendant l'usage : reste branché jusqu'à la mise sous tension
     p.keys(&[F12, DOWN, DOWN, ENTER]);
-    p.keys(&[DOWN; 3]);
+    p.keys(&[DOWN; 4]);
     p.keys(&[ENTER, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.config.multiface, None);
@@ -453,7 +489,7 @@ fn int_017_multiface_stop() {
 
     // Plus : refusé avec un message
     let plus = Config { model: Model::Cpc6128Plus, ..Config::default() };
-    let fs = MemFs::new("sd").with("/rusty-cpc/cartridges/AmstradPlus.f4.cpr", &rom()[..0x4000]).with("/rusty-cpc/roms/mf2.rom", &mf);
+    let fs = MemFs::new("sd").with("/rusty-cpc/cartridges/AmstradPlus.v4.cpr", &rom()[..0x4000]).with("/rusty-cpc/roms/mf2.rom", &mf);
     let mut pp = FakePlatform::new(Box::new(fs));
     let mut sp = Session::new(&mut pp, plus.clone()).unwrap();
     sp.apply(&mut pp, hypervisor::menu::Command::Config(Box::new(Config { multiface: Some("sd:/rusty-cpc/roms/mf2.rom".into()), ..plus })));

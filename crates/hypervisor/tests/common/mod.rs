@@ -86,7 +86,18 @@ impl Clock for FakeClock {
     }
 }
 
-/// Le dossier `media/` du dépôt monté comme `sd:/rusty-cpc/` (comme le frontal PC).
+/// Fichier `rel` de `media/`, ou pour `roms/` et `cartridges/`, la ROM système incluse du même
+/// nom (`assets/roms/`).
+pub fn repo_file(rel: &str) -> Option<Vec<u8>> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    std::fs::read(root.join("media").join(rel)).ok().or_else(|| {
+        let name = rel.strip_prefix("roms/").or_else(|| rel.strip_prefix("cartridges/"))?;
+        std::fs::read(root.join("assets/roms").join(name)).ok()
+    })
+}
+
+/// Le dossier `media/` du dépôt monté comme `sd:/rusty-cpc/` (comme le frontal PC), complété
+/// des ROMs système incluses.
 pub struct MediaFs(pub PathBuf);
 impl MediaFs {
     pub fn repo() -> Self {
@@ -113,7 +124,8 @@ impl FileSystem for MediaFs {
             .collect())
     }
     fn read(&mut self, path: &str) -> Result<Vec<u8>, FsError> {
-        std::fs::read(self.host(path)?).map_err(|_| FsError::NotFound)
+        let rel = path.strip_prefix("/rusty-cpc/").ok_or(FsError::NotFound)?;
+        repo_file(rel).ok_or(FsError::NotFound)
     }
     fn write(&mut self, _path: &str, _data: &[u8]) -> Result<(), FsError> {
         Err(FsError::Unsupported) // les tests ne modifient jamais media/
