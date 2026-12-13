@@ -50,6 +50,9 @@ langue suit le clavier du système (français pour un clavier français, anglais
 dans le menu Machine (F12). Au premier lancement, Rusty CPC crée ses dossiers ; une ROM déposée dans
 `roms/` sous le nom attendu remplace celle incluse (liste dans `roms/LISEZMOI.txt`).
 
+Les menus de l'émulateur sont en français, en anglais ou en espagnol : par défaut dans la langue
+du système, à changer dans Système → Langue des menus (F12).
+
 | | Linux | Windows | macOS |
 |---|---|---|---|
 | Configuration (`config.ini`) | `~/.config/rusty-cpc` | `%APPDATA%\Rusty CPC` | `~/Library/Application Support/Rusty CPC` |
