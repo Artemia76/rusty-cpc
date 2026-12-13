@@ -1,0 +1,35 @@
+Rusty CPC - tarjeta SD de la Raspberry Pi
+
+Esta particion (RUSTYCPC) contiene todo lo que el emulador lee y escribe.
+Se abre desde cualquier PC (Windows, macOS, Linux).
+
+ANTES DEL PRIMER ARRANQUE
+-------------------------
+1. Escriba la imagen en la tarjeta SD con Raspberry Pi Imager.
+2. Saque la tarjeta y vuelva a ponerla en el PC: aparecen dos
+   unidades, BOOT y RUSTYCPC. No modifique BOOT.
+   (Si Windows propone formatear una unidad, rechacelo.)
+3. Las ROMs del CPC vienen incluidas (con el permiso de Amstrad):
+   nada que copiar. Para usar las suyas, vea roms/LEEME.txt.
+4. Si quiere, copie sus discos en disks/, sus cintas
+   en tapes/ y sus cartuchos en cartridges/.
+5. Expulse la tarjeta de forma segura (clic derecho > Expulsar),
+   pongala en la Raspberry Pi y conectela: el CPC arranca.
+
+Antes del primer arranque, la particion ocupa 64 MB. En el primer
+arranque, se amplia hasta ocupar toda la tarjeta, sin borrar
+nada de lo que haya copiado.
+
+LAS CARPETAS
+------------
+  roms/         sus ROMs (sustituyen a las incluidas; ROMs de expansion)
+  cartridges/   cartuchos .cpr
+  disks/        discos .dsk (y archivos .zip)
+  tapes/        cintas .cdt / .tzx
+  snapshots/    instantaneas .sna
+  screenshots/  capturas de pantalla (F3)
+  config.ini    configuracion (escrita por el emulador)
+  wifi.txt      red Wi-Fi: vea wifi-exemple.txt
+
+Para apagar, use el menu (F12) > Sistema > Apagar.
+Para medir el tiempo de arranque, cree un archivo vacio llamado bootlog.
