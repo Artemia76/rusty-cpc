@@ -13,4 +13,7 @@
 *.sna
 *.cpr
 /tests/roms/
+# ROMs système incluses dans l'application, avec l'autorisation d'Amstrad (assets/roms/LISEZMOI.md)
+!/assets/roms/*.rom
+!/assets/roms/*.cpr
 /media/config.ini
