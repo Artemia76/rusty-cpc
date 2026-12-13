@@ -48,3 +48,17 @@ diffuse sans modification, avec l'autorisation d'Amstrad, qui en conserve les dr
 et leurs empreintes sont décrits dans `assets/roms/LISEZMOI.md` des sources.
 
 Amstrad CPC ROMs are included with the permission of Amstrad plc, which retains its copyright.
+
+## Cassette de démonstration « Welcome to Amsoft »
+
+La cassette de démonstration livrée avec les CPC 464 (faces A et B) est incluse dans l'exécutable et
+copiée dans le dossier `tapes/`. Elle n'est pas sous licence GPL :
+
+    Welcome to Amsoft : Copyright (C) 1984 Amsoft (Amstrad Consumer Electronics plc).
+
+Elle est diffusée sans modification, avec la même autorisation d'Amstrad que les ROMs (message de
+Cliff Lawson, Amstrad plc, 1999), Amstrad en conservant les droits. Fichiers et empreintes :
+`assets/demos/LISEZMOI.md` des sources.
+
+The "Welcome to Amsoft" demonstration tape is included with the permission of Amstrad plc, which
+retains its copyright.

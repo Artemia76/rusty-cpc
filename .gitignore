@@ -17,3 +17,5 @@
 !/assets/roms/*.rom
 !/assets/roms/*.cpr
 /media/config.ini
+# Cassette de démonstration d'Amstrad incluse, avec son autorisation (assets/demos/LISEZMOI.md)
+!/assets/demos/*.cdt

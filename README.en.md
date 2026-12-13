@@ -77,6 +77,8 @@ SD card.
   **F10** the Media menu, **Shift+F10** flips the disk.
 - The Media menu creates blank disks (DATA or SYSTEM) and tapes; the tape deck records (`SAVE` to
   tape, "record" choice), and the tape is written back as `.cdt` when ejected.
+- The original 464 demonstration tape, "Welcome to Amsoft" (1984, included with the permission
+  of Amstrad), is placed in `tapes/`: on a 464, `RUN"`, then F4 (PLAY).
 - Command-line options: `rusty-cpc --help`.
 
 ## Layers

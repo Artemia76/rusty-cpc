@@ -219,3 +219,61 @@ fn wait_ready(m: &mut cpc_core::machine::Machine, max: usize) {
     }
     panic!("pas de Ready après la cassette ({max} trames) :\n{}", m.screen_text().join("\n"));
 }
+
+/// Cassette de démonstration incluse (assets/demos/).
+fn demo_tape(side: &str) -> cpc_formats::tzx::TapeImage {
+    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/demos")
+        .join(format!("Welcome to Amsoft (1984) (Side {side}).cdt"));
+    cpc_formats::tzx::parse(&std::fs::read(p).unwrap()).unwrap()
+}
+
+/// Charge la cassette insérée (`run"`) jusqu'à 5 s émulées sans moteur ; nombre de trames.
+fn load_tape(m: &mut cpc_core::machine::Machine, max: usize) -> usize {
+    type_text(m, "run\"\n");
+    for _ in 0..50 {
+        m.run_frame();
+    }
+    type_text(m, " ");
+    let (mut frames, mut off) = (0, 0);
+    while off < 250 && frames < max {
+        m.run_frame();
+        frames += 1;
+        off = if m.hw.ppi.cassette_motor() { 0 } else { off + 1 };
+    }
+    assert!(off >= 250, "le moteur tourne encore après {frames} trames (bloc {})", m.hw.tape.block());
+    frames
+}
+
+/// SYS-MED-007 — Cassette de démonstration incluse « Welcome to Amsoft » (1984) sur 464 : la face A
+/// se charge en entier et lance la démo graphique, la face B lance l'initiation au clavier.
+#[test]
+fn sys_med_007_welcome_tape() {
+    let Some(mut m) = boot(Model::Cpc464) else { return };
+    m.insert_tape(demo_tape("A"));
+    load_tape(&mut m, 30_000);
+    assert!(m.hw.tape.block() + 1 >= m.hw.tape.block_count(), "face A lue en entier : bloc {}", m.hw.tape.block());
+    for _ in 0..1500 {
+        m.run_frame();
+    }
+    let screen = m.screen_text();
+    assert!(
+        !screen.iter().any(|l| ["Ready", "Read error", "Loading", "Press PLAY"].iter().any(|p| l.contains(p))),
+        "la démo n'a pas démarré :\n{}",
+        screen.join("\n")
+    );
+    let colours: std::collections::HashSet<u32> = m.hw.fb.iter().copied().collect();
+    assert!(colours.len() >= 3, "démo graphique : {} couleurs", colours.len());
+
+    let Some(mut m) = boot(Model::Cpc464) else { return };
+    m.insert_tape(demo_tape("B"));
+    load_tape(&mut m, 10_000);
+    for _ in 0..100 {
+        m.run_frame();
+    }
+    assert!(
+        screen_has(&m, |l| l.contains("KEYBOARD FAMILIARISATION")),
+        "initiation au clavier absente :\n{}",
+        m.screen_text().join("\n")
+    );
+}

@@ -49,5 +49,6 @@ La ligne TC n'est pas câblée sur le CPC : une lecture ou une écriture s'arrê
 | SYS-MED-002 | 464 et cassette Sapiens : `RUN"`, une touche, puis le chargement va jusqu'au démarrage du jeu (l'écran sort du BASIC). Ignoré si le fichier est absent. |
 | SYS-MED-005 | 464 et cassette protégée Speedlock 2 (Never Ending Story) : `RUN"`, une touche, puis le chargeur rapide lit tous ses blocs (le moteur tourne jusqu'à la fin de la bande, sans retour au BASIC). Ignoré si le fichier est absent. |
 | SYS-MED-006 | 464 et cassette vierge : `SAVE"t"`, REC + PLAY à l'invite, une touche ; la bande enregistrée est écrite en CDT (CD-FMT-017), relue par `parse`, puis `LOAD"t"` et `LIST` redonnent le programme. |
+| SYS-MED-007 | 464 et cassette incluse « Welcome to Amsoft » : `RUN"`, une touche ; la face A se charge en entier (moteur arrêté 5 s, au plus 30 000 trames) et lance la démo graphique (pas de Ready ni d'erreur, au moins 3 couleurs) ; la face B affiche l'initiation au clavier. |
 | SYS-MED-004 | Jeux du commerce sur disquette (Sorcery, Chip's Challenge) sur 6128 : après `RUN"`, le jeu quitte le BASIC sans message d'erreur disque. Ignoré si les fichiers sont absents. |
 | SYS-MED-003 | Snapshot : un programme BASIC est sauvegardé en SNA puis restauré dans une machine neuve, et `LIST` l'affiche. |

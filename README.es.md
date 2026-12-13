@@ -78,6 +78,8 @@ tarjeta SD de la Pi.
   atajos, **F10** el menú Medios, **Mayús+F10** da la vuelta al disco.
 - El menú Medios crea discos (DATA o SYSTEM) y cintas vírgenes; la pletina graba (`SAVE` en cinta,
   opción «grabación»), y la cinta se reescribe en `.cdt` al expulsarla.
+- La cinta de demostración original de los 464, «Welcome to Amsoft» (1984, incluida con el permiso
+  de Amstrad), se coloca en `tapes/`: en un 464, `RUN"` y luego F4 (PLAY).
 - Opciones de línea de comandos: `rusty-cpc --help`.
 
 ## Capas

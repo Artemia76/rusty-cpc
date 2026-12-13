@@ -21,6 +21,8 @@ cp -r "$BOARD_DIR/rustycpc/." "$BINARIES_DIR/rustycpc/"
 for d in roms disks tapes cartridges snapshots screenshots; do
 	mkdir -p "$BINARIES_DIR/rustycpc/$d"
 done
+# CD-DSK-021 : cassette de démonstration incluse (assets/demos/), comme au premier lancement sur PC
+cp "$BR2_EXTERNAL_RUSTY_CPC_PATH"/../assets/demos/*.cdt "$BINARIES_DIR/rustycpc/tapes/"
 touch "$BINARIES_DIR/rustycpc/.agrandir"
 MEDIA_FILES=$(cd "$BINARIES_DIR" && printf '\t\t\t"%s",\n' rustycpc/* rustycpc/.agrandir)
 

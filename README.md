@@ -76,6 +76,8 @@ carte SD du Pi.
   **F10** le menu Médias, **Maj+F10** retourne la disquette.
 - Le menu Médias crée des disquettes (DATA ou SYSTEM) et des cassettes vierges ; la platine enregistre
   (`SAVE` sur cassette, choix « enregistrement »), et la cassette est réécrite en `.cdt` à l'éjection.
+- La cassette de démonstration d'origine des 464, « Welcome to Amsoft » (1984, incluse avec
+  l'autorisation d'Amstrad), est déposée dans `tapes/` : sur un 464, `RUN"`, puis F4 (PLAY).
 - Options de ligne de commande : `rusty-cpc --help`.
 
 ## Couches

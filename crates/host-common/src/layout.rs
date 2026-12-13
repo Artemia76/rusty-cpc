@@ -131,6 +131,21 @@ pub fn roms_notice(ui: Ui) -> (&'static str, &'static str) {
     }]
 }
 
+/// Médias de démonstration d'Amstrad, inclus avec son autorisation (`assets/demos/LISEZMOI.md`) :
+/// (sous-dossier des documents, nom, contenu). CD-DSK-021.
+pub const DEMOS: [(&str, &str, &[u8]); 2] = [
+    (
+        "tapes",
+        "Welcome to Amsoft (1984) (Side A).cdt",
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/demos/Welcome to Amsoft (1984) (Side A).cdt")),
+    ),
+    (
+        "tapes",
+        "Welcome to Amsoft (1984) (Side B).cdt",
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/demos/Welcome to Amsoft (1984) (Side B).cdt")),
+    ),
+];
+
 /// Sous-dossiers des documents de l'utilisateur.
 pub const DOC_DIRS: [&str; 5] = ["disks", "tapes", "cartridges", "snapshots", "screenshots"];
 
@@ -140,7 +155,13 @@ pub fn first_run(l: &Layout) -> std::io::Result<()> {
     std::fs::create_dir_all(&l.config)?;
     std::fs::create_dir_all(l.roms())?;
     for d in DOC_DIRS {
-        std::fs::create_dir_all(l.docs.join(d))?;
+        let dir = l.docs.join(d);
+        // CD-DSK-021 : démos déposées quand le dossier est créé, pas de nouveau si on les efface
+        let new = !dir.exists();
+        std::fs::create_dir_all(&dir)?;
+        for (_, name, data) in DEMOS.iter().filter(|(sub, _, _)| new && *sub == d) {
+            std::fs::write(dir.join(name), data)?;
+        }
     }
     for (file, text) in ROMS_NOTICES {
         let path = l.roms().join(file);
@@ -168,6 +189,19 @@ mod tests {
         }
     }
 
+    /// Démos incluses : cassettes lisibles, contenu d'origine (empreintes de assets/demos/LISEZMOI.md).
+    /// Vérifie : CD-DSK-021
+    #[test]
+    fn demos_are_the_originals() {
+        use cpc_formats::zip::crc32;
+        let crcs = [0xCDFF71CF, 0xAA8A6BA3];
+        for ((_, name, data), crc) in DEMOS.iter().zip(crcs) {
+            assert_eq!(crc32(data), crc, "{name}");
+            let tape = cpc_formats::tzx::parse(data).unwrap_or_else(|e| panic!("{name} : {e:?}"));
+            assert!(!tape.blocks.is_empty(), "{name}");
+        }
+    }
+
     /// Vérifie : CD-DSK-015
     #[test]
     fn first_run_creates_folders() {
@@ -182,10 +216,19 @@ mod tests {
         for d in DOC_DIRS {
             assert!(root.join("p").join(d).is_dir(), "{d}");
         }
+        // CD-DSK-021 : démos dans le dossier créé
+        for (sub, name, data) in DEMOS {
+            assert_eq!(std::fs::read(root.join("p").join(sub).join(name)).unwrap(), data, "{name}");
+        }
         // un LISEZMOI existant n'est pas remplacé
         std::fs::write(root.join("d/roms/LISEZMOI.txt"), "perso").unwrap();
         first_run(&l).unwrap();
         assert_eq!(std::fs::read_to_string(root.join("d/roms/LISEZMOI.txt")).unwrap(), "perso");
+        // une démo effacée ne revient pas
+        let (sub, name, _) = DEMOS[0];
+        std::fs::remove_file(root.join("p").join(sub).join(name)).unwrap();
+        first_run(&l).unwrap();
+        assert!(!root.join("p").join(sub).join(name).exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
