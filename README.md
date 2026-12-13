@@ -64,7 +64,7 @@ Vos ROMs vont dans le sous-dossier `roms/`. Une installation 0.1.0 qui avait dé
 l'ancien dossier (`~/.local/share/rusty-cpc/roms`, `%APPDATA%\Rusty CPC\roms` ou
 `~/Library/Application Support/Rusty CPC/roms`) continue de s'en servir.
 
-Pour trouver ce dossier : F12 → Système → « Ouvrir le dossier des medias » l'ouvre dans le
+Pour trouver ce dossier : F12 → Médias → Dossier des médias → « Ouvrir le dossier » l'ouvre dans le
 gestionnaire de fichiers, et son chemin est écrit dessous. Le navigateur de fichiers du menu
 (Insérer...) mène aussi au dossier personnel et aux Téléchargements : un jeu téléchargé s'insère
 sans avoir à le déplacer.

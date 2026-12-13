@@ -556,29 +556,41 @@ impl Menu {
             Page::Fixed(PageId::Media) => (
                 tx("Medias").into(),
                 String::new(),
-                vec![
-                    head(tx("Disquettes")),
-                    sub(tx("Lecteur A"), drive_name(0), PageId::Drive(0)),
-                    sub(tx("Lecteur B"), drive_name(1), PageId::Drive(1)),
-                    blank(),
-                    head(tx("Cassette")),
-                    sub(tx("Platine"), media(ui, &c.tape), PageId::Tape),
-                    info(
-                        "",
-                        if c.tape.is_none() {
-                            String::new()
-                        } else if t.recording || t.play {
-                            format!("{}, {}", deck_name(ui, t), tape_state(st))
-                        } else {
-                            tape_state(st)
-                        },
-                    ),
-                    blank(),
-                    head(tx("Instantanes")),
-                    sub("Snapshots", "", PageId::Snapshots),
-                    blank(),
-                    retour(ui),
-                ],
+                {
+                    let mut v = vec![
+                        head(tx("Disquettes")),
+                        sub(tx("Lecteur A"), drive_name(0), PageId::Drive(0)),
+                        sub(tx("Lecteur B"), drive_name(1), PageId::Drive(1)),
+                        blank(),
+                        head(tx("Cassette")),
+                        sub(tx("Platine"), media(ui, &c.tape), PageId::Tape),
+                        info(
+                            "",
+                            if c.tape.is_none() {
+                                String::new()
+                            } else if t.recording || t.play {
+                                format!("{}, {}", deck_name(ui, t), tape_state(st))
+                            } else {
+                                tape_state(st)
+                            },
+                        ),
+                        blank(),
+                        head(tx("Instantanes")),
+                        sub("Snapshots", "", PageId::Snapshots),
+                        blank(),
+                    ];
+                    // CD-MNU-007 : où mettre ses fichiers, et y aller
+                    if let Some(dir) = st.media_folder {
+                        v.extend([
+                            head(tx("Dossier des medias")),
+                            it(tx("Ouvrir le dossier"), "", Act::Cmd(Command::OpenMediaFolder)).hint("Entree : ouvrir le dossier"),
+                            info("", fit_left(dir, 40)),
+                            blank(),
+                        ]);
+                    }
+                    v.push(retour(ui));
+                    v
+                },
             ),
             Page::Fixed(PageId::Drive(d)) => {
                 let d = *d;
@@ -789,15 +801,6 @@ impl Menu {
                         sub(tx("Raccourcis"), "F1", PageId::Help),
                         blank(),
                     ];
-                    // CD-MNU-007 : où mettre ses fichiers, et y aller
-                    if let Some(dir) = st.media_folder {
-                        v.push(
-                            it(tx("Ouvrir le dossier des medias"), "", Act::Cmd(Command::OpenMediaFolder))
-                                .hint("Entree : ouvrir le dossier"),
-                        );
-                        v.push(info("", fit_left(dir, 40)));
-                        v.push(blank());
-                    }
                     // CD-API-006
                     if st.power_menu {
                         v.push(it(tx("Eteindre"), "", Act::Cmd(Command::Quit)).hint("Entree : eteindre l'appareil"));
@@ -1365,15 +1368,17 @@ mod tests {
         let cfg = Config::default();
         let mut fs = fss();
         let mut m = Menu::new();
-        m.open(PageId::System);
-        assert!(!labels(&m, &cfg).iter().any(|n| n == "Ouvrir le dossier des medias"), "masqué sans dossier (Pi)");
+        m.open(PageId::Media);
+        assert!(!labels(&m, &cfg).iter().any(|n| n == "Ouvrir le dossier"), "masqué sans dossier (Pi)");
         let st = Status { media_folder: Some("~/Documents/Rusty CPC"), ..Status::new(&cfg) };
         let v = m.view(&st);
-        let i = v.lines.iter().position(|l| l.label == "Ouvrir le dossier des medias").expect("ligne");
+        let i = v.lines.iter().position(|l| l.label == "Ouvrir le dossier").expect("ligne");
+        assert_eq!(v.lines[i - 1].label, "Dossier des medias", "sous son titre");
         assert_eq!(v.lines[i + 1].value, "~/Documents/Rusty CPC", "chemin sous l'action");
-        assert_eq!(press_st(&mut m, &st, &mut fs, &[Down, Down, Down, Enter]), Some(Command::OpenMediaFolder));
+        // Lecteur A, Lecteur B, Platine, Snapshots, puis l'action
+        assert_eq!(press_st(&mut m, &st, &mut fs, &[Down, Down, Down, Down, Enter]), Some(Command::OpenMediaFolder));
         let st = Status { ui: Ui::Es, ..st };
-        assert!(m.view(&st).lines.iter().any(|l| l.label == "Abrir la carpeta de medios"));
+        assert!(m.view(&st).lines.iter().any(|l| l.label == "Abrir la carpeta"));
     }
 
     /// Vérifie : CD-MNU-008

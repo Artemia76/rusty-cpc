@@ -255,7 +255,7 @@ pub const TEXTS: &[(&str, &str, &str)] = &[
     ("Pas de snapshot rapide (F6)", "No quick snapshot (F6)", "Sin instantanea rapida (F6)"),
     ("Snapshot rapide charge  (F7)", "Quick snapshot loaded  (F7)", "Instantanea rapida cargada  (F7)"),
     ("configuration sauvee", "settings saved", "configuracion guardada"),
-    ("Ouvrir le dossier des medias", "Open the media folder", "Abrir la carpeta de medios"),
+    ("Ouvrir le dossier", "Open the folder", "Abrir la carpeta"),
     ("Dossier des medias", "Media folder", "Carpeta de medios"),
     ("Dossier personnel", "Home folder", "Carpeta personal"),
     ("Telechargements", "Downloads", "Descargas"),
