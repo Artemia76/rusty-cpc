@@ -4,3 +4,5 @@
 *.ico binary
 # Notes de la partition RUSTYCPC du Pi : lues aussi sous Windows
 pi/board/rusty-cpc/rustycpc/**/*.txt text eol=crlf
+# Notes de la version portable de Windows
+packaging/windows/portable/*.txt text eol=crlf
