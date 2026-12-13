@@ -21,8 +21,8 @@ fn main() {
 #[cfg(target_os = "linux")]
 mod app {
     use host_common::fs::{HostFs, SdFs};
-    use host_common::i18n::{early_ui, media_arg, readme_roms, tr, trf, Ui};
-    use host_common::layout::{first_run, Layout, Origin, README_ROMS};
+    use host_common::i18n::{early_ui, media_arg, tr, trf, Ui};
+    use host_common::layout::{first_run, roms_notice, Layout, Origin};
     use hypervisor::config::CONFIG_PATH;
     use hypervisor::vfs::Vfs;
     use hypervisor::session::Session;
@@ -184,11 +184,9 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
             Ok(s) => s,
             Err(e) => {
                 eprintln!("{e}");
-                // SP-PI-010 : LISEZMOI.txt de la partition (français), sinon la notice dans la langue
-                let readme = match ui {
-                    Ui::Fr => std::fs::read_to_string(layout.roms().join("LISEZMOI.txt")).unwrap_or_else(|_| README_ROMS.into()),
-                    _ => readme_roms(ui).into(),
-                };
+                // SP-PI-010 : notice de la partition dans la langue (LISEZMOI, README ou LEEME)
+                let (file, text) = roms_notice(ui);
+                let readme = std::fs::read_to_string(layout.roms().join(file)).unwrap_or_else(|_| text.into());
                 show_error(&mut p, &e, &readme, ui);
                 return Ok(0);
             }

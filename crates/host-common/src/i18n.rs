@@ -62,64 +62,10 @@ pub const HOST_TEXTS: &[(&str, &str, &str)] = &[
     ("snapshot enregistré : {}", "snapshot saved: {}", "snapshot guardado: {}"),
 ];
 
-/// Notice des ROMs système (`roms/LISEZMOI.txt` en français), affichée avec une erreur de ROM.
+/// Notice des ROMs système dans la langue `ui` (CD-DSK-015), affichée avec une erreur de ROM.
 pub fn readme_roms(ui: Ui) -> &'static str {
-    match ui {
-        Ui::Fr => crate::layout::README_ROMS,
-        Ui::En => README_ROMS_EN,
-        Ui::Es => README_ROMS_ES,
-    }
+    crate::layout::roms_notice(ui).1
 }
-
-const README_ROMS_EN: &str = "\
-Rusty CPC - system ROMs
-
-The CPC system ROMs are included in Rusty CPC, with the permission of
-Amstrad: 464, 664 and 6128 in English, 6128 in French and Spanish,
-464+ and 6128+ cartridge in English and French. The language follows
-the keyboard; it can be changed in the Machine menu (F12).
-
-A ROM placed here under one of these names replaces the included one:
-
-  CPC464     cpc464.rom    (OS 1.0 + BASIC 1.0, 32 KB)
-  CPC664     cpc664.rom    (OS + BASIC 1.1, 32 KB)
-  CPC6128    cpc6128.rom   (OS + BASIC 1.1, 32 KB)
-  664, 6128  amsdos.rom    (16 KB)
-
-Other languages: suffix f (French), sp (Spanish) or s (Swedish),
-for example cpc6128f.rom, cpc464sp.rom, cpc6128s.rom.
-
-Plus system cartridge, in the cartridges/ folder of the documents:
-AmstradPlus.v4.cpr (English), AmstradPlus.f4.cpr (French),
-AmstradPlus.s4.cpr (Spanish).
-
-CPC ROMs: (C) Amstrad plc; BASIC and AMSDOS: (C) Locomotive Software.
-";
-
-const README_ROMS_ES: &str = "\
-Rusty CPC - ROMs del sistema
-
-Las ROMs del sistema del CPC vienen incluidas en Rusty CPC, con el
-permiso de Amstrad: 464, 664 y 6128 en ingles, 6128 en frances y en
-espanol, cartucho de los 464+ y 6128+ en ingles y en frances. El idioma
-sigue al teclado; se cambia en el menu Maquina (F12).
-
-Una ROM colocada aqui con uno de estos nombres sustituye a la incluida:
-
-  CPC464     cpc464.rom    (OS 1.0 + BASIC 1.0, 32 KB)
-  CPC664     cpc664.rom    (OS + BASIC 1.1, 32 KB)
-  CPC6128    cpc6128.rom   (OS + BASIC 1.1, 32 KB)
-  664, 6128  amsdos.rom    (16 KB)
-
-Otros idiomas: sufijo f (frances), sp (espanol) o s (sueco),
-por ejemplo cpc6128f.rom, cpc464sp.rom, cpc6128s.rom.
-
-Cartucho del sistema de los Plus, en la carpeta cartridges/ de los
-documentos: AmstradPlus.v4.cpr (ingles), AmstradPlus.f4.cpr (frances),
-AmstradPlus.s4.cpr (espanol).
-
-ROMs del CPC: (C) Amstrad plc; BASIC y AMSDOS: (C) Locomotive Software.
-";
 
 #[cfg(test)]
 mod tests {
@@ -145,7 +91,7 @@ mod tests {
         for ui in [Ui::Fr, Ui::En, Ui::Es] {
             let t = readme_roms(ui);
             assert!(t.is_ascii() && t.lines().all(|l| l.len() <= 76), "{ui:?}");
-            assert_eq!(t.lines().count(), crate::layout::README_ROMS.lines().count(), "{ui:?}");
+            assert_eq!(t.lines().count(), readme_roms(Ui::Fr).lines().count(), "{ui:?}");
             assert!(t.contains("cpc6128sp.rom") || t.contains("cpc464sp.rom"));
         }
     }

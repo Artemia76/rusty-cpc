@@ -1,5 +1,6 @@
 //! Racines de `sd:/rusty-cpc/` sur l'hôte et premier lancement (CD-DSK-013, CD-DSK-015, CD-HCO-001, CD-HCO-004).
 
+use crate::i18n::Ui;
 use std::path::PathBuf;
 
 /// D'où viennent les emplacements.
@@ -39,7 +40,7 @@ impl Layout {
     }
 }
 
-/// Contenu de `roms/LISEZMOI.txt`.
+/// Contenu de `roms/LISEZMOI.txt` (notice en français).
 pub const README_ROMS: &str = "\
 Rusty CPC - ROMs systeme
 
@@ -65,19 +66,87 @@ AmstradPlus.s4.cpr (espagnol).
 ROMs du CPC : (C) Amstrad plc ; BASIC et AMSDOS : (C) Locomotive Software.
 ";
 
+/// Contenu de `roms/README.txt` (notice en anglais).
+pub const README_ROMS_EN: &str = "\
+Rusty CPC - system ROMs
+
+The CPC system ROMs are included in Rusty CPC, with the permission of
+Amstrad: 464, 664 and 6128 in English, 6128 in French and Spanish,
+464+ and 6128+ cartridge in English and French. The language follows
+the keyboard; it can be changed in the Machine menu (F12).
+
+A ROM placed here under one of these names replaces the included one:
+
+  CPC464     cpc464.rom    (OS 1.0 + BASIC 1.0, 32 KB)
+  CPC664     cpc664.rom    (OS + BASIC 1.1, 32 KB)
+  CPC6128    cpc6128.rom   (OS + BASIC 1.1, 32 KB)
+  664, 6128  amsdos.rom    (16 KB)
+
+Other languages: suffix f (French), sp (Spanish) or s (Swedish),
+for example cpc6128f.rom, cpc464sp.rom, cpc6128s.rom.
+
+Plus system cartridge, in the cartridges/ folder of the documents:
+AmstradPlus.v4.cpr (English), AmstradPlus.f4.cpr (French),
+AmstradPlus.s4.cpr (Spanish).
+
+CPC ROMs: (C) Amstrad plc; BASIC and AMSDOS: (C) Locomotive Software.
+";
+
+/// Contenu de `roms/LEEME.txt` (notice en espagnol).
+pub const README_ROMS_ES: &str = "\
+Rusty CPC - ROMs del sistema
+
+Las ROMs del sistema del CPC vienen incluidas en Rusty CPC, con el
+permiso de Amstrad: 464, 664 y 6128 en ingles, 6128 en frances y en
+espanol, cartucho de los 464+ y 6128+ en ingles y en frances. El idioma
+sigue al teclado; se cambia en el menu Maquina (F12).
+
+Una ROM colocada aqui con uno de estos nombres sustituye a la incluida:
+
+  CPC464     cpc464.rom    (OS 1.0 + BASIC 1.0, 32 KB)
+  CPC664     cpc664.rom    (OS + BASIC 1.1, 32 KB)
+  CPC6128    cpc6128.rom   (OS + BASIC 1.1, 32 KB)
+  664, 6128  amsdos.rom    (16 KB)
+
+Otros idiomas: sufijo f (frances), sp (espanol) o s (sueco),
+por ejemplo cpc6128f.rom, cpc464sp.rom, cpc6128s.rom.
+
+Cartucho del sistema de los Plus, en la carpeta cartridges/ de los
+documentos: AmstradPlus.v4.cpr (ingles), AmstradPlus.f4.cpr (frances),
+AmstradPlus.s4.cpr (espanol).
+
+ROMs del CPC: (C) Amstrad plc; BASIC y AMSDOS: (C) Locomotive Software.
+";
+
+/// Notices des ROMs écrites dans `roms/` : (fichier, texte) pour chaque langue. CD-DSK-015.
+pub const ROMS_NOTICES: [(&str, &str); 3] =
+    [("LISEZMOI.txt", README_ROMS), ("README.txt", README_ROMS_EN), ("LEEME.txt", README_ROMS_ES)];
+
+/// Notice des ROMs dans la langue `ui` : (fichier, texte).
+pub fn roms_notice(ui: Ui) -> (&'static str, &'static str) {
+    ROMS_NOTICES[match ui {
+        Ui::Fr => 0,
+        Ui::En => 1,
+        Ui::Es => 2,
+    }]
+}
+
 /// Sous-dossiers des documents de l'utilisateur.
 pub const DOC_DIRS: [&str; 5] = ["disks", "tapes", "cartridges", "snapshots", "screenshots"];
 
-/// Premier lancement : dossiers et `roms/LISEZMOI.txt`. CD-DSK-015.
+/// Premier lancement : dossiers et notices des ROMs (`roms/LISEZMOI.txt`, `README.txt`,
+/// `LEEME.txt`), chacune écrite si elle manque. CD-DSK-015.
 pub fn first_run(l: &Layout) -> std::io::Result<()> {
     std::fs::create_dir_all(&l.config)?;
     std::fs::create_dir_all(l.roms())?;
     for d in DOC_DIRS {
         std::fs::create_dir_all(l.docs.join(d))?;
     }
-    let readme = l.roms().join("LISEZMOI.txt");
-    if !readme.exists() {
-        std::fs::write(readme, README_ROMS.replace('\n', if cfg!(windows) { "\r\n" } else { "\n" }))?;
+    for (file, text) in ROMS_NOTICES {
+        let path = l.roms().join(file);
+        if !path.exists() {
+            std::fs::write(path, text.replace('\n', if cfg!(windows) { "\r\n" } else { "\n" }))?;
+        }
     }
     Ok(())
 }
@@ -86,14 +155,17 @@ pub fn first_run(l: &Layout) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    /// L'image du Pi contient déjà `roms/LISEZMOI.txt` : même texte. Vérifie : CD-PIS-005
+    /// L'image du Pi contient déjà les notices de `roms/` : mêmes textes. Vérifie : CD-PIS-005
     #[test]
     fn pi_image_roms_readme_matches() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../pi/board/rusty-cpc/rustycpc/roms/LISEZMOI.txt");
-        let Ok(text) = std::fs::read_to_string(path) else {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../pi/board/rusty-cpc/rustycpc/roms");
+        if !std::path::Path::new(dir).is_dir() {
             return; // sources sans l'arbre pi/ (paquet)
-        };
-        assert_eq!(text.replace("\r\n", "\n"), README_ROMS);
+        }
+        for (file, text) in ROMS_NOTICES {
+            let on_image = std::fs::read_to_string(format!("{dir}/{file}")).unwrap_or_else(|_| panic!("{file} absent"));
+            assert_eq!(on_image.replace("\r\n", "\n"), text, "{file}");
+        }
     }
 
     /// Vérifie : CD-DSK-015
@@ -103,7 +175,10 @@ mod tests {
         let l = Layout { config: root.join("c"), data: root.join("d"), docs: root.join("p"), origin: Origin::System };
         first_run(&l).unwrap();
         assert!(root.join("c").is_dir());
-        assert!(root.join("d/roms/LISEZMOI.txt").is_file());
+        for (file, _) in ROMS_NOTICES {
+            assert!(root.join("d/roms").join(file).is_file(), "{file}");
+        }
+        assert!(std::fs::read_to_string(root.join("d/roms/LEEME.txt")).unwrap().contains("ROMs del sistema"));
         for d in DOC_DIRS {
             assert!(root.join("p").join(d).is_dir(), "{d}");
         }

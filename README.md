@@ -48,7 +48,7 @@ Les ROMs système du CPC sont incluses, avec l'autorisation d'Amstrad : 464, 664
 6128 en français et en espagnol, cartouche système des 464+ et 6128+ en anglais et en français. La
 langue suit le clavier du système (français pour un clavier français, anglais sinon) et se change
 dans le menu Machine (F12). Au premier lancement, Rusty CPC crée ses dossiers ; une ROM déposée dans
-`roms/` sous le nom attendu remplace celle incluse (liste dans `roms/LISEZMOI.txt`).
+`roms/` sous le nom attendu remplace celle incluse (liste dans `roms/LISEZMOI.txt`, en anglais `README.txt`, en espagnol `LEEME.txt`).
 
 Les menus de l'émulateur sont en français, en anglais ou en espagnol : par défaut dans la langue
 du système, à changer dans Système → Langue des menus (F12).
