@@ -5,7 +5,10 @@
 //! fixe, `trf` pour un gabarit dont les `{}` reçoivent les arguments dans l'ordre (l'anglais peut
 //! les placer ailleurs). Textes sans accents : la police du menu est celle de la ROM du CPC.
 
+use alloc::format;
 use alloc::string::String;
+use cpc_formats::FormatError;
+use platform_api::FsError;
 
 /// Langue effective de l'interface. CD-I18N-001.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,8 +53,43 @@ pub fn trf(ui: Ui, fr: &'static str, args: &[&str]) -> String {
     out
 }
 
+/// Cause d'une erreur de fichier ou de format, dans la langue de l'interface. CD-I18N-004.
+pub trait Explain {
+    fn explain(&self, ui: Ui) -> String;
+}
+
+impl Explain for FsError {
+    fn explain(&self, ui: Ui) -> String {
+        match self {
+            FsError::NotFound => tr(ui, "fichier absent").into(),
+            FsError::Io(e) => trf(ui, "lecture ou ecriture impossible ({})", &[e]),
+            FsError::Unsupported => tr(ui, "operation impossible sur ce support").into(),
+            FsError::Network(e) => trf(ui, "erreur reseau ({})", &[e]),
+        }
+    }
+}
+
+impl Explain for FormatError {
+    fn explain(&self, ui: Ui) -> String {
+        match self {
+            FormatError::BadMagic => tr(ui, "format de fichier inconnu").into(),
+            FormatError::Truncated => tr(ui, "fichier tronque").into(),
+            FormatError::Corrupt(what) => trf(ui, "fichier corrompu ({})", &[what]),
+            FormatError::Unsupported(n) => trf(ui, "bloc ou version non pris en charge (&{})", &[&format!("{n:02X}")]),
+        }
+    }
+}
+
 /// Traductions : (français, anglais, espagnol). CD-I18N-002.
 pub const TEXTS: &[(&str, &str, &str)] = &[
+    ("fichier absent", "file not found", "archivo no encontrado"),
+    ("lecture ou ecriture impossible ({})", "cannot read or write ({})", "no se puede leer o escribir ({})"),
+    ("operation impossible sur ce support", "not possible on this storage", "no es posible en este soporte"),
+    ("erreur reseau ({})", "network error ({})", "error de red ({})"),
+    ("format de fichier inconnu", "unknown file format", "formato de archivo desconocido"),
+    ("fichier tronque", "truncated file", "archivo truncado"),
+    ("fichier corrompu ({})", "corrupt file ({})", "archivo danado ({})"),
+    ("bloc ou version non pris en charge (&{})", "unsupported block or version (&{})", "bloque o version no admitidos (&{})"),
     ("auto", "auto", "auto"),
     ("Reprendre", "Resume", "Continuar"),
     ("Medias", "Media", "Medios"),
@@ -291,5 +329,24 @@ mod tests {
         assert_eq!(trf(Ui::En, "Lecteur {}", &["A"]), "Drive A");
         assert_eq!(tr(Ui::En, "Retour"), "Back");
         assert_eq!(tr(Ui::Es, "Retour"), "Volver");
+    }
+
+    /// Vérifie : CD-I18N-004
+    #[test]
+    fn errors_explained() {
+        assert_eq!(FsError::NotFound.explain(Ui::Fr), "fichier absent");
+        assert_eq!(FsError::NotFound.explain(Ui::En), "file not found");
+        assert_eq!(FormatError::Unsupported(0x15).explain(Ui::Es), "bloque o version no admitidos (&15)");
+        for ui in [Ui::Fr, Ui::En, Ui::Es] {
+            let all = [
+                FsError::Io("x".into()).explain(ui),
+                FsError::Unsupported.explain(ui),
+                FsError::Network("x".into()).explain(ui),
+                FormatError::BadMagic.explain(ui),
+                FormatError::Truncated.explain(ui),
+                FormatError::Corrupt("x").explain(ui),
+            ];
+            assert!(all.iter().all(|t| t.is_ascii() && !t.is_empty()));
+        }
     }
 }

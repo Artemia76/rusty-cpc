@@ -5,7 +5,7 @@ use crate::config::{
     language_label, layout_name, model_name, rom_slots, Config, KbMode, Language, Layout, Monitor, UiLanguage, LANGUAGES, LAYOUTS,
     MODELS, UI_LANGUAGES,
 };
-use crate::i18n::{tr, trf, Ui};
+use crate::i18n::{tr, trf, Explain, Ui};
 use crate::ui::{fit_left, Line, Style, View};
 use crate::vfs::{file_name, join, parent, zip_split, Kind, Vfs, ROOT};
 use alloc::boxed::Box;
@@ -919,7 +919,7 @@ impl Menu {
         View { title, right, lines, selected, footer, message: msg.is_some() }
     }
 
-    fn open_dir(&mut self, vfs: &mut Vfs, target: Target, dir: String, replace: bool) {
+    fn open_dir(&mut self, vfs: &mut Vfs, ui: Ui, target: Target, dir: String, replace: bool) {
         match vfs.browse(&dir, target.kind()) {
             Ok(entries) => {
                 let page = (Page::Picker { target, dir, entries }, 0);
@@ -929,7 +929,7 @@ impl Menu {
                     self.stack.push(page);
                 }
             }
-            Err(e) => self.note = Some(format!("{dir} : {e:?}")),
+            Err(e) => self.note = Some(format!("{dir} : {}", e.explain(ui))),
         }
     }
 
@@ -1066,8 +1066,8 @@ impl Menu {
             Act::Pick(t) => {
                 let home = t.kind().home();
                 match Self::inserted_dir(st, *t) {
-                    Some(d) if vfs.browse(&d, t.kind()).is_ok() => self.open_dir(vfs, *t, d, false),
-                    _ => self.open_dir(vfs, *t, home, false),
+                    Some(d) if vfs.browse(&d, t.kind()).is_ok() => self.open_dir(vfs, st.ui, *t, d, false),
+                    _ => self.open_dir(vfs, st.ui, *t, home, false),
                 }
             }
             Act::NewMedia(t) => {
@@ -1098,14 +1098,14 @@ impl Menu {
             Act::Up => {
                 if let Some((Page::Picker { target, dir, .. }, _)) = self.stack.last() {
                     let (t, up) = (*target, parent(dir));
-                    self.open_dir(vfs, t, up, true);
+                    self.open_dir(vfs, st.ui, t, up, true);
                 }
             }
             Act::Entry(e) => {
                 let Some((Page::Picker { target, dir, .. }, _)) = self.stack.last() else { return None };
                 let (t, path) = (*target, join(dir, &e.name));
                 if e.is_dir {
-                    self.open_dir(vfs, t, path, true);
+                    self.open_dir(vfs, st.ui, t, path, true);
                 } else {
                     self.stack.pop();
                     return Some(match t {
@@ -1527,7 +1527,7 @@ mod tests {
         assert!(m.view(&st).message);
         press_st(&mut m, &st, &mut empty, &[Down, Enter, Enter, Enter]);
         assert_eq!(m.page(), Some(PageId::Drive(0)));
-        assert!(m.view(&st).footer.contains("NotFound"));
+        assert!(m.view(&st).footer.contains("fichier absent"), "{}", m.view(&st).footer);
         // Platine sans cassette
         m.open(PageId::Tape);
         assert_eq!(value(&m.view(&st), "Position"), "-");

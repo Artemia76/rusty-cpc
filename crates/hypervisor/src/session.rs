@@ -2,7 +2,7 @@
 //! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-SES).
 
 use crate::config::{language_label, resolve_language, resolve_layout, resolve_ui, rom_slots, Config, Language, CONFIG_PATH};
-use crate::i18n::{tr, trf, Ui};
+use crate::i18n::{tr, trf, Explain, Ui};
 use crate::keyboard::{host_char, Keyboard};
 use crate::keymap::{is_hotkey, HID_MENU_KEY};
 use crate::menu::{Command, DriveStatus, Menu, Nav, PageId, Status, TapeStatus};
@@ -72,7 +72,7 @@ fn system_file(vfs: &mut Vfs, dir: &str, name: &str) -> Option<Vec<u8>> {
 /// Construction de la machine depuis la configuration, ROMs système dans la langue effective
 /// `lang` ; messages dans la langue de l'interface `ui`. CD-SES-001, CD-SES-007, CD-ROM-003, CD-ROM-004.
 pub fn build_machine(vfs: &mut Vfs, cfg: &Config, lang: Language, ui: Ui, rate: u32) -> Result<Built, String> {
-    let read = |vfs: &mut Vfs, p: &str| vfs.read(p).map_err(|e| format!("{p} : {e:?}"));
+    let read = |vfs: &mut Vfs, p: &str| vfs.read(p).map_err(|e| format!("{p} : {}", e.explain(ui)));
     // CD-FMT-040 : ROMs sans leur éventuel en-tête AMSDOS
     let rom = |d: Vec<u8>| strip_amsdos_header(&d).to_vec();
     let plus = cfg.model.profile().plus;
@@ -88,7 +88,7 @@ pub fn build_machine(vfs: &mut Vfs, cfg: &Config, lang: Language, ui: Ui, rate: 
                 .iter()
                 .enumerate()
                 .find_map(|(i, n)| system_file(vfs, &home, n).map(|d| (i, d)))
-                .ok_or_else(|| format!("{} : NotFound", join(&home, &names[0])))?;
+                .ok_or_else(|| format!("{} : {}", join(&home, &names[0]), FsError::NotFound.explain(ui)))?;
             if i > 0 && cfg.language != Language::Auto {
                 notes.push(trf(ui, "Pas de ROM {} : ROM anglaise", &[tr(ui, language_label(lang))]));
             }
@@ -107,7 +107,7 @@ pub fn build_machine(vfs: &mut Vfs, cfg: &Config, lang: Language, ui: Ui, rate: 
         }
     };
     let mut m = if plus {
-        let cart = Cartridge::parse(&data).map_err(|e| format!("{name} : {e:?}"))?;
+        let cart = Cartridge::parse(&data).map_err(|e| format!("{name} : {}", e.explain(ui)))?;
         Machine::new(cfg.model, &Roms { os_basic: &[], amsdos: None, cartridge: Some(&cart) }, rate)
     } else {
         let ams = system_file(vfs, &Kind::Rom.home(), "amsdos.rom").map(rom);
@@ -119,7 +119,7 @@ pub fn build_machine(vfs: &mut Vfs, cfg: &Config, lang: Language, ui: Ui, rate: 
         let Some(p) = slot else { continue };
         match vfs.read(p) {
             Ok(d) => m.hw.mem.set_upper_rom(n, rom16(strip_amsdos_header(&d))),
-            Err(e) => warnings.push(format!("slot {n} : {} : {e:?}", file_name(p))),
+            Err(e) => warnings.push(format!("slot {n} : {} : {}", file_name(p), e.explain(ui))),
         }
     }
     // CD-MF2-010 : Multiface II
@@ -140,7 +140,7 @@ fn plug_multiface(vfs: &mut Vfs, m: &mut Machine, path: &str, ui: Ui) -> Result<
     match vfs.read(path) {
         Ok(d) if m.attach_multiface(&d) => Ok(()),
         Ok(_) => Err(trf(ui, "{} : pas une ROM de Multiface II", &[file_name(path)])),
-        Err(e) => Err(format!("{} : {e:?}", file_name(path))),
+        Err(e) => Err(format!("{} : {}", file_name(path), e.explain(ui))),
     }
 }
 
@@ -372,7 +372,7 @@ impl Session {
         let Some(disk) = self.machine.eject_disk(d) else { return };
         if let (true, Some(path)) = (disk.modified, self.disk_slot(d).clone()) {
             if let Err(e) = (Vfs { fss: p.filesystems() }).write(&path, &disk.to_edsk()) {
-                self.fail(format!("{} : {e:?}", file_name(&path)));
+                self.fail(format!("{} : {}", file_name(&path), e.explain(self.ui)));
             }
         }
     }
@@ -404,9 +404,11 @@ impl Session {
     fn insert_disk<P: Platform>(&mut self, p: &mut P, d: usize, path: String) {
         self.save_disk(p, d);
         *self.disk_slot(d) = None;
-        let disk = (Vfs { fss: p.filesystems() }).read(&path).map_err(|e| format!("{e:?}")).and_then(|b| {
-            Disk::parse(&b).map_err(|e| format!("{e:?}"))
-        });
+        let ui = self.ui;
+        let disk = (Vfs { fss: p.filesystems() })
+            .read(&path)
+            .map_err(|e| e.explain(ui))
+            .and_then(|b| Disk::parse(&b).map_err(|e| e.explain(ui)));
         match disk {
             Ok(disk) => {
                 self.machine.insert_disk(d, disk);
@@ -424,7 +426,7 @@ impl Session {
         }
         let data = tzx::write(self.machine.hw.tape.save_image());
         if let Err(e) = (Vfs { fss: p.filesystems() }).write(&path, &data) {
-            self.fail(format!("{} : {e:?}", file_name(&path)));
+            self.fail(format!("{} : {}", file_name(&path), e.explain(self.ui)));
         }
     }
 
@@ -445,7 +447,7 @@ impl Session {
         match (Vfs { fss: p.filesystems() }).write(path, data) {
             Ok(()) => true,
             Err(e) => {
-                self.fail(format!("{} : {e:?}", file_name(path)));
+                self.fail(format!("{} : {}", file_name(path), e.explain(self.ui)));
                 false
             }
         }
@@ -453,10 +455,11 @@ impl Session {
 
     fn insert_tape<P: Platform>(&mut self, p: &mut P, path: String) {
         self.save_tape(p);
+        let ui = self.ui;
         let img = (Vfs { fss: p.filesystems() })
             .read(&path)
-            .map_err(|e| format!("{e:?}"))
-            .and_then(|b| tzx::parse(&b).map_err(|e| format!("{e:?}")));
+            .map_err(|e| e.explain(ui))
+            .and_then(|b| tzx::parse(&b).map_err(|e| e.explain(ui)));
         match img {
             Ok(img) => {
                 self.machine.insert_tape(img);
@@ -485,7 +488,7 @@ impl Session {
         let path = join(&Kind::Snapshot.home(), &name);
         match vfs.write(&path, &self.machine.snapshot().to_bytes()) {
             Ok(()) => self.message = Some(trf(self.ui, "snapshot : {}", &[&name])),
-            Err(e) => self.fail(format!("{name} : {e:?}")),
+            Err(e) => self.fail(format!("{name} : {}", e.explain(self.ui))),
         }
     }
 
@@ -613,10 +616,11 @@ impl Session {
             Command::TapeStop => self.machine.hw.tape.stop(),
             Command::TapeRewind => self.machine.hw.tape.rewind(0),
             Command::LoadSnapshot(path) => {
+                let ui = self.ui;
                 let s = (Vfs { fss: p.filesystems() })
                     .read(&path)
-                    .map_err(|e| format!("{e:?}"))
-                    .and_then(|b| SnaState::parse(&b).map_err(|e| format!("{e:?}")));
+                    .map_err(|e| e.explain(ui))
+                    .and_then(|b| SnaState::parse(&b).map_err(|e| e.explain(ui)));
                 match s {
                     Ok(s) => {
                         self.machine.restore(&s);
@@ -631,7 +635,7 @@ impl Session {
                 let r = (Vfs { fss: p.filesystems() }).write(&quick_snapshot_path(), &self.machine.snapshot().to_bytes());
                 self.notify(match r {
                     Ok(()) => tr(self.ui, "Snapshot rapide sauve  (F6)").into(),
-                    Err(e) => format!("rapide.sna : {e:?}"),
+                    Err(e) => format!("rapide.sna : {}", e.explain(self.ui)),
                 });
             }
             Command::QuickLoad => match (Vfs { fss: p.filesystems() }).read(&quick_snapshot_path()) {
@@ -650,7 +654,7 @@ impl Session {
                         self.saved = self.config.clone();
                         tr(self.ui, "configuration sauvee").into()
                     }
-                    Err(e) => format!("config.ini : {e:?}"),
+                    Err(e) => format!("config.ini : {}", e.explain(self.ui)),
                 });
             }
             Command::Quit => {
@@ -751,7 +755,7 @@ impl Session {
         };
         let text = match vfs.write(&join(&dir, &name), &png::encode(&img, w, h)) {
             Ok(()) => trf(self.ui, "Capture : {}", &[&name]),
-            Err(e) => format!("{name} : {e:?}"),
+            Err(e) => format!("{name} : {}", e.explain(self.ui)),
         };
         self.notify(text);
     }
@@ -835,7 +839,7 @@ impl Session {
         match (Vfs { fss: p.filesystems() }).write(CONFIG_PATH, self.config.to_ini().as_bytes()) {
             Ok(()) => self.saved = self.config.clone(),
             Err(e) => {
-                self.message = Some(format!("config.ini : {e:?}"));
+                self.message = Some(format!("config.ini : {}", e.explain(self.ui)));
                 self.autosave = false; // une seule tentative : pas d'écriture à chaque trame
             }
         }
