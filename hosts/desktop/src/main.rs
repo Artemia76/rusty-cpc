@@ -9,6 +9,7 @@ mod pads;
 mod paths;
 
 use host_common::pacer::Pacer;
+use host_common::i18n::{early_ui, media_arg, readme_roms, tr, trf, Ui};
 use host_common::{art, fs, open};
 
 use std::collections::VecDeque;
@@ -17,7 +18,8 @@ use std::time::{Duration, Instant};
 
 use cpc_core::keys::{char_to_key, SHIFT};
 use cpc_core::machine::{Model, FB_H, FB_W};
-use hypervisor::config::model_name;
+use hypervisor::config::{model_name, CONFIG_PATH};
+use hypervisor::i18n::Explain;
 use hypervisor::menu::Command;
 use hypervisor::session::{Action, Session};
 use hypervisor::vfs::{Kind, Vfs};
@@ -67,8 +69,59 @@ usage : rusty-cpc [MODÈLE] [OPTIONS] [FICHIER]
 Les options (sauf FICHIER) ne modifient pas la configuration enregistrée.
 F12 : menu, F1 : aide des raccourcis.";
 
-/// CD-DSK-001, CD-DSK-006, CD-DSK-007, CD-DSK-009, CD-DSK-010
-fn parse_args() -> Result<Options, String> {
+const USAGE_EN: &str = "\
+usage: rusty-cpc [MODEL] [OPTIONS] [FILE]
+
+  MODEL               464, 664, 6128, 464+ or 6128+
+  FILE                media opened according to its extension: .dsk, .cdt, .tzx, .sna, .cpr, .zip
+
+  --disk F, --disk-b F  disk in A: or B: (.dsk or .zip)
+  --tape F            tape (.cdt, .tzx or .zip)
+  --sna F             snapshot restored at startup
+  --cart F            Plus cartridge (.cpr)
+  --rom F             32 KB OS + BASIC ROM instead of the model's one
+  --media DIR         single folder for the settings, the ROMs and the media
+  --save-sna F        snapshot of the final state, on exit
+  --frames N          quit after N frames (tests)
+  --dump F.ppm        final picture as PPM (tests)
+  --type TEXT         type the text after startup (\\n: Return)
+  -h, --help          this help
+
+The options (except FILE) do not change the saved settings.
+F12: menu, F1: shortcut help.";
+
+const USAGE_ES: &str = "\
+uso: rusty-cpc [MODELO] [OPCIONES] [ARCHIVO]
+
+  MODELO              464, 664, 6128, 464+ o 6128+
+  ARCHIVO             medio abierto según su extensión: .dsk, .cdt, .tzx, .sna, .cpr, .zip
+
+  --disk F, --disk-b F  disco en A: o B: (.dsk o .zip)
+  --tape F            cinta (.cdt, .tzx o .zip)
+  --sna F             snapshot restaurado al arrancar
+  --cart F            cartucho de los Plus (.cpr)
+  --rom F             ROM OS + BASIC de 32 KB en lugar de la del modelo
+  --media DIR         carpeta única para la configuración, las ROMs y los medios
+  --save-sna F        snapshot del estado final, al salir
+  --frames N          sale tras N imágenes (pruebas)
+  --dump F.ppm        imagen final en PPM (pruebas)
+  --type TEXTO        teclea el texto tras el arranque (\\n: Intro)
+  -h, --help          esta ayuda
+
+Las opciones (salvo ARCHIVO) no modifican la configuración guardada.
+F12: menú, F1: ayuda de los atajos.";
+
+/// Aide de la ligne de commande dans la langue `ui`. CD-DSK-001, CD-I18N-005.
+fn usage(ui: Ui) -> &'static str {
+    match ui {
+        Ui::Fr => USAGE,
+        Ui::En => USAGE_EN,
+        Ui::Es => USAGE_ES,
+    }
+}
+
+/// CD-DSK-001, CD-DSK-006, CD-DSK-007, CD-DSK-009, CD-DSK-010 ; messages dans la langue `ui`
+fn parse_args(args: &[String], ui: Ui) -> Result<Options, String> {
     let mut o = Options {
         model: None,
         media: None,
@@ -83,7 +136,8 @@ fn parse_args() -> Result<Options, String> {
         rom: None,
         file: None,
     };
-    let mut it = std::env::args().skip(1);
+    let mut it = args.iter().cloned();
+    let missing = |spec: &str| trf(ui, "{} : valeur manquante", &[spec]);
     while let Some(a) = it.next() {
         match a.as_str() {
             "464" => o.model = Some(Model::Cpc464),
@@ -91,30 +145,30 @@ fn parse_args() -> Result<Options, String> {
             "6128" => o.model = Some(Model::Cpc6128),
             "464+" => o.model = Some(Model::Cpc464Plus),
             "6128+" => o.model = Some(Model::Cpc6128Plus),
-            "--cart" => o.cart = Some(it.next().ok_or("--cart F.cpr")?.into()),
-            "--rom" => o.rom = Some(it.next().ok_or("--rom F.rom")?.into()),
-            "--media" => o.media = Some(it.next().ok_or("--media DIR")?.into()),
+            "--cart" => o.cart = Some(it.next().ok_or_else(|| missing("--cart F.cpr"))?.into()),
+            "--rom" => o.rom = Some(it.next().ok_or_else(|| missing("--rom F.rom"))?.into()),
+            "--media" => o.media = Some(it.next().ok_or_else(|| missing("--media DIR"))?.into()),
             "--frames" => {
-                o.frames = Some(it.next().and_then(|v| v.parse().ok()).ok_or("--frames N")?)
+                o.frames = Some(it.next().and_then(|v| v.parse().ok()).ok_or_else(|| missing("--frames N"))?)
             }
-            "--dump" => o.dump = Some(it.next().ok_or("--dump F.ppm")?.into()),
-            "--type" => o.type_text = Some(it.next().ok_or("--type TEXTE")?.replace("\\n", "\n")),
-            "--disk" | "--disk-a" => o.disks[0] = Some(it.next().ok_or("--disk F.dsk")?.into()),
-            "--disk-b" => o.disks[1] = Some(it.next().ok_or("--disk-b F.dsk")?.into()),
-            "--tape" => o.tape = Some(it.next().ok_or("--tape F.cdt")?.into()),
-            "--sna" => o.sna = Some(it.next().ok_or("--sna F.sna")?.into()),
-            "--save-sna" => o.save_sna = Some(it.next().ok_or("--save-sna F.sna")?.into()),
+            "--dump" => o.dump = Some(it.next().ok_or_else(|| missing("--dump F.ppm"))?.into()),
+            "--type" => o.type_text = Some(it.next().ok_or_else(|| missing("--type TEXTE"))?.replace("\\n", "\n")),
+            "--disk" | "--disk-a" => o.disks[0] = Some(it.next().ok_or_else(|| missing("--disk F.dsk"))?.into()),
+            "--disk-b" => o.disks[1] = Some(it.next().ok_or_else(|| missing("--disk-b F.dsk"))?.into()),
+            "--tape" => o.tape = Some(it.next().ok_or_else(|| missing("--tape F.cdt"))?.into()),
+            "--sna" => o.sna = Some(it.next().ok_or_else(|| missing("--sna F.sna"))?.into()),
+            "--save-sna" => o.save_sna = Some(it.next().ok_or_else(|| missing("--save-sna F.sna"))?.into()),
             f if !f.starts_with('-') && o.file.is_none() => o.file = Some(f.into()),
             "-h" | "--help" => {
                 // CD-DSK-001 : aide (fenêtre d'information pour la version Windows sans console)
-                println!("{USAGE}");
+                println!("{}", usage(ui));
                 if cfg!(all(windows, feature = "gui")) {
                     use sdl2::messagebox::{show_simple_message_box, MessageBoxFlag};
-                    let _ = show_simple_message_box(MessageBoxFlag::INFORMATION, "Rusty CPC", USAGE, None);
+                    let _ = show_simple_message_box(MessageBoxFlag::INFORMATION, "Rusty CPC", usage(ui), None);
                 }
                 std::process::exit(0);
             }
-            _ => return Err(format!("argument inconnu : {a}\n\n{USAGE}")),
+            _ => return Err(format!("{}\n\n{}", trf(ui, "argument inconnu : {}", &[&a]), usage(ui))),
         }
     }
     Ok(o)
@@ -304,7 +358,8 @@ fn write_ppm(path: &PathBuf, fb: &[u32]) -> std::io::Result<()> {
 
 /// CD-DSK-016 : une erreur de démarrage s'affiche aussi dans une fenêtre (application sans console).
 fn main() {
-    if let Err(e) = run() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Err(e) = run(&args, startup_ui(&args)) {
         eprintln!("{e}");
         if !std::env::args().any(|a| a == "--frames") {
             use sdl2::messagebox::{show_simple_message_box, MessageBoxFlag};
@@ -314,10 +369,25 @@ fn main() {
     }
 }
 
-fn run() -> Result<(), String> {
-    let opt = parse_args()?;
+/// Langue des messages avant la session : `[interface]` de la configuration, sinon langue du
+/// système. CD-I18N-005.
+fn startup_ui(args: &[String]) -> Ui {
+    let config = paths::detect(media_arg(args).map(PathBuf::from)).ok().and_then(|layout| {
+        let mut fss: Vec<Box<dyn FileSystem>> = vec![Box::new(fs::SdFs { layout })];
+        (Vfs { fss: &mut fss }).read(CONFIG_PATH).ok().and_then(|d| String::from_utf8(d).ok())
+    });
+    early_ui(config.as_deref(), detect_language())
+}
+
+/// Titre de la fenêtre. CD-DSK-002.
+fn window_title(model: Model, ui: Ui) -> String {
+    format!("Rusty CPC — {}   [{}]", model_name(model), tr(ui, "F1 : aide, F12 : menu"))
+}
+
+fn run(args: &[String], ui: Ui) -> Result<(), String> {
+    let opt = parse_args(args, ui)?;
     // CD-DSK-013 / CD-DSK-015 : emplacements et premier lancement
-    let places = paths::detect(opt.media.clone())?;
+    let places = paths::detect(opt.media.clone()).map_err(|e| tr(ui, e).to_string())?;
     paths::first_run(&places).map_err(|e| format!("{} : {e}", places.data.display()))?;
     let sdl = sdl2::init()?;
     let audio = sdl.audio()?;
@@ -329,7 +399,7 @@ fn run() -> Result<(), String> {
     queue.resume();
     let video = sdl.video()?;
     let layout = detect_layout();
-    eprintln!("clavier du système : {layout}");
+    eprintln!("{}", trf(ui, "clavier du système : {}", &[layout]));
     let mut p = Desktop {
         video: DesktopVideo { buf: vec![0; OUT_W * OUT_H], request: None },
         audio: DesktopAudio { queue },
@@ -346,13 +416,15 @@ fn run() -> Result<(), String> {
 
     // CD-DSK-012 : la ligne de commande remplace la configuration enregistrée
     let mut cfg = Session::load_config(&mut p);
+    // CD-I18N-005 : langue des menus, clavier du système compris
+    let ui = Session::interface_language(&mut p, &cfg);
     if let Some(m) = opt.model {
         cfg.model = m;
     }
     // CD-VFS-005 : une archive ZIP donne sa première entrée du type
     let mut url = |f: &PathBuf, kind: Kind| -> Result<String, String> {
         let u = fs::file_url(f);
-        (Vfs { fss: &mut p.fss }).resolve(&u, kind).map_err(|e| format!("{} : {e:?}", f.display()))
+        (Vfs { fss: &mut p.fss }).resolve(&u, kind).map_err(|e| format!("{} : {}", f.display(), e.explain(ui)))
     };
     if let Some(r) = &opt.rom {
         cfg.rom = Some(url(r, Kind::Rom)?);
@@ -372,16 +444,16 @@ fn run() -> Result<(), String> {
     let mut sna = opt.sna.as_ref().map(|f| url(f, Kind::Snapshot)).transpose()?;
     // CD-DSK-017 : média sans option, reconnu par son extension
     if let Some(f) = &opt.file {
-        let (kind, path) = open::media_kind(&mut Vfs { fss: &mut p.fss }, &fs::file_url(f))?;
+        let (kind, path) = open::media_kind(&mut Vfs { fss: &mut p.fss }, &fs::file_url(f), ui)?;
         sna = open::into_config(&mut cfg, kind, path).or(sna);
     }
     // CD-DSK-016 : ROM ou cartouche manquante : où les déposer
     let mut s = Session::new(&mut p, cfg).map_err(|e| {
         format!(
-            "{e}\n\nROMs : {}\nCartouches : {}\n\n{}",
-            places.roms().display(),
-            places.docs.join("cartridges").display(),
-            paths::README_ROMS
+            "{e}\n\n{}\n{}\n\n{}",
+            trf(ui, "ROMs : {}", &[&places.roms().display().to_string()]),
+            trf(ui, "Cartouches : {}", &[&places.docs.join("cartridges").display().to_string()]),
+            readme_roms(ui)
         )
     })?;
     // CD-CFG-003 / CD-DSK-012 : options de ligne de commande = choix temporaires, non enregistrés
@@ -395,7 +467,7 @@ fn run() -> Result<(), String> {
         || opt.type_text.is_some();
     if overrides {
         s.autosave = false;
-        eprintln!("options de ligne de commande : configuration non enregistrée automatiquement");
+        eprintln!("{}", tr(ui, "options de ligne de commande : configuration non enregistrée automatiquement"));
     }
     if let Some(m) = s.message() {
         eprintln!("{m}");
@@ -408,9 +480,9 @@ fn run() -> Result<(), String> {
     }
 
     // CD-DSK-002
-    let title = format!("Rusty CPC — {}   [F1 : aide, F12 : menu]", model_name(s.machine.model));
+    let mut title = (s.machine.model, s.ui());
     let mut window = video
-        .window(&title, OUT_W as u32, OUT_H as u32)
+        .window(&window_title(title.0, title.1), OUT_W as u32, OUT_H as u32)
         .position_centered()
         .resizable()
         .build()
@@ -476,7 +548,7 @@ fn run() -> Result<(), String> {
                 // CD-DSK-018 : fichier déposé sur la fenêtre (ou ouvert depuis le Finder)
                 Event::DropFile { filename, .. } => {
                     let url = fs::file_url(std::path::Path::new(&filename));
-                    match open::media_kind(&mut Vfs { fss: &mut p.fss }, &url) {
+                    match open::media_kind(&mut Vfs { fss: &mut p.fss }, &url, s.ui()) {
                         Ok((kind, path)) => {
                             for cmd in open::commands(&s.config, kind, path) {
                                 s.apply(&mut p, cmd);
@@ -497,6 +569,11 @@ fn run() -> Result<(), String> {
             break;
         }
         frame += 1;
+        // CD-DSK-002 : titre à jour (modèle, langue des menus)
+        if title != (s.machine.model, s.ui()) {
+            title = (s.machine.model, s.ui());
+            let _ = canvas.window_mut().set_title(&window_title(title.0, title.1));
+        }
         // CD-API-005 : plein écran (proportions gardées par la taille logique) ou fenêtre ×1/×2
         if let Some((scale, full)) = p.video.request.take() {
             use sdl2::video::{FullscreenType, WindowPos};
@@ -530,11 +607,11 @@ fn run() -> Result<(), String> {
 
     if let Some(path) = &opt.dump {
         write_ppm(path, &s.machine.hw.fb).map_err(|e| format!("{} : {e}", path.display()))?;
-        println!("image enregistrée : {}", path.display());
+        println!("{}", trf(s.ui(), "image enregistrée : {}", &[&path.display().to_string()]));
     }
     if let Some(path) = &opt.save_sna {
         std::fs::write(path, s.machine.snapshot().to_bytes()).map_err(|e| format!("{} : {e}", path.display()))?;
-        println!("snapshot enregistré : {}", path.display());
+        println!("{}", trf(s.ui(), "snapshot enregistré : {}", &[&path.display().to_string()]));
     }
     // CD-DSK-008 / CD-SES-004 : disques modifiés réécrits
     s.shutdown(&mut p);

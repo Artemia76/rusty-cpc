@@ -21,10 +21,15 @@ pub enum Ui {
 /// Texte `fr` dans la langue `ui`. Une traduction absente est une erreur des tests (en version
 /// optimisée, le texte français est rendu). CD-I18N-002.
 pub fn tr(ui: Ui, fr: &'static str) -> &'static str {
+    tr_in(TEXTS, ui, fr)
+}
+
+/// Texte `fr` dans la langue `ui`, cherché dans `table` (textes des hôtes, CD-I18N-005).
+pub fn tr_in(table: &'static [(&'static str, &'static str, &'static str)], ui: Ui, fr: &'static str) -> &'static str {
     if ui == Ui::Fr || fr.is_empty() {
         return fr;
     }
-    match TEXTS.iter().find(|(k, _, _)| *k == fr) {
+    match table.iter().find(|(k, _, _)| *k == fr) {
         Some((_, en, es)) => {
             if ui == Ui::En {
                 en
@@ -41,9 +46,14 @@ pub fn tr(ui: Ui, fr: &'static str) -> &'static str {
 
 /// Gabarit `fr` traduit, ses `{}` remplacés par `args` dans l'ordre. CD-I18N-002.
 pub fn trf(ui: Ui, fr: &'static str, args: &[&str]) -> String {
+    fill(tr(ui, fr), args)
+}
+
+/// `template` dont les `{}` sont remplacés par `args` dans l'ordre.
+pub fn fill(template: &str, args: &[&str]) -> String {
     let mut out = String::new();
     let mut args = args.iter();
-    let mut rest = tr(ui, fr);
+    let mut rest = template;
     while let Some(i) = rest.find("{}") {
         out.push_str(&rest[..i]);
         out.push_str(args.next().copied().unwrap_or(""));

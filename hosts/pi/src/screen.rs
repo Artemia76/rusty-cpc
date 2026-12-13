@@ -36,14 +36,15 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     out
 }
 
-/// Image 768 × 560 : le message en jaune, puis `detail` (LISEZMOI des ROMs) en blanc. CD-PI-011.
-pub fn error_screen(message: &str, detail: &str, out: (usize, usize)) -> Vec<u32> {
+/// Image 768 × 560 : le message en jaune, puis `detail` (LISEZMOI des ROMs) en blanc, enfin
+/// `footer` (« une touche : éteindre ») en jaune. CD-PI-011.
+pub fn error_screen(message: &str, detail: &str, footer: &str, out: (usize, usize)) -> Vec<u32> {
     let rom = fallback_font_rom();
     let font = Font::from_os_rom(&rom);
     let mut fb = vec![BLUE; FB_W * FB_H];
     let width = COLS - 2;
     let mut row = 1;
-    for (text, colour) in [(message, YELLOW), ("", WHITE), (detail, WHITE), ("", WHITE), ("Une touche : eteindre.", YELLOW)] {
+    for (text, colour) in [(message, YELLOW), ("", WHITE), (detail, WHITE), ("", WHITE), (footer, YELLOW)] {
         for l in wrap(text, width) {
             if row < ROWS {
                 draw_text(&mut fb, font, 1, row, &l, colour, BLUE);
@@ -66,7 +67,7 @@ mod tests {
         let rom = fallback_font_rom();
         // « A » : ligne du haut de font8x8 = 0x0C (bits 2-3 à gauche) → 0x30 dans l'ordre du CPC
         assert_eq!(rom[0x3800 + 65 * 8], 0x30);
-        let img = error_screen("roms/cpc6128.rom : fichier absent", "Deposez ici les ROMs", (768, 560));
+        let img = error_screen("roms/cpc6128.rom : fichier absent", "Deposez ici les ROMs", "Une touche : eteindre.", (768, 560));
         assert_eq!(img.len(), 768 * 560);
         assert!(img.contains(&YELLOW) && img.contains(&WHITE) && img.contains(&BLUE));
         assert_eq!(wrap("un deux trois", 7), ["un deux", "trois"]);

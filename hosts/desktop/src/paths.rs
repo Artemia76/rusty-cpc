@@ -1,7 +1,7 @@
 //! Emplacements des fichiers de l'utilisateur selon le système (SP-APP-001, SP-APP-002).
 //! Conception : docs/cycle-en-v/04-conception/clavier-desktop.md (CD-DSK-013, CD-DSK-015).
 
-pub use host_common::layout::{first_run, Layout, Origin, README_ROMS};
+pub use host_common::layout::{first_run, Layout, Origin};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +52,7 @@ pub struct Env<'a> {
 }
 
 /// Choix des emplacements. CD-DSK-013.
-pub fn layout(env: &Env) -> Result<Layout, String> {
+pub fn layout(env: &Env) -> Result<Layout, &'static str> {
     if let Some(d) = &env.media_arg {
         return Ok(Layout::single(d.clone(), Origin::Argument));
     }
@@ -78,7 +78,7 @@ pub fn layout(env: &Env) -> Result<Layout, String> {
 }
 
 /// Emplacements de cette exécution.
-pub fn detect(media_arg: Option<PathBuf>) -> Result<Layout, String> {
+pub fn detect(media_arg: Option<PathBuf>) -> Result<Layout, &'static str> {
     let is_dir = |p: &Path| p.is_dir();
     let has_roms = |p: &Path| {
         std::fs::read_dir(p).is_ok_and(|d| {

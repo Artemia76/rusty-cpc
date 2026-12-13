@@ -1,6 +1,7 @@
 //! Ouverture d'un média donné sans option ou déposé sur la fenêtre (SP-APP-004).
 //! Conception : docs/cycle-en-v/04-conception/clavier-desktop.md (CD-DSK-017, CD-DSK-018).
 
+use crate::i18n::{trf, Ui};
 use hypervisor::config::Config;
 use hypervisor::menu::Command;
 use hypervisor::vfs::{Kind, Vfs};
@@ -12,20 +13,21 @@ fn is_zip(url: &str) -> bool {
     url.len() >= 4 && url[url.len() - 4..].eq_ignore_ascii_case(".zip")
 }
 
-/// Type d'un média et chemin à charger (première entrée du type pour une archive). CD-DSK-017.
-pub fn media_kind(vfs: &mut Vfs, url: &str) -> Result<(Kind, String), String> {
+/// Type d'un média et chemin à charger (première entrée du type pour une archive) ; erreur dans la
+/// langue `ui`. CD-DSK-017.
+pub fn media_kind(vfs: &mut Vfs, url: &str, ui: Ui) -> Result<(Kind, String), String> {
     let name = url.rsplit(['/', '\\']).next().unwrap_or(url);
     if is_zip(url) {
         return KINDS
             .iter()
             .find_map(|&k| vfs.resolve(url, k).ok().map(|p| (k, p)))
-            .ok_or_else(|| format!("{name} : aucun média reconnu dans l'archive"));
+            .ok_or_else(|| trf(ui, "{} : aucun media reconnu dans l'archive", &[name]));
     }
     KINDS
         .iter()
         .find(|k| k.accepts(name))
         .map(|&k| (k, url.to_string()))
-        .ok_or_else(|| format!("{name} : type de fichier inconnu (.dsk, .cdt, .tzx, .sna, .cpr ou .zip)"))
+        .ok_or_else(|| trf(ui, "{} : type de fichier inconnu (.dsk, .cdt, .tzx, .sna, .cpr ou .zip)", &[name]))
 }
 
 /// Place le média dans la configuration de démarrage ; renvoie le snapshot à restaurer. CD-DSK-017.
@@ -84,14 +86,15 @@ mod tests {
         let mut fss: Vec<Box<dyn FileSystem>> = vec![Box::new(HostFs)];
         let mut vfs = Vfs { fss: &mut fss };
 
-        assert_eq!(media_kind(&mut vfs, "file:/j/Jeu.DSK").unwrap(), (Kind::Disk, "file:/j/Jeu.DSK".into()));
-        assert_eq!(media_kind(&mut vfs, "file:/j/a.tzx").unwrap().0, Kind::Tape);
-        assert_eq!(media_kind(&mut vfs, "file:/j/a.sna").unwrap().0, Kind::Snapshot);
-        assert_eq!(media_kind(&mut vfs, "file:/j/a.cpr").unwrap().0, Kind::Cartridge);
-        assert!(media_kind(&mut vfs, "file:/j/a.txt").is_err());
+        assert_eq!(media_kind(&mut vfs, "file:/j/Jeu.DSK", Ui::Fr).unwrap(), (Kind::Disk, "file:/j/Jeu.DSK".into()));
+        assert_eq!(media_kind(&mut vfs, "file:/j/a.tzx", Ui::Fr).unwrap().0, Kind::Tape);
+        assert_eq!(media_kind(&mut vfs, "file:/j/a.sna", Ui::Fr).unwrap().0, Kind::Snapshot);
+        assert_eq!(media_kind(&mut vfs, "file:/j/a.cpr", Ui::Fr).unwrap().0, Kind::Cartridge);
+        assert!(media_kind(&mut vfs, "file:/j/a.txt", Ui::Fr).is_err());
+        assert_eq!(media_kind(&mut vfs, "file:/j/a.txt", Ui::En).unwrap_err(), "a.txt: unknown file type (.dsk, .cdt, .tzx, .sna, .cpr or .zip)");
         let url = file_url(&tape_zip);
-        assert_eq!(media_kind(&mut vfs, &url).unwrap(), (Kind::Tape, format!("{url}/jeu.cdt")));
-        assert!(media_kind(&mut vfs, &file_url(&empty_zip)).is_err());
+        assert_eq!(media_kind(&mut vfs, &url, Ui::Fr).unwrap(), (Kind::Tape, format!("{url}/jeu.cdt")));
+        assert!(media_kind(&mut vfs, &file_url(&empty_zip), Ui::Fr).is_err());
         std::fs::remove_dir_all(&root).unwrap();
 
         // cartouche : le modèle passe en 6128+ s'il n'est pas un Plus

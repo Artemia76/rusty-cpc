@@ -269,6 +269,18 @@ impl Session {
     }
 
     /// CD-SES-001 : une ROM manquante est une erreur ; un média manquant ouvre le menu.
+    /// Langue des menus que donnerait `config` sur cette plate-forme, pour les messages de l'hôte
+    /// (aide, erreurs au démarrage). CD-I18N-003.
+    pub fn interface_language<P: Platform>(p: &mut P, config: &Config) -> Ui {
+        let layout = resolve_layout(config.layout, p.input().host_layout());
+        resolve_ui(config.ui_language, p.input().host_language(), layout)
+    }
+
+    /// Langue effective des menus.
+    pub fn ui(&self) -> Ui {
+        self.ui
+    }
+
     pub fn new<P: Platform>(p: &mut P, config: Config) -> Result<Session, String> {
         let rate = p.audio().sample_rate();
         let layout = resolve_layout(config.layout, p.input().host_layout());

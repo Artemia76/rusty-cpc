@@ -21,7 +21,10 @@ fn main() {
 #[cfg(target_os = "linux")]
 mod app {
     use host_common::fs::{HostFs, SdFs};
+    use host_common::i18n::{early_ui, media_arg, readme_roms, tr, trf, Ui};
     use host_common::layout::{first_run, Layout, Origin, README_ROMS};
+    use hypervisor::config::CONFIG_PATH;
+    use hypervisor::vfs::Vfs;
     use hypervisor::session::Session;
     use platform_api::{Input, Video};
     use rusty_cpc_pi::linux::audio::PiAudio;
@@ -40,23 +43,55 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
   --frames N    s'arrête après N trames (essais)
   --dump F      enregistre la dernière image en PPM (essais)";
 
+    const USAGE_EN: &str = "\
+rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
+  --media DIR   media folder (default /media/rusty-cpc, the RUSTYCPC partition)
+  --frames N    stops after N frames (tests)
+  --dump F      saves the last picture as PPM (tests)";
+
+    const USAGE_ES: &str = "\
+rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
+  --media DIR   carpeta de los medios (por defecto /media/rusty-cpc, la particion RUSTYCPC)
+  --frames N    se detiene tras N imagenes (pruebas)
+  --dump F      guarda la ultima imagen en PPM (pruebas)";
+
+    /// Aide dans la langue `ui` (CD-I18N-005).
+    fn usage(ui: Ui) -> &'static str {
+        match ui {
+            Ui::Fr => USAGE,
+            Ui::En => USAGE_EN,
+            Ui::Es => USAGE_ES,
+        }
+    }
+
+    const MEDIA: &str = "/media/rusty-cpc";
+
+    /// Langue des messages avant la session : réglage `[interface]` (ou agencement) de la
+    /// configuration de la partition. CD-I18N-005.
+    fn startup_ui(args: &[String]) -> Ui {
+        let layout = Layout::single(PathBuf::from(media_arg(args).unwrap_or(MEDIA)), Origin::Argument);
+        let mut fss: Vec<Box<dyn platform_api::FileSystem>> = vec![Box::new(SdFs { layout })];
+        let config = (Vfs { fss: &mut fss }).read(CONFIG_PATH).ok().and_then(|d| String::from_utf8(d).ok());
+        early_ui(config.as_deref(), None)
+    }
+
     struct Options {
         media: PathBuf,
         frames: Option<u64>,
         dump: Option<PathBuf>,
     }
 
-    fn parse_args() -> Result<Options, String> {
-        let mut o = Options { media: PathBuf::from("/media/rusty-cpc"), frames: None, dump: None };
-        let mut args = std::env::args().skip(1);
+    fn parse_args(args: &[String], ui: Ui) -> Result<Options, String> {
+        let mut o = Options { media: PathBuf::from(MEDIA), frames: None, dump: None };
+        let mut args = args.iter().cloned();
         while let Some(a) = args.next() {
-            let mut value = || args.next().ok_or(format!("{a} : valeur manquante\n\n{USAGE}"));
+            let mut value = || args.next().ok_or(format!("{}\n\n{}", trf(ui, "{} : valeur manquante", &[&a]), usage(ui)));
             match a.as_str() {
                 "--media" => o.media = PathBuf::from(value()?),
-                "--frames" => o.frames = Some(value()?.parse().map_err(|_| "--frames : nombre attendu".to_string())?),
+                "--frames" => o.frames = Some(value()?.parse().map_err(|_| trf(ui, "{} : nombre attendu", &["--frames"]))?),
                 "--dump" => o.dump = Some(PathBuf::from(value()?)),
-                "-h" | "--help" => return Err(USAGE.into()),
-                _ => return Err(format!("option inconnue : {a}\n\n{USAGE}")),
+                "-h" | "--help" => return Err(usage(ui).into()),
+                _ => return Err(format!("{}\n\n{}", trf(ui, "argument inconnu : {}", &[&a]), usage(ui))),
             }
         }
         Ok(o)
@@ -75,9 +110,9 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
     }
 
     /// SP-PI-010 : erreur à l'écran jusqu'à une touche.
-    fn show_error(p: &mut Pi, message: &str, readme: &str) {
+    fn show_error(p: &mut Pi, message: &str, readme: &str, ui: Ui) {
         let size = p.video.size();
-        let img = error_screen(message, readme, size);
+        let img = error_screen(message, readme, tr(ui, "Une touche : eteindre."), size);
         p.video.back_buffer().copy_from_slice(&img);
         // évite qu'une touche encore enfoncée au démarrage ferme l'écran tout de suite
         let start = Instant::now();
@@ -103,7 +138,8 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
     }
 
     pub fn run() -> Result<i32, String> {
-        let opt = parse_args()?;
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let opt = parse_args(&args, startup_ui(&args))?;
         bootlog(&opt.media, "lancé");
         // CD-HCO-004 : racine unique, la partition RUSTYCPC
         let layout = Layout::single(opt.media.clone(), Origin::Argument);
@@ -143,17 +179,22 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
             fss: vec![Box::new(SdFs { layout: layout.clone() }), Box::new(HostFs)],
         };
         let cfg = Session::load_config(&mut p);
+        let ui = Session::interface_language(&mut p, &cfg);
         let mut s = match Session::new(&mut p, cfg) {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("{e}");
-                let readme = std::fs::read_to_string(layout.roms().join("LISEZMOI.txt")).unwrap_or_else(|_| README_ROMS.into());
-                show_error(&mut p, &e, &readme);
+                // SP-PI-010 : LISEZMOI.txt de la partition (français), sinon la notice dans la langue
+                let readme = match ui {
+                    Ui::Fr => std::fs::read_to_string(layout.roms().join("LISEZMOI.txt")).unwrap_or_else(|_| README_ROMS.into()),
+                    _ => readme_roms(ui).into(),
+                };
+                show_error(&mut p, &e, &readme, ui);
                 return Ok(0);
             }
         };
         if pace == Pace::Clock {
-            s.notify("ecran sans mode 50 Hz : cadence a l'horloge".into());
+            s.notify(tr(s.ui(), "ecran sans mode 50 Hz : cadence a l'horloge").into());
         }
         if let Some(m) = s.message() {
             eprintln!("{m}");
