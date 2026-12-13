@@ -1,5 +1,7 @@
 # Rusty CPC : émulateur Amstrad CPC pour PC et Raspberry Pi
 
+**Français** · [English](README.en.md) · [Español](README.es.md)
+
 <p align="center"><img src="assets/logo/rusty-cpc-logo.png" alt="Logo de Rusty CPC" width="320"></p>
 
 Une émulation exacte des Amstrad CPC464, CPC664, CPC6128, 464+ et 6128+, en application pour
@@ -22,7 +24,7 @@ Les paquets de chaque version sont sur la page
 
 **Raspberry Pi** : écrire l'image sur une carte SD avec Raspberry Pi Imager (choix d'une image
 personnalisée). Remettre la carte dans le PC : la partition `RUSTYCPC` s'ouvre sur tout système ;
-y déposer, si on le souhaite, disquettes et cassettes. Le Pi démarre directement sur le CPC ; F12
+y déposer, si on le souhaite, disquettes et cassettes (marche à suivre dans `LISEZMOI.txt`). Le Pi démarre directement sur le CPC ; F12
 ouvre le même menu que sur PC, avec « Éteindre ».
 
 **Arch Linux** : les paquets AUR `rusty-cpc` et `rusty-cpc-bin` ne sont pas encore publiés (création
@@ -91,7 +93,7 @@ carte SD du Pi.
 ## Construction
 
 ```sh
-cargo test                 # émulateur et hyperviseur, sur PC (SDL2 du système requis)
+cargo test                 # émulateur et hyperviseur, sur PC (SDL2 du système sous Linux et macOS ; compilé sous Windows)
 cargo run --release -p rusty-cpc
 ```
 
@@ -116,5 +118,6 @@ dans `media/`, qui est l'image du dossier `rusty-cpc/` de la carte SD. Voir
 
 ## Licence
 
-GPL-3.0 ou ultérieure : voir [LICENSE](LICENSE). Les ROMs des Amstrad CPC et des extensions
-restent la propriété de leurs ayants droit et ne sont pas distribuées ici.
+GPL-3.0 ou ultérieure : voir [LICENSE](LICENSE). Les ROMs système des Amstrad CPC restent la
+propriété d'Amstrad (BASIC et AMSDOS : Locomotive Software) et sont incluses avec son autorisation ;
+les ROMs d'extension ne sont pas distribuées.
