@@ -29,7 +29,7 @@ LAS CARPETAS
   snapshots/    instantaneas .sna
   screenshots/  capturas de pantalla (F3)
   config.ini    configuracion (escrita por el emulador)
-  wifi.txt      red Wi-Fi: vea wifi-exemple.txt
+  wifi.txt      red Wi-Fi: vea wifi-ejemplo.txt
 
 Para apagar, use el menu (F12) > Sistema > Apagar.
 Para medir el tiempo de arranque, cree un archivo vacio llamado bootlog.

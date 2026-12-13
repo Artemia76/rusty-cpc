@@ -29,7 +29,7 @@ THE FOLDERS
   snapshots/    .sna snapshots
   screenshots/  screenshots (F3)
   config.ini    settings (written by the emulator)
-  wifi.txt      Wi-Fi network: see wifi-exemple.txt
+  wifi.txt      Wi-Fi network: see wifi-example.txt
 
 To power off, use the menu (F12) > System > Shut down.
 To measure the start-up time, create an empty file named bootlog.

@@ -1,0 +1,5 @@
+# Copy this file as wifi.txt and fill in the lines.
+# country: country code (radio regulations), for example GB, US, IE, CA.
+ssid=NetworkName
+psk=Password
+country=GB

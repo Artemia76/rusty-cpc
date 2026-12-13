@@ -92,7 +92,8 @@ reseau() {
 	[ -f "$MEDIA/wifi.txt" ] || return 0
 	ssid=$(sed -n 's/^ssid=//p' "$MEDIA/wifi.txt" | tr -d '\r')
 	psk=$(sed -n 's/^psk=//p' "$MEDIA/wifi.txt" | tr -d '\r')
-	pays=$(sed -n 's/^pays=//p' "$MEDIA/wifi.txt" | tr -d '\r')
+	# code du pays : pays= (français), country= (anglais) ou pais= (espagnol)
+	pays=$(sed -n -e 's/^pays=//p' -e 's/^country=//p' -e 's/^pais=//p' "$MEDIA/wifi.txt" | head -n 1 | tr -d '\r')
 	[ -n "$ssid" ] || return 0
 	modprobe brcmfmac
 	n=0
