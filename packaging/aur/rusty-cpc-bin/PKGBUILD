@@ -3,7 +3,7 @@
 pkgname=rusty-cpc-bin
 pkgver=0.3.0
 pkgrel=1
-pkgdesc="Accurate Amstrad CPC 464, 664, 6128, 464+ and 6128+ emulator (prebuilt, system ROMs not included)"
+pkgdesc="Accurate Amstrad CPC 464, 664, 6128, 464+ and 6128+ emulator (prebuilt, system ROMs included)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Artemia76/rusty-cpc"
 license=('GPL-3.0-or-later')

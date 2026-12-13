@@ -33,6 +33,7 @@ Priorité : **M** (obligatoire), **S** (souhaitable), **C** (confort).
 | EX-APP-003 | Une fois installée, l'application range ses fichiers aux emplacements prévus par chaque système (configuration, données, documents de l'utilisateur) ; les médias de l'utilisateur sont dans un dossier visible de ses Documents. Une version portable garde tout à côté de l'exécutable. | M | REC-APP-003 |
 | EX-APP-004 | Un média (disquette, cassette, snapshot, cartouche, archive ZIP) s'ouvre par double-clic dans le gestionnaire de fichiers ou par glisser-déposer sur la fenêtre. | S | REC-APP-004 |
 | EX-APP-005 | Les installateurs de chaque version sont produits automatiquement, à partir du dépôt, sans intervention manuelle. | S | REC-APP-005 |
+| EX-APP-006 | Les ROMs système du CPC sont livrées avec l'application (avec l'autorisation d'Amstrad, mentionnée) : le CPC démarre dès le premier lancement, sans rien déposer, dans la langue de l'utilisateur quand la ROM existe. L'utilisateur peut choisir la langue et remplacer les ROMs par les siennes ; la ROM chargée est reconnue et affichée. | M | REC-APP-006 |
 
 ## Émulation (EX-EMU)
 

@@ -22,8 +22,8 @@ Les paquets de chaque version sont sur la page
 
 **Raspberry Pi** : écrire l'image sur une carte SD avec Raspberry Pi Imager (choix d'une image
 personnalisée). Remettre la carte dans le PC : la partition `RUSTYCPC` s'ouvre sur tout système ;
-déposer les ROMs dans `roms/` en suivant `LISEZMOI.txt`, avant le premier démarrage ou après. Le Pi
-démarre alors directement sur le CPC ; F12 ouvre le même menu que sur PC, avec « Éteindre ».
+y déposer, si on le souhaite, disquettes et cassettes. Le Pi démarre directement sur le CPC ; F12
+ouvre le même menu que sur PC, avec « Éteindre ».
 
 **Arch Linux** : les paquets AUR `rusty-cpc` et `rusty-cpc-bin` ne sont pas encore publiés (création
 de compte AUR suspendue). En attendant, leurs PKGBUILD s'installent depuis le dépôt, par pacman :
@@ -44,15 +44,18 @@ Les paquets ne sont pas encore signés :
 
 ### Où sont les fichiers
 
-Les ROMs système du CPC ne sont pas fournies (droits d'auteur). Au premier lancement, Rusty CPC crée
-ses dossiers et indique où déposer les ROMs (liste dans `roms/LISEZMOI.txt`).
+Les ROMs système du CPC sont incluses, avec l'autorisation d'Amstrad : 464, 664 et 6128 en anglais,
+6128 en français et en espagnol, cartouche système des 464+ et 6128+ en anglais et en français. La
+langue suit le clavier du système (français pour un clavier français, anglais sinon) et se change
+dans le menu Machine (F12). Au premier lancement, Rusty CPC crée ses dossiers ; une ROM déposée dans
+`roms/` sous le nom attendu remplace celle incluse (liste dans `roms/LISEZMOI.txt`).
 
 | | Linux | Windows | macOS |
 |---|---|---|---|
 | Configuration (`config.ini`) | `~/.config/rusty-cpc` | `%APPDATA%\Rusty CPC` | `~/Library/Application Support/Rusty CPC` |
 | ROMs, disquettes, cassettes, cartouches, snapshots, captures | `~/Documents/Rusty CPC` | `Documents\Rusty CPC` | `~/Documents/Rusty CPC` |
 
-Les ROMs vont dans le sous-dossier `roms/`. Une installation 0.1.0 qui avait déjà des ROMs dans
+Vos ROMs vont dans le sous-dossier `roms/`. Une installation 0.1.0 qui avait déjà des ROMs dans
 l'ancien dossier (`~/.local/share/rusty-cpc/roms`, `%APPDATA%\Rusty CPC\roms` ou
 `~/Library/Application Support/Rusty CPC/roms`) continue de s'en servir.
 
@@ -102,9 +105,11 @@ Les tests unitaires sont relancés automatiquement après chaque modification de
 
 ## ROMs
 
-Aucun média n'est fourni dans le dépôt ni dans les paquets. En développement, placez vos ROMs,
-cartouches, cassettes et disquettes dans `media/`, qui est l'image du dossier `rusty-cpc/` de la
-carte SD. Voir [media/README.md](media/README.md).
+Les ROMs système sont dans [assets/roms/](assets/roms/LISEZMOI.md) (empreintes vérifiées contre MAME,
+mention des droits d'Amstrad) et incluses dans l'exécutable ; les tests système s'en servent. Aucun
+autre média n'est fourni. En développement, placez vos ROMs, cartouches, cassettes et disquettes
+dans `media/`, qui est l'image du dossier `rusty-cpc/` de la carte SD. Voir
+[media/README.md](media/README.md).
 
 ## Licence
 

@@ -9,9 +9,8 @@ AVANT LE PREMIER DEMARRAGE
 2. Retirez la carte puis remettez-la dans le PC : deux lecteurs
    apparaissent, BOOT et RUSTYCPC. Ne modifiez pas BOOT.
    (Si Windows propose de formater un lecteur, refusez.)
-3. Dans RUSTYCPC, copiez les ROMs du CPC dans le dossier roms/ :
-   la liste des fichiers attendus est dans roms/LISEZMOI.txt.
-   Les ROMs ne sont pas fournies (droits d'auteur).
+3. Les ROMs du CPC sont incluses (avec l'autorisation d'Amstrad) :
+   rien a copier. Pour utiliser les votres, voyez roms/LISEZMOI.txt.
 4. Copiez, si vous voulez, vos disquettes dans disks/, vos cassettes
    dans tapes/ et vos cartouches dans cartridges/.
 5. Ejectez proprement la carte (clic droit > Ejecter), mettez-la dans
@@ -19,14 +18,12 @@ AVANT LE PREMIER DEMARRAGE
 
 Avant le premier demarrage, la partition fait 64 Mo. Au premier
 demarrage, elle s'agrandit pour occuper toute la carte, sans rien
-effacer de ce que vous y avez copie. Si les ROMs manquent, un ecran
-l'indique : eteignez, ajoutez-les depuis le PC, et rallumez.
+effacer de ce que vous y avez copie.
 
 LES DOSSIERS
 ------------
-  roms/         ROMs systeme du CPC (cpc464.rom, cpc664.rom,
-                cpc6128.rom, amsdos.rom)
-  cartridges/   cartouches .cpr (AmstradPlus.f4.cpr pour le 464+ et le 6128+)
+  roms/         vos ROMs (remplacent celles incluses ; ROMs d'extension)
+  cartridges/   cartouches .cpr
   disks/        disquettes .dsk (et archives .zip)
   tapes/        cassettes .cdt / .tzx
   snapshots/    instantanes .sna

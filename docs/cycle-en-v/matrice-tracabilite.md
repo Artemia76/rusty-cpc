@@ -28,3 +28,4 @@ Exigence → spécification → conception → tests. Mise à jour à chaque pha
 | EX-APP-003 Emplacements par OS | SP-APP-001 à 003 | CD-DSK-013 à 016, CD-VFS-003 | `paths::*`, `sd_routing`, `first_run` | | REC-APP-003 ⬜ | 🟡 phase 6 en cours |
 | EX-APP-004 Ouverture de fichiers | SP-APP-004 | CD-DSK-017/018, CD-PKG-004 | `media_kind` | | REC-APP-004 ⬜ | 🟡 phase 6 en cours |
 | EX-APP-005 Paquets automatiques | SP-APP-006 | CD-PKG-001/002/008 | | CI | REC-APP-005 ⬜ | 🟡 phase 6 en cours |
+| EX-APP-006 ROMs système incluses, langue | SP-APP-007, SP-MAC-007 | CD-ROM-001 à 005, CD-KBD-002, CD-CFG-001, CD-SES-001 | `embedded_roms_match_table`, `names_by_model_and_language`, `language_auto`, `language_and_version`, `charsets_of_included_roms`, `help_page` | INT-025 ✅, SYS-HYP-002 ✅, SYS-MAC-006 ✅ (f3, s3), SYS-PLS-001 à 003 ✅ | REC-APP-006 ⬜ | 🟡 recette à jouer |

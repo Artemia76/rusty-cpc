@@ -21,10 +21,12 @@
       modèles Plus. Un menu de pause (F12) règle la machine, les médias, le clavier, l'image et le son.
     </p>
     <p>
-      The CPC system ROMs are not included: copy them into the folder shown at first launch.
+      The CPC system ROMs are included with the permission of Amstrad: English 464, 664 and 6128,
+      French and Spanish 6128, English and French system cartridge of the Plus models.
     </p>
     <p xml:lang="fr">
-      Les ROMs système du CPC ne sont pas fournies : copiez-les dans le dossier indiqué au premier lancement.
+      Les ROMs système du CPC sont incluses, avec l'autorisation d'Amstrad : 464, 664 et 6128 anglais,
+      6128 français et espagnol, cartouche système des Plus anglaise et française.
     </p>
   </description>
   <launchable type="desktop-id">io.github.artemia76.RustyCPC.desktop</launchable>
