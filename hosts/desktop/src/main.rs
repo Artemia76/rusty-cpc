@@ -376,6 +376,11 @@ fn write_ppm(path: &PathBuf, fb: &[u32]) -> std::io::Result<()> {
 /// CD-DSK-016 : une erreur de démarrage s'affiche aussi dans une fenêtre (application sans console).
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // EXPÉRIENCE : RUSTY_INT_SHIFT=-2 avance de 2 µs les interruptions du Gate Array
+    if let Some(n) = std::env::var("RUSTY_INT_SHIFT").ok().and_then(|v| v.parse().ok()) {
+        cpc_core::machine::INT_SHIFT.store(n, std::sync::atomic::Ordering::Relaxed);
+        eprintln!("expérience : interruptions décalées de {n} µs");
+    }
     if let Err(e) = run(&args, startup_ui(&args)) {
         eprintln!("{e}");
         if !std::env::args().any(|a| a == "--frames") {

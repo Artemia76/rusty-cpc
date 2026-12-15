@@ -84,6 +84,9 @@ struct PlusVideo {
     first_cell: bool,
 }
 
+/// EXPÉRIENCE : valeur initiale de `Hardware::int_shift` pour les machines créées ensuite.
+pub static INT_SHIFT: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
+
 /// Tout le matériel sauf le CPU : implémente le bus du Z80.
 pub struct Hardware {
     pub mem: Memory,
@@ -109,6 +112,10 @@ pub struct Hardware {
     /// Volant horizontal du moniteur et décalage de la ligne courante (pixels). CD-MAC-012.
     monitor: Flywheel,
     hshift: i32,
+    /// EXPÉRIENCE : décalage (µs) du comptage des HSYNC par le Gate Array, donc de ses
+    /// interruptions, par rapport à la fin de HSYNC du CRTC (0 = comportement normal).
+    pub int_shift: i32,
+    int_count_at: Option<u64>,
     pub fb: Vec<u32>,
     pub frame_done: bool,
     pub frames: u64,
@@ -131,7 +138,17 @@ impl Hardware {
             if self.profile.plus {
                 self.ga.suppress_int = self.asic.unlocked && self.asic.pri() != 0;
             }
-            self.ga.hsync_edge(out.hsync);
+            if self.int_shift == 0 || out.hsync {
+                self.ga.hsync_edge(out.hsync);
+            }
+            if self.int_shift != 0 {
+                let width = match self.crtc.regs[3] & 0x0F { 0 => 16, w => w as i64 };
+                if out.hsync && self.int_shift < 0 {
+                    self.int_count_at = Some(self.us + (width + self.int_shift as i64).max(1) as u64);
+                } else if !out.hsync && self.int_shift > 0 {
+                    self.int_count_at = Some(self.us + self.int_shift as u64);
+                }
+            }
             if self.profile.plus && !out.hsync {
                 self.plus_hsync_end();
             }
@@ -144,6 +161,10 @@ impl Hardware {
                     self.end_frame();
                 }
             }
+        }
+        if self.int_count_at == Some(self.us) {
+            self.int_count_at = None;
+            self.ga.hsync_edge(false);
         }
         if out.vsync != self.prev.vsync {
             self.ga.vsync_edge(out.vsync);
@@ -510,6 +531,8 @@ impl Machine {
                 vpos: 0,
                 monitor: Flywheel::default(),
                 hshift: 0,
+                int_shift: INT_SHIFT.load(core::sync::atomic::Ordering::Relaxed),
+                int_count_at: None,
                 fb: vec![0; FB_W * FB_H],
                 frame_done: false,
                 frames: 0,
