@@ -63,6 +63,11 @@ pub const PAD_SELECT: u16 = 0x80;
 pub trait Input {
     /// Récupère l'événement suivant, s'il y en a un.
     fn poll(&mut self) -> Option<InputEvent>;
+    /// Événement suivant et son instant d'arrivée (`Clock::micros`) si la plate-forme le connaît ;
+    /// sans date, l'événement vaut dès le début de la trame. CD-API-012.
+    fn poll_timed(&mut self) -> Option<(InputEvent, Option<u64>)> {
+        self.poll().map(|e| (e, None))
+    }
     /// Agencement du clavier de l'hôte (`us`, `uk`, `fr`, `de`) s'il est connu. CD-API-003.
     fn host_layout(&self) -> Option<&'static str> {
         None

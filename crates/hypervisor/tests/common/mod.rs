@@ -62,16 +62,21 @@ impl Audio for FakeAudio {
 }
 
 #[derive(Default)]
-/// File d'événements, disposition et langue de l'hôte, noms des manettes.
+/// File d'événements, disposition et langue de l'hôte, noms des manettes, événements datés (CD-API-012).
 pub struct FakeInput(
     pub VecDeque<InputEvent>,
     pub Option<&'static str>,
     pub [Option<String>; 2],
     pub Option<&'static str>,
+    pub VecDeque<(InputEvent, u64)>,
 );
 impl Input for FakeInput {
     fn poll(&mut self) -> Option<InputEvent> {
         self.0.pop_front()
+    }
+    /// Événements datés (5e champ), puis les autres.
+    fn poll_timed(&mut self) -> Option<(InputEvent, Option<u64>)> {
+        self.4.pop_front().map(|(e, t)| (e, Some(t))).or_else(|| self.poll().map(|e| (e, None)))
     }
     fn host_layout(&self) -> Option<&'static str> {
         self.1
@@ -159,7 +164,7 @@ impl FakePlatform {
             video: FakeVideo { buf: vec![0; W * H], presented: 0, display: Vec::new() },
             audio: FakeAudio::default(),
             // menus en français par défaut, comme les messages attendus
-            input: FakeInput(VecDeque::new(), None, Default::default(), Some("fr")),
+            input: FakeInput(VecDeque::new(), None, Default::default(), Some("fr"), VecDeque::new()),
             clock: FakeClock::default(),
             fss: vec![fs],
             media: None,

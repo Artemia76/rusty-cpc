@@ -7,6 +7,7 @@ use platform_api::{Input, InputEvent};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::time::{Instant, SystemTime};
 
 /// Contrôle de `/dev/input` toutes les 200 ms, dans un fil à part : ouvrir un périphérique peut
 /// prendre des centaines de millisecondes (constaté : 230 à 330 ms au branchement du clavier),
@@ -41,7 +42,10 @@ struct Opened {
 
 pub struct EvdevInput {
     devs: Vec<Dev>,
-    queue: VecDeque<InputEvent>,
+    /// Événements et leur instant à l'horloge de la plate-forme (CD-PI-012).
+    queue: VecDeque<(InputEvent, u64)>,
+    /// Origine de `PiClock`.
+    origin: Instant,
     /// Lecture des périphériques à faire au prochain `poll` (une fois par trame).
     refill: bool,
     /// Périphériques ouverts par le fil de balayage.
@@ -101,13 +105,22 @@ fn watch(dir: PathBuf, opened: Sender<Opened>, closed: Receiver<PathBuf>) {
     }
 }
 
+/// Date d'un événement du noyau (heure civile) à l'horloge de la plate-forme, où il est `now_us`
+/// quand il est `now`. Seul son âge compte : une remise à l'heure du Pi (sans pile, il la prend sur
+/// le réseau) ne fausse que les événements de cet instant, ramenés au début de la trame ou à
+/// maintenant. CD-PI-012.
+fn event_micros(now_us: u64, now: SystemTime, at: SystemTime) -> u64 {
+    let age = now.duration_since(at).map_or(0, |d| d.as_micros() as u64);
+    now_us.saturating_sub(age)
+}
+
 impl EvdevInput {
-    pub fn new(dir: &Path) -> EvdevInput {
+    pub fn new(dir: &Path, origin: Instant) -> EvdevInput {
         let (tx_open, opened) = channel();
         let (closed, rx_closed) = channel();
         let dir = dir.to_path_buf();
         std::thread::Builder::new().name("entrees".into()).spawn(move || watch(dir, tx_open, rx_closed)).expect("fil des entrées");
-        EvdevInput { devs: Vec::new(), queue: VecDeque::new(), refill: true, opened, closed, slots: Slots::default() }
+        EvdevInput { devs: Vec::new(), queue: VecDeque::new(), origin, refill: true, opened, closed, slots: Slots::default() }
     }
 
     /// Nombre de claviers et de manettes ouverts.
@@ -133,6 +146,7 @@ impl EvdevInput {
     /// Lit tous les événements en attente.
     fn fill(&mut self) {
         self.adopt();
+        let origin = self.origin;
         let queue = &mut self.queue;
         let closed = &self.closed;
         let slots = &mut self.slots;
@@ -143,13 +157,15 @@ impl EvdevInput {
                     let _ = closed.send(d.path.clone());
                     // manette débranchée : joystick libéré, rien ne reste appuyé
                     if let Some(n) = slots.detach(&d.path) {
-                        queue.push_back(InputEvent::Joystick { pad: n, state: 0 });
+                        queue.push_back((InputEvent::Joystick { pad: n, state: 0 }, origin.elapsed().as_micros() as u64));
                     }
                     return false;
                 }
                 Err(_) => return true,
             };
+            let (now_us, now) = (origin.elapsed().as_micros() as u64, SystemTime::now());
             for ev in events {
+                let at = event_micros(now_us, now, ev.timestamp());
                 match (ev.destructure(), d.pad.as_mut()) {
                     (EventSummary::Key(_, code, value), Some(p)) => {
                         // 2 : répétition automatique, ignorée
@@ -157,14 +173,14 @@ impl EvdevInput {
                             let s = pad_state(p.state, PadInput::Button { role, pressed: value == 1 });
                             if s != p.state {
                                 p.state = s;
-                                queue.push_back(InputEvent::Joystick { pad: n, state: s });
+                                queue.push_back((InputEvent::Joystick { pad: n, state: s }, at));
                             }
                         }
                     }
                     (EventSummary::Key(_, code, value), None) => {
                         // 2 : répétition automatique, ignorée
                         if let (Some(h), 0 | 1) = (evdev_to_hid(code.0), value) {
-                            queue.push_back(if value == 1 { InputEvent::KeyDown(h) } else { InputEvent::KeyUp(h) });
+                            queue.push_back((if value == 1 { InputEvent::KeyDown(h) } else { InputEvent::KeyUp(h) }, at));
                         }
                     }
                     (EventSummary::AbsoluteAxis(_, code, value), Some(p)) => {
@@ -173,7 +189,7 @@ impl EvdevInput {
                             let s = pad_state(p.state, PadInput::Axis { vertical, value, min, max });
                             if s != p.state {
                                 p.state = s;
-                                queue.push_back(InputEvent::Joystick { pad: n, state: s });
+                                queue.push_back((InputEvent::Joystick { pad: n, state: s }, at));
                             }
                         }
                     }
@@ -187,6 +203,11 @@ impl EvdevInput {
 
 impl Input for EvdevInput {
     fn poll(&mut self) -> Option<InputEvent> {
+        self.poll_timed().map(|(e, _)| e)
+    }
+
+    /// CD-PI-012 : événement daté par le noyau.
+    fn poll_timed(&mut self) -> Option<(InputEvent, Option<u64>)> {
         if self.refill {
             self.refill = false;
             self.fill();
@@ -195,7 +216,7 @@ impl Input for EvdevInput {
         if ev.is_none() {
             self.refill = true;
         }
-        ev
+        ev.map(|(e, t)| (e, Some(t)))
     }
 
     /// CD-API-008 : nom de la manette de chaque joystick.
@@ -207,5 +228,22 @@ impl Input for EvdevInput {
             }
         }
         names
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// Vérifie : CD-PI-012
+    #[test]
+    fn event_dates() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        assert_eq!(event_micros(5_000_000, now, now - Duration::from_micros(7_250)), 4_992_750);
+        assert_eq!(event_micros(5_000_000, now, now), 5_000_000);
+        // horloge remise à l'heure entre l'événement et sa lecture
+        assert_eq!(event_micros(5_000_000, now, now + Duration::from_secs(60)), 5_000_000);
+        assert_eq!(event_micros(5_000_000, now, SystemTime::UNIX_EPOCH), 0);
     }
 }

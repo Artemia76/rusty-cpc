@@ -45,6 +45,7 @@ Comportements observables du système, vérifiés par les tests système (SYS-*)
 |---|---|---|---|
 | SP-INP-001 | La matrice clavier fait 10 lignes × 8 bits ; elle est lue par le PSG (port A), et la ligne est choisie par le PPI (port C, bits 0-3). | EX-PLT-006 | SYS-INP-001 |
 | SP-INP-002 | Le joystick 0 est sur la ligne 9 et le joystick 1 sur la ligne 6. | EX-PLT-006 | SYS-INP-002 |
+| SP-INP-003 | Une touche du clavier arrive à la machine émulée à l'instant de la trame où elle a été pressée ; manettes et joystick au clavier sont appliqués sans attendre. | EX-PLT-006, EX-EMU-004 | INT-028 |
 
 ## Plus (SP-PLS)
 
