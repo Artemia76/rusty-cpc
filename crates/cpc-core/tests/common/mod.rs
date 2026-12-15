@@ -1,14 +1,19 @@
-//! Outils partagés des tests système : ROMs et médias réels de `media/`, ignorés s'ils sont absents.
+//! Outils partagés des tests système : ROMs et médias réels de `media/` (ROMs système : celles
+//! incluses dans `assets/roms/` à défaut), ignorés s'ils sont absents.
 #![allow(dead_code)]
 
 use cpc_core::keys::{char_to_key, SHIFT};
 use cpc_core::machine::{Machine, Model, Roms};
 use std::path::PathBuf;
 
-/// Fichier de `media/<dir>/<name>`, ou `None` (test ignoré) s'il est absent.
+/// Fichier de `media/<dir>/<name>` (ROM système : à défaut celle de `assets/roms/`), ou `None`
+/// (test ignoré) s'il est absent.
 pub fn media_file(dir: &str, name: &str) -> Option<Vec<u8>> {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../media").join(dir).join(name);
-    let d = std::fs::read(&p).ok();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let p = root.join("media").join(dir).join(name);
+    let d = std::fs::read(&p).ok().or_else(|| {
+        (dir == "roms" || dir == "cartridges").then(|| std::fs::read(root.join("assets/roms").join(name)).ok()).flatten()
+    });
     if d.is_none() {
         eprintln!("absent : {} (test ignoré)", p.display());
     }

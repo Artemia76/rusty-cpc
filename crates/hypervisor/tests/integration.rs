@@ -7,7 +7,7 @@ use common::*;
 use cpc_core::machine::Model;
 use cpc_formats::dsk::{BlankFormat, Disk};
 use cpc_formats::sna::SnaState;
-use hypervisor::config::{Config, KbMode, Layout, Monitor, CONFIG_PATH};
+use hypervisor::config::{Config, KbMode, Language, Layout, Monitor, UiLanguage, CONFIG_PATH};
 use hypervisor::session::{Action, Session};
 use hypervisor::vfs::MemFs;
 use platform_api::{InputEvent, PAD_DOWN, PAD_FIRE1, PAD_MENU, PAD_SELECT, PAD_UP};
@@ -88,7 +88,7 @@ fn int_009_session_menus_media() {
     assert!(s.message().unwrap().contains("absent.cdt"));
 
     // Système -> Quitter
-    p.keys(&[UP, ENTER, DOWN, DOWN]);
+    p.keys(&[UP, ENTER, DOWN, DOWN, DOWN]);
     p.input.0.push_back(InputEvent::KeyDown(ENTER));
     assert_eq!(s.frame(&mut p), Action::Quit);
 
@@ -96,10 +96,46 @@ fn int_009_session_menus_media() {
     p.input.0.push_back(InputEvent::Quit);
     assert_eq!(s.frame(&mut p), Action::Quit);
 
-    // ROM absente : erreur rendue à l'hôte
+    // ROM choisie absente : erreur rendue à l'hôte
     let mut empty = FakePlatform::new(Box::new(MemFs::new("sd")));
-    let e = Session::new(&mut empty, Config::default()).err().unwrap();
-    assert!(e.contains("cpc6128.rom"), "{e}");
+    let cfg = Config { rom: Some("sd:/rusty-cpc/roms/absente.rom".into()), ..Config::default() };
+    let e = Session::new(&mut empty, cfg).err().unwrap();
+    assert!(e.contains("absente.rom"), "{e}");
+}
+
+/// Vérifie : INT-025 (CD-ROM-002 à 004) — ROMs système incluses, langue, priorité à l'utilisateur
+#[test]
+fn int_025_included_roms_and_language() {
+    // Dossiers vides : ROMs incluses, anglaises par défaut, françaises sur un clavier français
+    let mut p = FakePlatform::new(Box::new(MemFs::new("sd")));
+    let s = Session::new(&mut p, Config::default()).expect("ROM incluse");
+    assert_eq!((s.system_rom().as_str(), s.banner()), ("6128 anglais (v3)", None));
+    p.input.1 = Some("fr");
+    let s = Session::new(&mut p, Config::default()).unwrap();
+    assert_eq!(s.system_rom(), "6128 francais (f3)");
+    let plus = Config { model: Model::Cpc6128Plus, ..Config::default() };
+    assert_eq!(Session::new(&mut p, plus.clone()).unwrap().system_rom(), "Plus francaise (f4)");
+    let es = Config { language: Language::Es, ..plus };
+    assert_eq!(Session::new(&mut p, es).unwrap().system_rom(), "Plus anglaise (v4)", "pas de Plus espagnol inclus");
+    // Langue choisie absente pour le modèle : ROM anglaise, bandeau, sans menu
+    let cfg = Config { model: Model::Cpc464, language: Language::Es, ..Config::default() };
+    let s = Session::new(&mut p, cfg).unwrap();
+    assert_eq!(s.system_rom(), "464 anglais (v1)");
+    assert_eq!(s.banner(), Some("Pas de ROM espagnol : ROM anglaise"));
+    assert!(!s.is_paused());
+    // ROM de l'utilisateur : prioritaire, signalée si son contenu n'est pas celui attendu
+    let mut p = FakePlatform::new(Box::new(MemFs::new("sd").with("/rusty-cpc/roms/cpc6128.rom", &rom())));
+    let s = Session::new(&mut p, Config::default()).unwrap();
+    assert_eq!(s.system_rom(), "cpc6128.rom (inconnue)");
+    assert!(s.banner().unwrap().starts_with("cpc6128.rom non reconnue (CRC "), "{:?}", s.banner());
+    assert!(!s.is_paused());
+    // Changer la langue demande une mise sous tension
+    let mut p = FakePlatform::new(Box::new(MemFs::new("sd")));
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+    let fr = Config { language: Language::Fr, ..Config::default() };
+    s.apply(&mut p, hypervisor::menu::Command::Config(Box::new(fr)));
+    s.apply(&mut p, hypervisor::menu::Command::PowerOn);
+    assert_eq!(s.system_rom(), "6128 francais (f3)");
 }
 
 /// Vérifie : INT-010 (CD-CFG-002)
@@ -111,7 +147,7 @@ fn int_010_config_saved_and_reloaded() {
     // Clavier -> Agencement : auto -> us -> uk -> fr ; Machine -> Modèle : 6128 -> 464+
     p.keys(&[F12, DOWN, DOWN, DOWN, ENTER, ENTER, ENTER, ENTER, ESC, UP, ENTER, ENTER, ESC]);
     // Système -> Sauver la configuration
-    p.keys(&[UP, UP, UP, ENTER, ENTER]);
+    p.keys(&[UP, UP, UP, ENTER, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.message(), Some("configuration sauvee"));
     assert_eq!(s.machine.model, Model::Cpc6128, "le modèle change à la mise sous tension");
@@ -327,7 +363,7 @@ fn int_016_extension_rom_slots() {
     assert_eq!(slot(&mut s, 5), [0; 4], "slot vide : ROM du BASIC");
 
     // Machine -> ROMs d'extension -> Slot 5 -> ext.rom, puis « Mise sous tension »
-    p.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER]);
+    p.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]);
     p.keys(&[DOWN; 5]);
     p.keys(&[ENTER, DOWN, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
@@ -341,7 +377,7 @@ fn int_016_extension_rom_slots() {
     assert!(Session::load_config(&mut p).ext_roms[5].is_some(), "enregistré");
 
     // Vider le slot : défaut rendu à la mise sous tension suivante
-    p.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER]);
+    p.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]);
     p.keys(&[DOWN; 5]);
     p.keys(&[ENTER, ENTER]);
     p.keys(&[DOWN; 11]);
@@ -351,12 +387,12 @@ fn int_016_extension_rom_slots() {
     assert_eq!(slot(&mut s, 5), [0; 4]);
 
     // 6128 Plus : carte de ROMs sur le connecteur d'extension, la ROM remplace la cartouche (CD-MEM-011)
-    let fs = MemFs::new("sd").with("/rusty-cpc/cartridges/AmstradPlus.f4.cpr", &[0x55u8; 0x8000]).with("/rusty-cpc/roms/ext.rom", &ext);
+    let fs = MemFs::new("sd").with("/rusty-cpc/cartridges/AmstradPlus.v4.cpr", &[0x55u8; 0x8000]).with("/rusty-cpc/roms/ext.rom", &ext);
     let mut pp = FakePlatform::new(Box::new(fs));
     let plus = Config { model: Model::Cpc6128Plus, ..Config::default() };
     let mut sp = Session::new(&mut pp, plus).unwrap();
     // Machine -> ROMs d'extension -> Slot 5 -> ext.rom, puis « Mise sous tension »
-    pp.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER]);
+    pp.keys(&[F12, DOWN, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]);
     pp.keys(&[DOWN; 5]);
     pp.keys(&[ENTER, DOWN, DOWN, ENTER]);
     pp.keys(&[DOWN; 11]);
@@ -414,7 +450,7 @@ fn int_017_multiface_stop() {
     // Machine -> Multiface II -> mf2.rom : branché aussitôt, sans mise sous tension
     s.machine.cpu.pc = 0x4000; // programme en cours (NOP en RAM)
     p.keys(&[F12, DOWN, DOWN, ENTER]);
-    p.keys(&[DOWN; 3]);
+    p.keys(&[DOWN; 4]);
     p.keys(&[ENTER, DOWN, DOWN, DOWN, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.config.multiface.as_deref(), Some("sd:/rusty-cpc/roms/mf2.rom"));
@@ -438,7 +474,7 @@ fn int_017_multiface_stop() {
 
     // Retirer pendant l'usage : reste branché jusqu'à la mise sous tension
     p.keys(&[F12, DOWN, DOWN, ENTER]);
-    p.keys(&[DOWN; 3]);
+    p.keys(&[DOWN; 4]);
     p.keys(&[ENTER, ENTER]);
     frames(&mut s, &mut p, 1);
     assert_eq!(s.config.multiface, None);
@@ -453,7 +489,7 @@ fn int_017_multiface_stop() {
 
     // Plus : refusé avec un message
     let plus = Config { model: Model::Cpc6128Plus, ..Config::default() };
-    let fs = MemFs::new("sd").with("/rusty-cpc/cartridges/AmstradPlus.f4.cpr", &rom()[..0x4000]).with("/rusty-cpc/roms/mf2.rom", &mf);
+    let fs = MemFs::new("sd").with("/rusty-cpc/cartridges/AmstradPlus.v4.cpr", &rom()[..0x4000]).with("/rusty-cpc/roms/mf2.rom", &mf);
     let mut pp = FakePlatform::new(Box::new(fs));
     let mut sp = Session::new(&mut pp, plus.clone()).unwrap();
     sp.apply(&mut pp, hypervisor::menu::Command::Config(Box::new(Config { multiface: Some("sd:/rusty-cpc/roms/mf2.rom".into()), ..plus })));
@@ -771,7 +807,53 @@ fn int_024_gamepad_menu_and_swap() {
     assert_eq!((kb[5] & 0x80, kb[6] & 1), (0x80, 1), "tout relâché");
 }
 
-/// INT-025 (CD-SES-014, CD-API-009) — une touche arrive au CPC à l'instant où elle a été pressée dans la trame ; le joystick
+/// Vérifie : INT-026 (CD-I18N-003) — langue des menus : celle de l'hôte, sinon le choix de l'utilisateur
+#[test]
+fn int_026_interface_language() {
+    use platform_api::InputEvent::{KeyDown, KeyUp};
+    const LSHIFT: u8 = 0xE1;
+    let banner = |p: &mut FakePlatform, cfg: Config| {
+        let mut s = Session::new(p, cfg).unwrap();
+        p.input.0.extend([KeyDown(LSHIFT), KeyDown(F12), KeyUp(F12), KeyUp(LSHIFT)]);
+        frames(&mut s, p, 1);
+        (s.banner().map(String::from), s.system_rom())
+    };
+    let mut p = FakePlatform::new(Box::new(MemFs::new("sd")));
+    p.input.3 = Some("es");
+    let (b, rom) = banner(&mut p, Config::default());
+    assert_eq!(b.as_deref(), Some("Sin Multiface (menu Maquina)"));
+    assert_eq!(rom, "6128 ingles (v3)", "menus en espagnol, ROM selon le clavier");
+    p.input.3 = Some("en-GB");
+    assert_eq!(banner(&mut p, Config::default()).0.as_deref(), Some("No Multiface (Machine menu)"));
+    // Hôte muet : clavier AZERTY -> français, sinon anglais
+    p.input.3 = None;
+    assert_eq!(banner(&mut p, Config::default()).0.as_deref(), Some("No Multiface (Machine menu)"));
+    p.input.1 = Some("fr");
+    assert_eq!(banner(&mut p, Config::default()).0.as_deref(), Some("Pas de Multiface (menu Machine)"));
+    // Choix explicite : prioritaire
+    let es = Config { ui_language: UiLanguage::Es, ..Config::default() };
+    assert_eq!(banner(&mut p, es).0.as_deref(), Some("Sin Multiface (menu Maquina)"));
+}
+
+/// Vérifie : INT-027 (CD-MNU-007, CD-API-010) — ouvrir le dossier des médias depuis le menu Médias
+#[test]
+fn int_027_open_media_folder() {
+    let (mut p, _) = platform();
+    p.media = Some(("~/Documents/Rusty CPC".into(), true));
+    let mut s = Session::new(&mut p, Config::default()).unwrap();
+    // Médias -> Ouvrir le dossier (après Lecteur A, Lecteur B, Platine, Snapshots)
+    p.keys(&[F12, DOWN, ENTER, DOWN, DOWN, DOWN, DOWN, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!((p.opened, s.message()), (1, Some("dossier des medias ouvert")));
+    assert!(s.is_paused(), "le menu reste ouvert");
+    // échec du gestionnaire de fichiers : message, rien d'autre
+    p.media = Some(("~/Documents/Rusty CPC".into(), false));
+    p.keys(&[ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!((p.opened, s.message()), (2, Some("impossible d'ouvrir le dossier")));
+}
+
+/// Vérifie : INT-028 (CD-SES-014, CD-API-012) — une touche arrive au CPC à l'instant où elle a été pressée dans la trame ; le joystick
 /// et les événements sans date, dès le début.
 #[test]
 fn int_025_dated_keys() {
@@ -811,7 +893,7 @@ fn int_025_dated_keys() {
         s.machine.cpu.halted = false;
         let t = frame(&mut s, &mut p);
         match after {
-            Some(a) => p.input.3.push_back((ev, t + a)),
+            Some(a) => p.input.4.push_back((ev, t + a)),
             None => p.input.0.push_back(ev),
         }
         for _ in 0..30 {

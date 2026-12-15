@@ -5,14 +5,13 @@ mod common;
 
 use common::*;
 use cpc_core::machine::{Machine, Model, Roms};
-use hypervisor::config::{Config, KbMode, Layout};
+use hypervisor::config::{Config, KbMode, Language, Layout};
 use hypervisor::session::Session;
 
 fn media(rel: &str) -> Option<Vec<u8>> {
-    let p = MediaFs::repo().0.join(rel);
-    let d = std::fs::read(&p).ok();
+    let d = repo_file(rel);
     if d.is_none() {
-        eprintln!("absent : {} (test ignoré)", p.display());
+        eprintln!("absent : media/{rel} (test ignoré)");
     }
     d
 }
@@ -161,25 +160,32 @@ fn sys_hyp_002_shift_held_before_key() {
     assert!(screen.iter().any(|l| l.starts_with("./?")), "écran :\n{}", screen.join("\n"));
 }
 
-/// Vérifie : SYS-HYP-002 (CD-KBD-003, CD-KBD-004) — toute la ponctuation d'un AZERTY, ROM anglaise.
-/// Les caractères absents du CPC anglais (é, è, ç, à, ù, °, ¨, µ, §) ne produisent rien.
+/// Vérifie : SYS-HYP-002 (CD-KBD-003, CD-KBD-004) — toute la ponctuation d'un AZERTY, ROMs anglaise
+/// et française. Les caractères absents du CPC anglais (é, è, ç, à, ù, °, ¨, µ, §) ne produisent rien.
 #[test]
 fn sys_hyp_002_azerty_all_punctuation() {
     if media("roms/cpc6128.rom").is_none() {
         return;
     }
-    let cfg = Config { kb_mode: KbMode::Symbolic, layout: Layout::Fr, ..Config::default() };
-    let (mut s, mut p) = session(cfg);
-    boot(&mut s, &mut p);
-    let keys = [0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2D, 0x2E, 0x2F, 0x32, 0x34, 0x10, 0x36, 0x37, 0x38, 0x64];
-    for shift in [false, true] {
-        for &k in &keys {
-            host_key(&mut s, &mut p, k, shift);
+    // (langue, saisie lue à l'écran) : sur la ROM française, é è ç à ù ° § sont les lettres
+    // nationales du CPC, aux codes de { } \ @ | [ ] (CD-KBD-002, CD-ROM-002)
+    for (language, expected) in [
+        (Language::En, "&\"'(-_)=^*,;:!<1234567890+%?./>"),
+        (Language::Fr, "&{\"'(-}_\\@)=^*|,;:!<1234567890[+%?./]>"),
+    ] {
+        let cfg = Config { kb_mode: KbMode::Symbolic, layout: Layout::Fr, language, ..Config::default() };
+        let (mut s, mut p) = session(cfg);
+        boot(&mut s, &mut p);
+        let keys = [0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2D, 0x2E, 0x2F, 0x32, 0x34, 0x10, 0x36, 0x37, 0x38, 0x64];
+        for shift in [false, true] {
+            for &k in &keys {
+                host_key(&mut s, &mut p, k, shift);
+            }
         }
+        frames(&mut s, &mut p, 10);
+        let typed: String = s.machine.screen_text().iter().skip_while(|l| *l != "Ready").skip(1).cloned().collect();
+        assert_eq!(typed.trim_end_matches('?'), expected, "{language:?} : saisie {typed}");
     }
-    frames(&mut s, &mut p, 10);
-    let typed: String = s.machine.screen_text().iter().skip_while(|l| *l != "Ready").skip(1).cloned().collect();
-    assert_eq!(typed.trim_end_matches('?'), "&\"'(-_)=^*,;:!<1234567890+%?./>", "saisie : {typed}");
 }
 
 /// Vérifie : SYS-HYP-002 (CD-KBD-008) — opérateurs du pavé en mode positionnel : « print 6*7-2+8/4 » = 42

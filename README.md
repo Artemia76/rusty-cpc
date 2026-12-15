@@ -1,5 +1,7 @@
 # Rusty CPC : émulateur Amstrad CPC pour PC et Raspberry Pi
 
+**Français** · [English](README.en.md) · [Español](README.es.md)
+
 <p align="center"><img src="assets/logo/rusty-cpc-logo.png" alt="Logo de Rusty CPC" width="320"></p>
 
 Une émulation exacte des Amstrad CPC464, CPC664, CPC6128, 464+ et 6128+, en application pour
@@ -22,8 +24,8 @@ Les paquets de chaque version sont sur la page
 
 **Raspberry Pi** : écrire l'image sur une carte SD avec Raspberry Pi Imager (choix d'une image
 personnalisée). Remettre la carte dans le PC : la partition `RUSTYCPC` s'ouvre sur tout système ;
-déposer les ROMs dans `roms/` en suivant `LISEZMOI.txt`, avant le premier démarrage ou après. Le Pi
-démarre alors directement sur le CPC ; F12 ouvre le même menu que sur PC, avec « Éteindre ».
+y déposer, si on le souhaite, disquettes et cassettes (marche à suivre dans `LISEZMOI.txt`). Le Pi démarre directement sur le CPC ; F12
+ouvre le même menu que sur PC, avec « Éteindre ».
 
 **Arch Linux** : les paquets AUR `rusty-cpc` et `rusty-cpc-bin` ne sont pas encore publiés (création
 de compte AUR suspendue). En attendant, leurs PKGBUILD s'installent depuis le dépôt, par pacman :
@@ -44,17 +46,28 @@ Les paquets ne sont pas encore signés :
 
 ### Où sont les fichiers
 
-Les ROMs système du CPC ne sont pas fournies (droits d'auteur). Au premier lancement, Rusty CPC crée
-ses dossiers et indique où déposer les ROMs (liste dans `roms/LISEZMOI.txt`).
+Les ROMs système du CPC sont incluses, avec l'autorisation d'Amstrad : 464, 664 et 6128 en anglais,
+6128 en français et en espagnol, cartouche système des 464+ et 6128+ en anglais et en français. La
+langue suit le clavier du système (français pour un clavier français, anglais sinon) et se change
+dans le menu Machine (F12). Au premier lancement, Rusty CPC crée ses dossiers ; une ROM déposée dans
+`roms/` sous le nom attendu remplace celle incluse (liste dans `roms/LISEZMOI.txt`, en anglais `README.txt`, en espagnol `LEEME.txt`).
+
+Les menus de l'émulateur sont en français, en anglais ou en espagnol : par défaut dans la langue
+du système, à changer dans Système → Langue des menus (F12).
 
 | | Linux | Windows | macOS |
 |---|---|---|---|
 | Configuration (`config.ini`) | `~/.config/rusty-cpc` | `%APPDATA%\Rusty CPC` | `~/Library/Application Support/Rusty CPC` |
 | ROMs, disquettes, cassettes, cartouches, snapshots, captures | `~/Documents/Rusty CPC` | `Documents\Rusty CPC` | `~/Documents/Rusty CPC` |
 
-Les ROMs vont dans le sous-dossier `roms/`. Une installation 0.1.0 qui avait déjà des ROMs dans
+Vos ROMs vont dans le sous-dossier `roms/`. Une installation 0.1.0 qui avait déjà des ROMs dans
 l'ancien dossier (`~/.local/share/rusty-cpc/roms`, `%APPDATA%\Rusty CPC\roms` ou
 `~/Library/Application Support/Rusty CPC/roms`) continue de s'en servir.
+
+Pour trouver ce dossier : F12 → Médias → Dossier des médias → « Ouvrir le dossier » l'ouvre dans le
+gestionnaire de fichiers, et son chemin est écrit dessous. Le navigateur de fichiers du menu
+(Insérer...) mène aussi au dossier personnel et aux Téléchargements : un jeu téléchargé s'insère
+sans avoir à le déplacer.
 
 Version portable : un dossier `media/` à côté de l'exécutable contient tout. `--media DIR` (ou la
 variable `RUSTY_CPC_MEDIA`) impose un dossier unique, organisé comme le dossier `rusty-cpc/` de la
@@ -68,6 +81,8 @@ carte SD du Pi.
   **F10** le menu Médias, **Maj+F10** retourne la disquette.
 - Le menu Médias crée des disquettes (DATA ou SYSTEM) et des cassettes vierges ; la platine enregistre
   (`SAVE` sur cassette, choix « enregistrement »), et la cassette est réécrite en `.cdt` à l'éjection.
+- La cassette de démonstration d'origine des 464, « Welcome to Amsoft » (1984, incluse avec
+  l'autorisation d'Amstrad), est déposée dans `tapes/` : sur un 464, `RUN"`, puis F4 (PLAY).
 - Options de ligne de commande : `rusty-cpc --help`.
 
 ## Couches
@@ -85,7 +100,7 @@ carte SD du Pi.
 ## Construction
 
 ```sh
-cargo test                 # émulateur et hyperviseur, sur PC (SDL2 du système requis)
+cargo test                 # émulateur et hyperviseur, sur PC (SDL2 du système sous Linux et macOS ; compilé sous Windows)
 cargo run --release -p rusty-cpc
 ```
 
@@ -102,11 +117,14 @@ Les tests unitaires sont relancés automatiquement après chaque modification de
 
 ## ROMs
 
-Aucun média n'est fourni dans le dépôt ni dans les paquets. En développement, placez vos ROMs,
-cartouches, cassettes et disquettes dans `media/`, qui est l'image du dossier `rusty-cpc/` de la
-carte SD. Voir [media/README.md](media/README.md).
+Les ROMs système sont dans [assets/roms/](assets/roms/LISEZMOI.md) (empreintes vérifiées contre MAME,
+mention des droits d'Amstrad) et incluses dans l'exécutable ; les tests système s'en servent. Aucun
+autre média n'est fourni. En développement, placez vos ROMs, cartouches, cassettes et disquettes
+dans `media/`, qui est l'image du dossier `rusty-cpc/` de la carte SD. Voir
+[media/README.md](media/README.md).
 
 ## Licence
 
-GPL-3.0 ou ultérieure : voir [LICENSE](LICENSE). Les ROMs des Amstrad CPC et des extensions
-restent la propriété de leurs ayants droit et ne sont pas distribuées ici.
+GPL-3.0 ou ultérieure : voir [LICENSE](LICENSE). Les ROMs système des Amstrad CPC restent la
+propriété d'Amstrad (BASIC et AMSDOS : Locomotive Software) et sont incluses avec son autorisation ;
+les ROMs d'extension ne sont pas distribuées.

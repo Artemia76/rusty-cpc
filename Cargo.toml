@@ -9,10 +9,20 @@ members = [
     "hosts/desktop",
     "hosts/pi",
 ]
+# Sans `--workspace`, cargo ne traite que ces paquets : `cargo run` lance alors l'application PC
+# (le frontal Pi se construit avec `-p rusty-cpc-pi` ou `--workspace`).
+default-members = [
+    "crates/platform-api",
+    "crates/cpc-core",
+    "crates/cpc-formats",
+    "crates/hypervisor",
+    "crates/host-common",
+    "hosts/desktop",
+]
 
 [workspace.package]
 edition = "2021"
-version = "0.3.0"
+version = "0.4.0"
 license = "GPL-3.0-or-later"
 
 [profile.release]

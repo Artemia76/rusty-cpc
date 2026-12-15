@@ -1,5 +1,5 @@
-//! Tests système (niveau SP du cycle en V) avec les ROMs réelles de `media/roms/`.
-//! Ignorés proprement si les ROMs sont absentes (elles ne sont pas versionnées).
+//! Tests système (niveau SP du cycle en V) avec les ROMs réelles de `media/roms/`, ou à défaut
+//! celles incluses (`assets/roms/`) ; une ROM absente des deux (6128 suédois) est ignorée.
 //! Vérifie : SP-MAC-001, SP-MAC-002, SP-MAC-003 (SYS-MAC-001 à 003), SP-INP-001, SP-PLS-001 (SYS-PLS-001, 002).
 
 mod common;
@@ -110,13 +110,13 @@ fn sys_pls_002_boot_464_plus() {
 /// SYS-PLS-003 — 6128+ et cartouche système anglaise (clavier QWERTY)
 #[test]
 fn sys_pls_003_boot_6128_plus_english() {
-    check_plus(Model::Cpc6128Plus, "plus_en.cpr", false);
+    check_plus(Model::Cpc6128Plus, "AmstradPlus.v4.cpr", false);
 }
 
-/// SYS-MAC-006 — ROMs nationales du 6128 : française (f3) et suédoise (v3 Sv)
+/// SYS-MAC-006 — ROMs nationales du 6128 : française (f3), espagnole (s3) et suédoise (v3 Sv)
 #[test]
 fn sys_mac_006_national_roms() {
-    for (rom, banner) in [("cpc6128f.rom", "(f3)"), ("cpc6128s.rom", "Mikrodator")] {
+    for (rom, banner) in [("cpc6128f.rom", "(f3)"), ("cpc6128sp.rom", "(s3)"), ("cpc6128s.rom", "Mikrodator")] {
         let Some(mut m) = common::new_6128_with_rom(rom) else { continue };
         for _ in 0..100 {
             m.run_frame();

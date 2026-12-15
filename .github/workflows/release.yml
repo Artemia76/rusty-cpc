@@ -103,7 +103,8 @@ jobs:
           New-Item -ItemType Directory -Force "$d\media" | Out-Null
           Copy-Item target\dist\rusty-cpc.exe, packaging\THIRD-PARTY.md $d
           Copy-Item LICENSE "$d\LICENSE.txt"
-          Set-Content "$d\media\LISEZMOI.txt" "Version portable : configuration, ROMs (roms\) et medias sont ranges dans ce dossier media\, a cote de rusty-cpc.exe. Deposez les ROMs du CPC dans media\roms\ (liste dans media\roms\LISEZMOI.txt apres le premier lancement)."
+          # CD-PKG-005 : notes en français, anglais et espagnol dans media\
+          Copy-Item packaging\windows\portable\LISEZMOI.txt, packaging\windows\portable\README.txt, packaging\windows\portable\LEEME.txt "$d\media"
           Compress-Archive -Path portable\Rusty-CPC -DestinationPath "out\Rusty-CPC-$env:VERSION-windows-portable.zip"
       - uses: actions/upload-artifact@v4
         with:

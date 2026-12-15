@@ -22,6 +22,11 @@ static-sdl = ["sdl2/bundled", "sdl2/static-link"]
 # CD-DSK-020 : Windows, application sans fenêtre console
 gui = []
 
+# CD-DSK-020 : sous Windows, SDL2 est toujours compilé depuis ses sources (un simple `cargo build`
+# suffit, sans SDL2 installé) ; ces options s'ajoutent à la dépendance `sdl2` ci-dessus.
+[target.'cfg(windows)'.dependencies]
+sdl2 = { version = "0.38", features = ["bundled", "static-link"] }
+
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
@@ -32,7 +37,7 @@ copyright = "Rusty CPC contributors"
 license-file = ["../../LICENSE", "0"]
 extended-description = """\
 Accurate Amstrad CPC 464, 664, 6128, 464+ and 6128+ emulator written in Rust. \
-The CPC system ROMs are not included: copy them into the folder shown at first launch."""
+The CPC system ROMs are included with the permission of Amstrad plc, which retains its copyright."""
 section = "games"
 priority = "optional"
 depends = "$auto"

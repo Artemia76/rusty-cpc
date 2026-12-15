@@ -1,7 +1,7 @@
 //! Emplacements des fichiers de l'utilisateur selon le système (SP-APP-001, SP-APP-002).
 //! Conception : docs/cycle-en-v/04-conception/clavier-desktop.md (CD-DSK-013, CD-DSK-015).
 
-pub use host_common::layout::{first_run, Layout, Origin, README_ROMS};
+pub use host_common::layout::{first_run, Layout, Origin};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +52,7 @@ pub struct Env<'a> {
 }
 
 /// Choix des emplacements. CD-DSK-013.
-pub fn layout(env: &Env) -> Result<Layout, String> {
+pub fn layout(env: &Env) -> Result<Layout, &'static str> {
     if let Some(d) = &env.media_arg {
         return Ok(Layout::single(d.clone(), Origin::Argument));
     }
@@ -78,7 +78,7 @@ pub fn layout(env: &Env) -> Result<Layout, String> {
 }
 
 /// Emplacements de cette exécution.
-pub fn detect(media_arg: Option<PathBuf>) -> Result<Layout, String> {
+pub fn detect(media_arg: Option<PathBuf>) -> Result<Layout, &'static str> {
     let is_dir = |p: &Path| p.is_dir();
     let has_roms = |p: &Path| {
         std::fs::read_dir(p).is_ok_and(|d| {
@@ -97,6 +97,59 @@ pub fn detect(media_arg: Option<PathBuf>) -> Result<Layout, String> {
         is_dir: &is_dir,
         has_roms: &has_roms,
     })
+}
+
+/// Chemin montré dans le menu : `~` pour le dossier personnel (Linux, macOS), caractères hors
+/// ASCII remplacés par `?` (police du CPC). CD-DSK-022.
+pub fn shown(os: Os, p: &Path, home: Option<&Path>) -> String {
+    let s = match (os, home.and_then(|h| p.strip_prefix(h).ok())) {
+        (Os::Linux | Os::Mac, Some(rest)) if rest.as_os_str().is_empty() => "~".into(),
+        (Os::Linux | Os::Mac, Some(rest)) => format!("~/{}", rest.display()),
+        _ => p.display().to_string(),
+    };
+    s.chars().map(|c| if c.is_ascii() && !c.is_ascii_control() { c } else { '?' }).collect()
+}
+
+/// Chemin VFS `file:` d'un dossier de l'hôte, séparé par `/` même sous Windows pour que le
+/// navigateur sache remonter. CD-DSK-022.
+pub fn folder_url(os: Os, p: &Path) -> String {
+    let s = p.display().to_string();
+    format!("file:{}", if os == Os::Windows { s.replace('\\', "/") } else { s })
+}
+
+/// Raccourcis du navigateur de fichiers : dossier personnel et Téléchargements, s'ils existent
+/// (libellé français, chemin VFS). CD-DSK-022.
+pub fn places(os: Os, home: Option<PathBuf>, downloads: Option<PathBuf>, is_dir: &dyn Fn(&Path) -> bool) -> Vec<(&'static str, String)> {
+    let mut v = Vec::new();
+    for (label, dir) in [("Dossier personnel", home.clone()), ("Telechargements", downloads)] {
+        match dir {
+            Some(d) if is_dir(&d) && (label == "Dossier personnel" || Some(&d) != home.as_ref()) => {
+                v.push((label, folder_url(os, &d)))
+            }
+            _ => {}
+        }
+    }
+    v
+}
+
+/// Ouvre un dossier dans le gestionnaire de fichiers du système (Explorateur, Finder,
+/// `xdg-open`) ; faux si le programme ne se lance pas. CD-DSK-022.
+pub fn open_folder(p: &Path) -> bool {
+    let prog = match Os::current() {
+        Os::Windows => "explorer",
+        Os::Mac => "open",
+        Os::Linux => "xdg-open",
+    };
+    match std::process::Command::new(prog).arg(p).spawn() {
+        Ok(mut child) => {
+            // attendu à part : pas de processus zombie, pas d'attente dans la boucle
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 #[cfg(test)]
@@ -190,5 +243,29 @@ mod tests {
         let repo = |p: &Path| p == Path::new("/home/u/jeux/media/roms");
         let e = env(Os::Linux, &repo);
         assert_eq!(layout(&e).unwrap(), Layout::single("/home/u/jeux/media".into(), Origin::Repository));
+    }
+
+    /// Vérifie : CD-DSK-022
+    #[test]
+    fn media_folder_shown() {
+        let home = Path::new("/home/u");
+        assert_eq!(shown(Os::Linux, Path::new("/home/u/Documents/Rusty CPC"), Some(home)), "~/Documents/Rusty CPC");
+        assert_eq!(shown(Os::Mac, Path::new("/home/u"), Some(home)), "~");
+        assert_eq!(shown(Os::Linux, Path::new("/srv/cpc"), Some(home)), "/srv/cpc");
+        assert_eq!(shown(Os::Linux, Path::new("/home/u/Bureau/Médias"), Some(home)), "~/Bureau/M?dias");
+        assert_eq!(shown(Os::Windows, Path::new("/home/u/x"), Some(home)), "/home/u/x");
+    }
+
+    /// Vérifie : CD-DSK-022
+    #[test]
+    fn browser_places() {
+        let all = |_: &Path| true;
+        let p = places(Os::Linux, Some("/home/u".into()), Some("/home/u/Downloads".into()), &all);
+        assert_eq!(p, [("Dossier personnel", "file:/home/u".to_string()), ("Telechargements", "file:/home/u/Downloads".to_string())]);
+        // Téléchargements absent ou confondu avec le dossier personnel : une seule entrée
+        let p = places(Os::Linux, Some("/home/u".into()), Some("/home/u".into()), &all);
+        assert_eq!(p.len(), 1);
+        assert!(places(Os::Linux, Some("/home/u".into()), None, NONE).is_empty());
+        assert_eq!(folder_url(Os::Windows, Path::new(r"C:\Users\u")), "file:C:/Users/u");
     }
 }

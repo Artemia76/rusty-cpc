@@ -62,20 +62,30 @@ impl Audio for FakeAudio {
 }
 
 #[derive(Default)]
-pub struct FakeInput(pub VecDeque<InputEvent>, pub Option<&'static str>, pub [Option<String>; 2], pub VecDeque<(InputEvent, u64)>);
+/// File d'événements, disposition et langue de l'hôte, noms des manettes, événements datés (CD-API-012).
+pub struct FakeInput(
+    pub VecDeque<InputEvent>,
+    pub Option<&'static str>,
+    pub [Option<String>; 2],
+    pub Option<&'static str>,
+    pub VecDeque<(InputEvent, u64)>,
+);
 impl Input for FakeInput {
     fn poll(&mut self) -> Option<InputEvent> {
         self.0.pop_front()
     }
-    /// Événements datés (4e champ), puis les autres.
+    /// Événements datés (5e champ), puis les autres.
     fn poll_timed(&mut self) -> Option<(InputEvent, Option<u64>)> {
-        self.3.pop_front().map(|(e, t)| (e, Some(t))).or_else(|| self.poll().map(|e| (e, None)))
+        self.4.pop_front().map(|(e, t)| (e, Some(t))).or_else(|| self.poll().map(|e| (e, None)))
     }
     fn host_layout(&self) -> Option<&'static str> {
         self.1
     }
     fn pad_names(&self) -> [Option<String>; 2] {
         self.2.clone()
+    }
+    fn host_language(&self) -> Option<&'static str> {
+        self.3
     }
 }
 
@@ -90,7 +100,18 @@ impl Clock for FakeClock {
     }
 }
 
-/// Le dossier `media/` du dépôt monté comme `sd:/rusty-cpc/` (comme le frontal PC).
+/// Fichier `rel` de `media/`, ou pour `roms/` et `cartridges/`, la ROM système incluse du même
+/// nom (`assets/roms/`).
+pub fn repo_file(rel: &str) -> Option<Vec<u8>> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    std::fs::read(root.join("media").join(rel)).ok().or_else(|| {
+        let name = rel.strip_prefix("roms/").or_else(|| rel.strip_prefix("cartridges/"))?;
+        std::fs::read(root.join("assets/roms").join(name)).ok()
+    })
+}
+
+/// Le dossier `media/` du dépôt monté comme `sd:/rusty-cpc/` (comme le frontal PC), complété
+/// des ROMs système incluses.
 pub struct MediaFs(pub PathBuf);
 impl MediaFs {
     pub fn repo() -> Self {
@@ -117,7 +138,8 @@ impl FileSystem for MediaFs {
             .collect())
     }
     fn read(&mut self, path: &str) -> Result<Vec<u8>, FsError> {
-        std::fs::read(self.host(path)?).map_err(|_| FsError::NotFound)
+        let rel = path.strip_prefix("/rusty-cpc/").ok_or(FsError::NotFound)?;
+        repo_file(rel).ok_or(FsError::NotFound)
     }
     fn write(&mut self, _path: &str, _data: &[u8]) -> Result<(), FsError> {
         Err(FsError::Unsupported) // les tests ne modifient jamais media/
@@ -130,6 +152,10 @@ pub struct FakePlatform {
     pub input: FakeInput,
     pub clock: FakeClock,
     pub fss: Vec<Box<dyn FileSystem>>,
+    /// Dossier des médias montré, et réussite de son ouverture (`None` : comme le Pi).
+    pub media: Option<(String, bool)>,
+    /// Ouvertures du dossier des médias demandées.
+    pub opened: u32,
 }
 
 impl FakePlatform {
@@ -137,9 +163,12 @@ impl FakePlatform {
         FakePlatform {
             video: FakeVideo { buf: vec![0; W * H], presented: 0, display: Vec::new() },
             audio: FakeAudio::default(),
-            input: FakeInput::default(),
+            // menus en français par défaut, comme les messages attendus
+            input: FakeInput(VecDeque::new(), None, Default::default(), Some("fr"), VecDeque::new()),
             clock: FakeClock::default(),
             fss: vec![fs],
+            media: None,
+            opened: 0,
         }
     }
 
@@ -177,6 +206,13 @@ impl Platform for FakePlatform {
     }
     fn reboot(&mut self) -> ! {
         panic!("redémarrage demandé")
+    }
+    fn media_folder(&self) -> Option<String> {
+        self.media.as_ref().map(|m| m.0.clone())
+    }
+    fn open_media_folder(&mut self) -> bool {
+        self.opened += 1;
+        self.media.as_ref().is_some_and(|m| m.1)
     }
 }
 

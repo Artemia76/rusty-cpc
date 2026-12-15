@@ -1,0 +1,5 @@
+# Copie este archivo con el nombre wifi.txt y rellene las lineas.
+# pais: codigo del pais (normativa de radio), por ejemplo ES, MX, AR, CO.
+ssid=NombreDeLaRed
+psk=Contrasena
+pais=ES

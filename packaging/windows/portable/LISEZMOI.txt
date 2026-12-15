@@ -1,0 +1,21 @@
+Rusty CPC - version portable
+
+Cette version ne s'installe pas : tout ce que l'emulateur lit et ecrit
+reste dans ce dossier media\, a cote de rusty-cpc.exe. Le dossier
+Rusty-CPC peut etre copie tel quel sur une cle USB ou un autre PC.
+
+Les ROMs du CPC sont incluses (avec l'autorisation d'Amstrad) : rien a
+copier. Pour utiliser les votres, voyez roms\LISEZMOI.txt (cree au
+premier lancement).
+
+LES DOSSIERS (crees au premier lancement)
+-----------------------------------------
+  roms\         vos ROMs (remplacent celles incluses ; ROMs d'extension)
+  cartridges\   cartouches .cpr
+  disks\        disquettes .dsk (et archives .zip)
+  tapes\        cassettes .cdt / .tzx
+  snapshots\    instantanes .sna
+  screenshots\  captures d'ecran (F3)
+  config.ini    configuration (ecrite par l'emulateur)
+
+Lancez rusty-cpc.exe. F12 : menu, F1 : aide des raccourcis.

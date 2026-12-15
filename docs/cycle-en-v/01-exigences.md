@@ -33,6 +33,10 @@ Priorité : **M** (obligatoire), **S** (souhaitable), **C** (confort).
 | EX-APP-003 | Une fois installée, l'application range ses fichiers aux emplacements prévus par chaque système (configuration, données, documents de l'utilisateur) ; les médias de l'utilisateur sont dans un dossier visible de ses Documents. Une version portable garde tout à côté de l'exécutable. | M | REC-APP-003 |
 | EX-APP-004 | Un média (disquette, cassette, snapshot, cartouche, archive ZIP) s'ouvre par double-clic dans le gestionnaire de fichiers ou par glisser-déposer sur la fenêtre. | S | REC-APP-004 |
 | EX-APP-005 | Les installateurs de chaque version sont produits automatiquement, à partir du dépôt, sans intervention manuelle. | S | REC-APP-005 |
+| EX-APP-006 | Les ROMs système du CPC sont livrées avec l'application (avec l'autorisation d'Amstrad, mentionnée) : le CPC démarre dès le premier lancement, sans rien déposer, dans la langue de l'utilisateur quand la ROM existe. L'utilisateur peut choisir la langue et remplacer les ROMs par les siennes ; la ROM chargée est reconnue et affichée. | M | REC-APP-006 |
+| EX-APP-007 | Les menus, messages et aides de l'émulateur existent en français, en anglais et en espagnol ; par défaut dans la langue du système, à défaut celle du clavier ; l'utilisateur peut choisir. | M | REC-APP-007 |
+| EX-APP-008 | Des médias d'origine d'Amstrad, libres d'emploi avec son autorisation, sont livrés avec l'application pour l'essayer aussitôt, sans rien télécharger. | S | REC-APP-008 |
+| EX-APP-009 | Un débutant trouve sans peine où déposer ses ROMs, disquettes et cassettes, même sous Linux où le dossier est peu visible : l'émulateur lui montre ce dossier, l'ouvre dans son gestionnaire de fichiers et lui permet d'aller chercher un fichier téléchargé sans le déplacer. | S | REC-APP-009 |
 
 ## Émulation (EX-EMU)
 

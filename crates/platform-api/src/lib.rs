@@ -64,12 +64,16 @@ pub trait Input {
     /// Récupère l'événement suivant, s'il y en a un.
     fn poll(&mut self) -> Option<InputEvent>;
     /// Événement suivant et son instant d'arrivée (`Clock::micros`) si la plate-forme le connaît ;
-    /// sans date, l'événement vaut dès le début de la trame. CD-API-009.
+    /// sans date, l'événement vaut dès le début de la trame. CD-API-012.
     fn poll_timed(&mut self) -> Option<(InputEvent, Option<u64>)> {
         self.poll().map(|e| (e, None))
     }
     /// Agencement du clavier de l'hôte (`us`, `uk`, `fr`, `de`) s'il est connu. CD-API-003.
     fn host_layout(&self) -> Option<&'static str> {
+        None
+    }
+    /// Langue du système de l'hôte (code ISO 639-1 : `fr`, `en`…) si elle est connue. CD-API-009.
+    fn host_language(&self) -> Option<&'static str> {
         None
     }
     /// État de Verr Num de l'hôte s'il est connu. CD-API-004.
@@ -156,5 +160,20 @@ pub trait Platform {
     /// L'image est toujours en plein écran (Pi) : ni taille de fenêtre, ni bascule F2. CD-API-007.
     fn fullscreen_only(&self) -> bool {
         false
+    }
+    /// Dossier des médias tel que l'utilisateur le voit sur l'hôte (`~/Documents/Rusty CPC`),
+    /// montré dans le menu Système ; `None` s'il n'est pas accessible depuis l'hôte (Pi). CD-API-010.
+    fn media_folder(&self) -> Option<String> {
+        None
+    }
+    /// Ouvre le dossier des médias dans le gestionnaire de fichiers de l'hôte ; faux en cas
+    /// d'échec. CD-API-010.
+    fn open_media_folder(&mut self) -> bool {
+        false
+    }
+    /// Dossiers de l'hôte proposés par le navigateur de fichiers : (libellé français, chemin VFS
+    /// `file:`). Le libellé est traduit par le menu. CD-API-011.
+    fn places(&self) -> Vec<(&'static str, String)> {
+        Vec::new()
     }
 }

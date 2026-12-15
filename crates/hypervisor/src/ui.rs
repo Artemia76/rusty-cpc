@@ -2,6 +2,8 @@
 //! Conception : docs/cycle-en-v/04-conception/hyperviseur.md (CD-UI).
 
 use crate::config::Monitor;
+use crate::keyboard::{cpc_byte, Charset, RomTables};
+use crate::roms::embedded;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -14,17 +16,25 @@ pub const BLUE: u32 = 0x00_00_00_80;
 pub const YELLOW: u32 = 0x00_FF_FF_00;
 pub const WHITE: u32 = 0x00_FF_FF_FF;
 
-/// Police 8 × 8 de la ROM de l'OS, en &3800. CD-UI-001.
+/// Police 8 × 8 de la ROM de l'OS, en &3800. Les codes ASCII qu'une ROM nationale a remplacés
+/// par ses lettres (`\` → `ç` en français…) sont pris à la ROM anglaise incluse : le menu écrit
+/// de l'ASCII (chemins, crochets). CD-UI-001.
 #[derive(Clone, Copy)]
-pub struct Font<'a>(&'a [u8]);
+pub struct Font<'a> {
+    rom: &'a [u8],
+    charset: Charset,
+}
 
 impl<'a> Font<'a> {
     pub fn from_os_rom(os: &'a [u8]) -> Font<'a> {
-        Font(os.get(0x3800..0x4000).unwrap_or(&[]))
+        let charset = RomTables::find(os).map_or(Charset::English, |t| t.charset());
+        Font { rom: os.get(0x3800..0x4000).unwrap_or(&[]), charset }
     }
 
     fn row(&self, ch: u8, y: usize) -> u8 {
-        self.0.get(ch as usize * 8 + y).copied().unwrap_or(0)
+        let replaced = ch.is_ascii_graphic() && cpc_byte(ch as char, self.charset).is_none();
+        let rom = if replaced { embedded("cpc6128.rom").map_or(self.rom, |en| &en[0x3800..0x4000]) } else { self.rom };
+        rom.get(ch as usize * 8 + y).copied().unwrap_or(0)
     }
 }
 
@@ -295,6 +305,18 @@ mod tests {
         assert_eq!(glyph('é'), b'e');
         draw_char(&mut fb, font, 48, 0, b'A', WHITE, BLUE); // hors grille : ignoré
         Font::from_os_rom(&[]); // ROM absente : police vide, pas de panique
+    }
+
+    /// Vérifie : CD-UI-001 — ROM française : `\` et les crochets restent ceux de l'ASCII
+    #[test]
+    fn national_rom_keeps_ascii() {
+        let (fr, en) = (embedded("cpc6128f.rom").unwrap(), embedded("cpc6128.rom").unwrap());
+        let (f, e) = (Font::from_os_rom(fr), Font::from_os_rom(en));
+        let rows = |font: Font, c: u8| (0..8).map(|y| font.row(c, y)).collect::<Vec<_>>();
+        assert_ne!(fr[0x3800 + 8 * 0x5C..][..8], en[0x3800 + 8 * 0x5C..][..8], "ç dans la ROM française");
+        for c in *b"\\[]@{|}A/" {
+            assert_eq!(rows(f, c), rows(e, c), "{}", c as char);
+        }
     }
 
     /// Vérifie : CD-UI-004

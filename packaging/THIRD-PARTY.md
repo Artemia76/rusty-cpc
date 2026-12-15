@@ -30,4 +30,35 @@ suivants, chacun sous sa propre licence.
     3. This notice may not be removed or altered from any source distribution.
 
 Les textes complets des licences MIT, Apache-2.0 et MPL-2.0 sont disponibles sur
-https://opensource.org/licenses. Aucune ROM du CPC n'est fournie (droits d'Amstrad et de Locomotive Software).
+https://opensource.org/licenses.
+
+## ROMs système du CPC
+
+Les ROMs système des CPC 464, 664 et 6128 (anglais, 6128 français et espagnol), l'AMSDOS et la
+cartouche système des 464+ et 6128+ (anglaise et française) sont incluses dans l'exécutable. Elles
+ne sont pas sous licence GPL :
+
+    Amstrad CPC ROMs : Copyright (C) Amstrad plc ; Locomotive BASIC et AMSDOS :
+    Copyright (C) Locomotive Software Ltd.
+
+Amstrad a autorisé la diffusion de ces ROMs avec les émulateurs, à condition que leurs messages de
+copyright restent inchangés et que le programme ou sa documentation indique cette autorisation et
+les droits conservés par Amstrad (message de Cliff Lawson, Amstrad plc, 1999). Rusty CPC les
+diffuse sans modification, avec l'autorisation d'Amstrad, qui en conserve les droits. Les fichiers
+et leurs empreintes sont décrits dans `assets/roms/LISEZMOI.md` des sources.
+
+Amstrad CPC ROMs are included with the permission of Amstrad plc, which retains its copyright.
+
+## Cassette de démonstration « Welcome to Amsoft »
+
+La cassette de démonstration livrée avec les CPC 464 (faces A et B) est incluse dans l'exécutable et
+copiée dans le dossier `tapes/`. Elle n'est pas sous licence GPL :
+
+    Welcome to Amsoft : Copyright (C) 1984 Amsoft (Amstrad Consumer Electronics plc).
+
+Elle est diffusée sans modification, avec la même autorisation d'Amstrad que les ROMs (message de
+Cliff Lawson, Amstrad plc, 1999), Amstrad en conservant les droits. Fichiers et empreintes :
+`assets/demos/LISEZMOI.md` des sources.
+
+The "Welcome to Amsoft" demonstration tape is included with the permission of Amstrad plc, which
+retains its copyright.

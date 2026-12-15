@@ -21,10 +21,12 @@
       modèles Plus. Un menu de pause (F12) règle la machine, les médias, le clavier, l'image et le son.
     </p>
     <p>
-      The CPC system ROMs are not included: copy them into the folder shown at first launch.
+      The CPC system ROMs are included with the permission of Amstrad: English 464, 664 and 6128,
+      French and Spanish 6128, English and French system cartridge of the Plus models.
     </p>
     <p xml:lang="fr">
-      Les ROMs système du CPC ne sont pas fournies : copiez-les dans le dossier indiqué au premier lancement.
+      Les ROMs système du CPC sont incluses, avec l'autorisation d'Amstrad : 464, 664 et 6128 anglais,
+      6128 français et espagnol, cartouche système des Plus anglaise et française.
     </p>
   </description>
   <launchable type="desktop-id">io.github.artemia76.RustyCPC.desktop</launchable>
@@ -43,6 +45,18 @@
     <mediatype>application/x-amstrad-cpr</mediatype>
   </provides>
   <releases>
+    <release version="0.4.0" date="2026-12-13">
+      <description>
+        <p>ROMs système incluses et menus en français, anglais et espagnol.</p>
+        <ul>
+          <li>ROMs système du CPC incluses avec l'autorisation d'Amstrad : le CPC démarre aussitôt, dans la langue choisie, et la ROM chargée est reconnue.</li>
+          <li>Menus, messages, aide de la ligne de commande et erreurs en français, anglais ou espagnol, selon la langue du système ou au choix (page Système).</li>
+          <li>Cassette de démonstration « Welcome to Amsoft » (1984) incluse, avec l'autorisation d'Amstrad.</li>
+          <li>Page Médias : ouvrir le dossier des médias dans le gestionnaire de fichiers et voir son chemin ; le navigateur de fichiers mène au dossier personnel et aux Téléchargements.</li>
+          <li>Notices des ROMs, de la version portable et de la partition du Pi en trois langues ; README en anglais et en espagnol.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-11">
       <description>
         <p>Manettes USB sur PC et sur Raspberry Pi.</p>
