@@ -16,10 +16,20 @@ const PREFERRED_50HZ: [(u32, u32); 3] = [(1280, 720), (1920, 1080), (720, 576)];
 
 /// Mode choisi : (indice dans la liste, cadence à 50 Hz). Écran qui n'est pas en 16:9 (21:9,
 /// 16:10…) : sa définition native à 50 Hz d'abord, sinon il ajouterait lui-même des bandes autour
-/// d'un mode 16:9. Puis 720p50, 1080p50, 576p50. Sans mode à 50 Hz, le mode préféré de l'écran
+/// d'un mode 16:9 ; sans mode préféré, le plus grand mode à 50 Hz tient lieu de définition native.
+/// Puis 720p50, 1080p50, 576p50. Sans mode à 50 Hz, le mode préféré de l'écran
 /// (ou le premier), et la cadence suit l'horloge. CD-PI-003.
 pub fn pick_mode(modes: &[ModeDesc]) -> Option<(usize, bool)> {
-    if let Some(native) = modes.iter().find(|m| m.preferred && !m.interlaced) {
+    // définition native : le mode préféré ; si aucun ne l'est (le préféré dépasse ce que la sortie
+    // HDMI accepte et a été écarté, ex. 3440x1440@60), le plus grand mode à 50 Hz
+    let native = match modes.iter().find(|m| m.preferred && !m.interlaced) {
+        Some(m) => Some(m),
+        None if !modes.iter().any(|m| m.preferred) => {
+            modes.iter().filter(|m| m.refresh == 50 && !m.interlaced).max_by_key(|m| m.w * m.h)
+        }
+        None => None,
+    };
+    if let Some(native) = native {
         if native.w * 9 != native.h * 16 {
             if let Some(i) = modes.iter().position(|m| m.w == native.w && m.h == native.h && m.refresh == 50 && !m.interlaced) {
                 return Some((i, true));
@@ -127,6 +137,25 @@ mod tests {
         let mut wuxga = vec![m(1920, 1200, 60), m(1920, 1200, 50), m(1280, 720, 50)];
         wuxga[0].preferred = true;
         assert_eq!(pick_mode(&wuxga), Some((1, true)), "16:10 : 1920x1200@50");
+    }
+
+    /// Vérifie : CD-PI-003 (aucun mode préféré : LG 34\" 21:9 derrière la sortie HDMI du Pi 4)
+    #[test]
+    fn pick_mode_native_without_preferred() {
+        let lg = vec![
+            m(3840, 2160, 30),
+            m(3440, 1440, 50),
+            m(2560, 1080, 60),
+            m(2560, 1080, 50),
+            m(1920, 1080, 60),
+            m(1920, 1080, 50),
+            m(720, 576, 50),
+        ];
+        assert_eq!(pick_mode(&lg), Some((1, true)), "plus grand mode à 50 Hz, en 21:9 : 3440x1440@50");
+        let tv = vec![m(3840, 2160, 50), m(1920, 1080, 50), m(1280, 720, 50)];
+        assert_eq!(pick_mode(&tv), Some((2, true)), "16:9 sans mode préféré : inchangé, 720p50");
+        let hd = vec![m(1920, 1080, 60), m(1920, 1080, 50)];
+        assert_eq!(pick_mode(&hd), Some((1, true)), "Full HD sans mode préféré : 1080p50");
     }
 
     /// Vérifie : CD-PIS-010
