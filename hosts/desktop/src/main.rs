@@ -376,21 +376,6 @@ fn write_ppm(path: &PathBuf, fb: &[u32]) -> std::io::Result<()> {
 /// CD-DSK-016 : une erreur de démarrage s'affiche aussi dans une fenêtre (application sans console).
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // EXPÉRIENCE : RUSTY_INT_SHIFT=-2 avance de 2 µs les interruptions du Gate Array
-    if let Some(n) = std::env::var("RUSTY_INT_SHIFT").ok().and_then(|v| v.parse().ok()) {
-        cpc_core::machine::INT_SHIFT.store(n, std::sync::atomic::Ordering::Relaxed);
-        eprintln!("expérience : interruptions décalées de {n} µs");
-    }
-    // EXPÉRIENCE : RUSTY_INK_HALF=1 fait prendre effet les changements d'encre à mi-caractère
-    if std::env::var("RUSTY_INK_HALF").is_ok_and(|v| v == "1") {
-        cpc_core::machine::INK_HALF_DELAY.store(true, std::sync::atomic::Ordering::Relaxed);
-        eprintln!("expérience : changements d'encre à mi-caractère");
-    }
-    // EXPÉRIENCE : RUSTY_MODE2_EARLY=1 affiche le mode 2 un pixel plus tôt
-    if std::env::var("RUSTY_MODE2_EARLY").is_ok_and(|v| v == "1") {
-        cpc_core::machine::MODE2_EARLY.store(true, std::sync::atomic::Ordering::Relaxed);
-        eprintln!("expérience : mode 2 un pixel plus tôt");
-    }
     if let Err(e) = run(&args, startup_ui(&args)) {
         eprintln!("{e}");
         if !std::env::args().any(|a| a == "--frames") {

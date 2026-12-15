@@ -98,7 +98,8 @@ fn int003_keyboard_read_through_ppi_and_psg() {
     assert_eq!(m.hw.mem.read(0x8000), 0xFB);
 }
 
-/// INT-004 — Vérifie : AR-MAC + AR-GA, datation des E/S (CD-MAC-003, CD-Z80-011 ; SP-TIM-004)
+/// INT-004 — Vérifie : AR-MAC + AR-GA, datation des E/S (CD-MAC-003, CD-Z80-011, CD-GA-011 ;
+/// SP-TIM-004) : la couleur change au milieu du caractère du changement.
 #[test]
 fn int004_palette_change_mid_line_is_char_accurate() {
     let os = roms_with(&[(0, &[0x18, 0xFE])]);
@@ -117,7 +118,69 @@ fn int004_palette_change_mid_line_is_char_accurate() {
     m.hw.catch_up(t + 64 * 4 * 2);
     let row = &m.hw.fb[y as usize * FB_W..(y as usize + 1) * FB_W];
     let first_white = row.iter().position(|&p| p == 0xFFFFFF).expect("pas de blanc");
-    assert_eq!(first_white, x_char as usize * 16, "changement au caractère près");
+    assert_eq!(first_white, x_char as usize * 16 + 8, "changement au demi-caractère près");
+}
+
+/// INT-029 — Vérifie : AR-MAC + AR-GA, instant des interruptions (CD-GA-005) : le Gate Array compte
+/// la HSYNC 2 µs avant sa fin, d'où l'interruption.
+#[test]
+fn int029_ga_interrupt_two_us_before_hsync_end() {
+    let os = roms_with(&[(0, &[0x18, 0xFE])]); // interruptions masquées : la demande reste posée
+    let mut m = machine(Model::Cpc6128, &os);
+    let width = (m.hw.crtc.regs[3] & 0x0F) as u32;
+    let mut since: Option<u32> = None;
+    for _ in 0..30_000 {
+        let (was, pending) = (m.hw.crtc.output().hsync, m.hw.ga.int_pending());
+        m.hw.catch_up((m.hw.us + 1) * 4);
+        if m.hw.crtc.output().hsync && !was {
+            since = Some(0);
+        } else if let Some(s) = since.as_mut() {
+            *s += 1;
+        }
+        if !pending && m.hw.ga.int_pending() {
+            assert_eq!(since, Some(width - 2), "interruption {width} - 2 µs après le début de HSYNC");
+            return;
+        }
+    }
+    panic!("pas d'interruption");
+}
+
+/// INT-030 — Vérifie : AR-MAC + AR-GA, sortie des pixels (CD-GA-012) : en mode 2, les pixels sortent
+/// un pixel plus tôt qu'en mode 0 ; le bord gauche de la zone affichée ne bouge pas.
+#[test]
+fn int030_mode2_pixels_one_pixel_early() {
+    let os = roms_with(&[(0, &[0x18, 0xFE])]);
+    // octets 0-1 pleins, octet 4 : seul son bit 7 ; renvoie (début du blanc, sa fin, blanc suivant)
+    let render = |mode: u8| {
+        let mut m = machine(Model::Cpc6128, &os);
+        for a in 0xC000..=0xFFFFu16 {
+            m.hw.mem.write(a, 0);
+        }
+        for a in [0xC000u16, 0xC001] {
+            m.hw.mem.write(a, 0xFF);
+        }
+        m.hw.mem.write(0xC004, 0x80);
+        let t = m.hw.us * 4;
+        for (pen, colour) in [(0u8, 20u8), (1, 11), (15, 11), (16, 4)] {
+            m.hw.io_write(0x7F00, pen, t);
+            m.hw.io_write(0x7F00, 0x40 | colour, t);
+        }
+        m.hw.io_write(0x7F00, 0x8C | mode, t);
+        m.run_frame();
+        m.run_frame();
+        let white = 0xFFFFFFu32;
+        let y = (0..280).find(|&y| m.hw.fb[y * FB_W..(y + 1) * FB_W].contains(&white)).expect("pas de blanc");
+        let row = &m.hw.fb[y * FB_W..(y + 1) * FB_W];
+        let start = row.iter().position(|&p| p == white).unwrap();
+        let end = start + row[start..].iter().position(|&p| p != white).unwrap();
+        let next = end + row[end..].iter().position(|&p| p == white).unwrap();
+        (start, end, next)
+    };
+    let (s0, e0, n0) = render(0);
+    let (s2, e2, n2) = render(2);
+    assert_eq!(s2, s0, "bord gauche identique");
+    assert_eq!((e0 - s0, n0 - s0), (16, 32), "mode 0 : octets 0-1 sur 16 pixels, octet 4 au pixel 32");
+    assert_eq!((e2 - s2, n2 - s2), (15, 31), "mode 2 : un pixel plus tôt, le premier caché");
 }
 
 fn load(m: &mut Machine, at: u16, code: &[u8]) {

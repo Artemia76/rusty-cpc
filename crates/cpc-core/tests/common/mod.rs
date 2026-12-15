@@ -46,8 +46,6 @@ pub fn new_machine(model: Model) -> Option<Machine> {
 /// Démarrage jusqu'à « Ready » (SP-MAC-003 : moins de 2 s émulées).
 pub fn boot(model: Model) -> Option<Machine> {
     let mut m = new_machine(model)?;
-    // EXPÉRIENCE : décalage des interruptions du Gate Array (µs)
-    m.hw.int_shift = std::env::var("INT_SHIFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     for _ in 0..100 {
         m.run_frame();
         if m.screen_text().iter().any(|l| l == "Ready") {

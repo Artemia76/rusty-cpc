@@ -84,12 +84,9 @@ struct PlusVideo {
     first_cell: bool,
 }
 
-/// EXPÉRIENCE : valeur initiale de `Hardware::int_shift` pour les machines créées ensuite.
-/// EXPÉRIENCE : valeur initiale de `Hardware::ink_half_delay`.
-pub static INK_HALF_DELAY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-/// EXPÉRIENCE : valeur initiale de `Hardware::mode2_early`.
-pub static MODE2_EARLY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-pub static INT_SHIFT: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
+/// Le Gate Array compte une HSYNC (compteur R52, interruptions) 2 µs avant la fin de la HSYNC
+/// du CRTC. CD-GA-005.
+pub const GA_COUNT_ADVANCE_US: u64 = 2;
 
 /// Tout le matériel sauf le CPU : implémente le bus du Z80.
 pub struct Hardware {
@@ -116,15 +113,10 @@ pub struct Hardware {
     /// Volant horizontal du moniteur et décalage de la ligne courante (pixels). CD-MAC-012.
     monitor: Flywheel,
     hshift: i32,
-    /// EXPÉRIENCE : décalage (µs) du comptage des HSYNC par le Gate Array, donc de ses
-    /// interruptions, par rapport à la fin de HSYNC du CRTC (0 = comportement normal).
-    pub int_shift: i32,
-    int_count_at: Option<u64>,
-    /// EXPÉRIENCE : changement d'encre visible à la moitié du caractère (8 pixels plus tard).
-    pub ink_half_delay: bool,
+    /// Instant (µs) où le Gate Array compte la HSYNC en cours. CD-GA-005.
+    ga_count_at: Option<u64>,
+    /// Encres du caractère précédent, gardées pour sa première moitié. CD-GA-011.
     shown_ink: [u8; 17],
-    /// EXPÉRIENCE : pixels du mode 2 affichés un pixel plus tôt.
-    pub mode2_early: bool,
     pub fb: Vec<u32>,
     pub frame_done: bool,
     pub frames: u64,
@@ -147,16 +139,14 @@ impl Hardware {
             if self.profile.plus {
                 self.ga.suppress_int = self.asic.unlocked && self.asic.pri() != 0;
             }
-            if self.int_shift == 0 || out.hsync {
-                self.ga.hsync_edge(out.hsync);
-            }
-            if self.int_shift != 0 {
-                let width = match self.crtc.regs[3] & 0x0F { 0 => 16, w => w as i64 };
-                if out.hsync && self.int_shift < 0 {
-                    self.int_count_at = Some(self.us + (width + self.int_shift as i64).max(1) as u64);
-                } else if !out.hsync && self.int_shift > 0 {
-                    self.int_count_at = Some(self.us + self.int_shift as u64);
-                }
+            if out.hsync {
+                self.ga.hsync_edge(true);
+                // CD-GA-005 : comptage 2 µs avant la fin de la HSYNC (au plus tôt 1 µs après son début)
+                let width = (self.crtc.regs[3] & 0x0F) as u64;
+                self.ga_count_at = Some(self.us + width.saturating_sub(GA_COUNT_ADVANCE_US).max(1));
+            } else if self.ga_count_at.take().is_some() {
+                // HSYNC finie avant l'instant prévu (R3 réécrit) : comptée à sa fin
+                self.ga.hsync_edge(false);
             }
             if self.profile.plus && !out.hsync {
                 self.plus_hsync_end();
@@ -171,8 +161,8 @@ impl Hardware {
                 }
             }
         }
-        if self.int_count_at == Some(self.us) {
-            self.int_count_at = None;
+        if self.ga_count_at == Some(self.us) {
+            self.ga_count_at = None;
             self.ga.hsync_edge(false);
         }
         if out.vsync != self.prev.vsync {
@@ -250,23 +240,23 @@ impl Hardware {
         if self.vpos < V_OFFSET {
             return;
         }
-        // EXPÉRIENCE : en mode 2, les pixels sortent un pixel plus tôt que dans les modes 0 et 1
-        // (les changements d'encre gardent leur instant) ; le premier pixel d'une ligne affichée
-        // reste caché par la bordure.
-        let early = self.mode2_early && self.ga.mode() == 2 && out.disp && !out.hsync && !out.vsync;
+        // CD-GA-012 : en mode 2, les pixels sortent un pixel plus tôt que dans les modes 0 et 1 ;
+        // le premier pixel d'une ligne affichée reste caché par la bordure
+        let early = self.ga.mode() == 2 && out.disp && !out.hsync && !out.vsync;
         let mut px = self.char_pixels(out);
-        // EXPÉRIENCE : un changement d'encre ne prend effet qu'à la moitié du caractère
-        if self.ink_half_delay && self.ga.ink != self.shown_ink {
+        // CD-GA-011 : un changement d'encre ne prend effet qu'à la moitié du caractère
+        if self.ga.ink != self.shown_ink {
             let now = self.ga.ink;
             self.ga.ink = self.shown_ink;
             let old = self.char_pixels(out);
             self.ga.ink = now;
+            // en mode 2, l'instant du changement reste le même : un pixel de plus avant le décalage
             let half = if early { 9 } else { 8 };
             px[..half].copy_from_slice(&old[..half]);
         }
         self.shown_ink = self.ga.ink;
         if early {
-            self.put_at(&px, -1, out.disp && !self.prev.disp);
+            self.put_at(&px, -1, !self.prev.disp);
         } else {
             self.put_at(&px, 0, false);
         }
@@ -578,11 +568,8 @@ impl Machine {
                 vpos: 0,
                 monitor: Flywheel::default(),
                 hshift: 0,
-                int_shift: INT_SHIFT.load(core::sync::atomic::Ordering::Relaxed),
-                int_count_at: None,
-                ink_half_delay: INK_HALF_DELAY.load(core::sync::atomic::Ordering::Relaxed),
+                ga_count_at: None,
                 shown_ink: [0; 17],
-                mode2_early: MODE2_EARLY.load(core::sync::atomic::Ordering::Relaxed),
                 fb: vec![0; FB_W * FB_H],
                 frame_done: false,
                 frames: 0,
