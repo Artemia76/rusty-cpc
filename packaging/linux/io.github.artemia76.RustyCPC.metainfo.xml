@@ -45,6 +45,17 @@
     <mediatype>application/x-amstrad-cpr</mediatype>
   </provides>
   <releases>
+    <release version="0.4.1" date="2026-12-15">
+      <description>
+        <p>Affichage plus fidèle au CPC et touches prises à leur instant.</p>
+        <ul>
+          <li>Les touches sont prises en compte à l'instant où elles sont frappées, et non plus au début de l'image suivante.</li>
+          <li>Fin d'affichage verticale du CRTC (R6) comme sur un vrai 6845 : plus de restes du scroll en haut d'Amiga Demo 4.</li>
+          <li>Synchronisation du Gate Array au pixel près, sur CPC et sur Plus : interruptions 2 µs avant la fin de la synchro ligne, changements d'encre au milieu du caractère, mode 2 décalé d'un pixel. Le damier d'Amiga Demo 4 est désormais aligné.</li>
+          <li>Raspberry Pi : un écran qui n'annonce aucun mode préféré (écrans larges 21:9) est utilisé dans sa définition native, sans image étirée.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-13">
       <description>
         <p>ROMs système incluses et menus en français, anglais et espagnol.</p>
