@@ -381,6 +381,11 @@ fn main() {
         cpc_core::machine::INT_SHIFT.store(n, std::sync::atomic::Ordering::Relaxed);
         eprintln!("expérience : interruptions décalées de {n} µs");
     }
+    // EXPÉRIENCE : RUSTY_INK_HALF=1 fait prendre effet les changements d'encre à mi-caractère
+    if std::env::var("RUSTY_INK_HALF").is_ok_and(|v| v == "1") {
+        cpc_core::machine::INK_HALF_DELAY.store(true, std::sync::atomic::Ordering::Relaxed);
+        eprintln!("expérience : changements d'encre à mi-caractère");
+    }
     if let Err(e) = run(&args, startup_ui(&args)) {
         eprintln!("{e}");
         if !std::env::args().any(|a| a == "--frames") {

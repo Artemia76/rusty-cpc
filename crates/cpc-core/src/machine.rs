@@ -85,6 +85,8 @@ struct PlusVideo {
 }
 
 /// EXPÉRIENCE : valeur initiale de `Hardware::int_shift` pour les machines créées ensuite.
+/// EXPÉRIENCE : valeur initiale de `Hardware::ink_half_delay`.
+pub static INK_HALF_DELAY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 pub static INT_SHIFT: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
 
 /// Tout le matériel sauf le CPU : implémente le bus du Z80.
@@ -116,6 +118,9 @@ pub struct Hardware {
     /// interruptions, par rapport à la fin de HSYNC du CRTC (0 = comportement normal).
     pub int_shift: i32,
     int_count_at: Option<u64>,
+    /// EXPÉRIENCE : changement d'encre visible à la moitié du caractère (8 pixels plus tard).
+    pub ink_half_delay: bool,
+    shown_ink: [u8; 17],
     pub fb: Vec<u32>,
     pub frame_done: bool,
     pub frames: u64,
@@ -227,6 +232,21 @@ impl Hardware {
         if self.vpos < V_OFFSET {
             return;
         }
+        let mut px = self.char_pixels(out);
+        // EXPÉRIENCE : un changement d'encre ne prend effet qu'à la moitié du caractère
+        if self.ink_half_delay && self.ga.ink != self.shown_ink {
+            let now = self.ga.ink;
+            self.ga.ink = self.shown_ink;
+            let old = self.char_pixels(out);
+            self.ga.ink = now;
+            px[..8].copy_from_slice(&old[..8]);
+        }
+        self.shown_ink = self.ga.ink;
+        self.put(&px);
+    }
+
+    /// Les 16 pixels d'un caractère avec les encres courantes.
+    fn char_pixels(&self, out: CrtcOut) -> [u32; 16] {
         let mut px = [0u32; 16]; // noir pendant les synchros
         if out.hsync || out.vsync {
             // rien
@@ -242,7 +262,7 @@ impl Hardware {
         } else {
             px.fill(self.ga.border_rgb());
         }
-        self.put(&px);
+        px
     }
 
     /// Fin de HSYNC d'un Plus : interruption raster, DMA, ligne suivante. CD-ASIC-006, 008.
@@ -533,6 +553,8 @@ impl Machine {
                 hshift: 0,
                 int_shift: INT_SHIFT.load(core::sync::atomic::Ordering::Relaxed),
                 int_count_at: None,
+                ink_half_delay: INK_HALF_DELAY.load(core::sync::atomic::Ordering::Relaxed),
+                shown_ink: [0; 17],
                 fb: vec![0; FB_W * FB_H],
                 frame_done: false,
                 frames: 0,
