@@ -61,7 +61,7 @@ Le frontal ne se compile que sous Linux ; sur les autres systèmes, la crate est
 |---|---|---|
 | TU `atomic_write` | CD-HCO-002 | Écriture, remplacement, aucun `.tmp` laissé. |
 | TU `pacer::*` | CD-HCO-003 | Cadence nominale, rattrapage limité à 5, recalage après 100 ms de retard. |
-| TU `pick_mode` | CD-PI-003 | Préférences 50 Hz, définition native des écrans qui ne sont pas en 16:9, modes entrelacés exclus, repli sur le mode préféré. |
+| TU `pick_mode` | CD-PI-003 | Préférences 50 Hz, définition native des écrans qui ne sont pas en 16:9 (plus grand mode à 50 Hz s'il n'y a pas de mode préféré : `pick_mode_native_without_preferred`), modes entrelacés exclus, repli sur le mode préféré. |
 | TU `fit`, `blit` | CD-PI-005 | Rectangles en 720p, 1080p et 1366 × 768 (toute la hauteur), 576p (toute la largeur) ; une colonne et une ligne copiées au bon endroit. |
 | TU `evdev_to_hid` | CD-PI-009 | Lettres, chiffres, F1 à F12, pavé numérique, modificateurs ; code inconnu ignoré. |
 | TU `event_dates` | CD-PI-012 | Âge d'un événement → instant ; événement du futur ou trop ancien borné. |
