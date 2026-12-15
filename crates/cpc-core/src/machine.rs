@@ -80,9 +80,15 @@ struct PlusVideo {
     h_start: u32,
     split_started: u16,
     split_base: u16,
-    carry: [u32; 16],
+    /// Pens de la cellule précédente, pour le défilement fin ; `NO_PEN` : bordure.
+    carry: [u8; 16],
     first_cell: bool,
+    /// Couleurs des pens et de la bordure au caractère précédent (CD-GA-011).
+    shown_pal: [u32; 17],
 }
+
+/// Pixel de bordure dans `PlusVideo::carry`.
+const NO_PEN: u8 = 0xFF;
 
 /// Le Gate Array compte une HSYNC (compteur R52, interruptions) 2 µs avant la fin de la HSYNC
 /// du CRTC. CD-GA-005.
@@ -204,13 +210,9 @@ impl Hardware {
 
     /// 16 pixels posés à la position du faisceau, décalée par le volant du moniteur.
     /// CD-MAC-005, CD-MAC-012.
-    fn put(&mut self, px: &[u32; 16]) {
-        self.put_at(px, 0, false);
-    }
-
-    /// Comme `put`, décalé de `dx` pixels ; avec `dx` = -1, le dernier pixel est aussi répété à
-    /// sa place, pour ne pas laisser de trou avant le caractère suivant ; `skip_first` n'écrit pas
-    /// le premier pixel.
+    /// Décalés de `dx` pixels ; avec `dx` = -1 (mode 2, CD-GA-012), le dernier pixel est aussi
+    /// répété à sa place, pour ne pas laisser de trou avant le caractère suivant ; `skip_first`
+    /// n'écrit pas le premier pixel.
     fn put_at(&mut self, px: &[u32; 16], dx: i32, skip_first: bool) {
         if self.vpos < V_OFFSET {
             return;
@@ -300,8 +302,11 @@ impl Hardware {
 
     /// Rendu d'un caractère sur Plus. CD-PLS-003, CD-ASIC-005, 009, 010.
     fn render_plus(&mut self, out: CrtcOut) {
-        let border = self.asic.rgb(BORDER);
-        let mut px = [border; 16];
+        let pal: [u32; 17] = core::array::from_fn(|i| self.asic.rgb(i));
+        // CD-GA-012 : en mode 2, les pixels sortent un pixel plus tôt (voir `render`)
+        let early = self.ga.mode() == 2 && out.disp && !out.hsync && !out.vsync;
+        let mut pens = [NO_PEN; 16];
+        let mut sprites = None;
         if out.disp {
             let p = &mut self.plus;
             if !self.prev.disp {
@@ -319,7 +324,7 @@ impl Hardware {
                     p.split_base = self.asic.ssa();
                 }
                 p.h_start = self.hpos;
-                p.carry = [border; 16];
+                p.carry = [NO_PEN; 16];
                 p.first_cell = true;
             }
             let sscr = if self.asic.unlocked { self.asic.sscr() } else { 0 };
@@ -329,30 +334,46 @@ impl Hardware {
                 ma = ma.wrapping_add(self.crtc.regs[1] as u16);
             }
             let addr = video_address(ma & 0x3FFF, ra & 7);
-            let mut cur = [0u32; 16];
-            let mut pens = [0u8; 8];
+            let mut cur = [0u8; 16];
+            let mut byte = [0u8; 8];
             for (i, a) in [addr, addr | 1].into_iter().enumerate() {
-                decode_byte(self.ga.mode(), self.mem.video_read(a), &mut pens);
-                for (j, pen) in pens.iter().enumerate() {
-                    cur[i * 8 + j] = self.asic.rgb(*pen as usize);
-                }
+                decode_byte(self.ga.mode(), self.mem.video_read(a), &mut byte);
+                cur[i * 8..i * 8 + 8].copy_from_slice(&byte);
             }
             let n = (sscr & 0x0F) as usize;
-            for (i, o) in px.iter_mut().enumerate() {
+            for (i, o) in pens.iter_mut().enumerate() {
                 *o = if i < n { p.carry[16 - n + i] } else { cur[i - n] };
             }
             p.carry = cur;
             if sscr & 0x80 != 0 && p.first_cell {
-                px = [border; 16];
+                pens = [NO_PEN; 16];
             }
             p.first_cell = false;
-            let x0 = (self.hpos - p.h_start) as i32 * 16;
-            self.asic.overlay_sprites(x0, p.vpos, &mut px);
+            // décalé d'un pixel en mode 2, pour que les sprites gardent leur place à l'écran
+            sprites = Some((self.hpos - p.h_start) as i32 * 16 - early as i32);
+        }
+        let colour = |pal: &[u32; 17], pen: u8| pal[if pen == NO_PEN { BORDER } else { pen as usize & 15 }];
+        let mut px = pens.map(|pen| colour(&pal, pen));
+        // CD-GA-011 : un changement d'encre ne prend effet qu'à la moitié du caractère
+        let old = self.plus.shown_pal;
+        if pal != old {
+            let half = if early { 9 } else { 8 };
+            for (o, &pen) in px.iter_mut().zip(pens.iter()).take(half) {
+                *o = colour(&old, pen);
+            }
+        }
+        self.plus.shown_pal = pal;
+        if let Some(x0) = sprites {
+            self.asic.overlay_sprites(x0, self.plus.vpos, &mut px);
         }
         if out.hsync || out.vsync {
             px = [0; 16];
         }
-        self.put(&px);
+        if early {
+            self.put_at(&px, -1, !self.prev.disp);
+        } else {
+            self.put_at(&px, 0, false);
+        }
     }
 
     /// ROM basse des Plus selon l'ASIC (CD-ASIC-002).

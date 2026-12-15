@@ -99,11 +99,16 @@ fn int003_keyboard_read_through_ppi_and_psg() {
 }
 
 /// INT-004 — Vérifie : AR-MAC + AR-GA, datation des E/S (CD-MAC-003, CD-Z80-011, CD-GA-011 ;
-/// SP-TIM-004) : la couleur change au milieu du caractère du changement.
+/// SP-TIM-004) : la couleur change au milieu du caractère du changement. CPC et Plus.
 #[test]
 fn int004_palette_change_mid_line_is_char_accurate() {
     let os = roms_with(&[(0, &[0x18, 0xFE])]);
-    let mut m = machine(Model::Cpc464, &os);
+    for plus in [false, true] {
+        int004_on(if plus { plus_machine() } else { machine(Model::Cpc464, &os) });
+    }
+}
+
+fn int004_on(mut m: Machine) {
     m.hw.ga.ink[16] = 20; // bordure noire
     m.run_frame();
     m.run_frame();
@@ -146,13 +151,13 @@ fn int029_ga_interrupt_two_us_before_hsync_end() {
 }
 
 /// INT-030 — Vérifie : AR-MAC + AR-GA, sortie des pixels (CD-GA-012) : en mode 2, les pixels sortent
-/// un pixel plus tôt qu'en mode 0 ; le bord gauche de la zone affichée ne bouge pas.
+/// un pixel plus tôt qu'en mode 0 ; le bord gauche de la zone affichée ne bouge pas. CPC et Plus.
 #[test]
 fn int030_mode2_pixels_one_pixel_early() {
     let os = roms_with(&[(0, &[0x18, 0xFE])]);
     // octets 0-1 pleins, octet 4 : seul son bit 7 ; renvoie (début du blanc, sa fin, blanc suivant)
-    let render = |mode: u8| {
-        let mut m = machine(Model::Cpc6128, &os);
+    let render = |plus: bool, mode: u8| {
+        let mut m = if plus { plus_machine() } else { machine(Model::Cpc6128, &os) };
         for a in 0xC000..=0xFFFFu16 {
             m.hw.mem.write(a, 0);
         }
@@ -176,11 +181,13 @@ fn int030_mode2_pixels_one_pixel_early() {
         let next = end + row[end..].iter().position(|&p| p == white).unwrap();
         (start, end, next)
     };
-    let (s0, e0, n0) = render(0);
-    let (s2, e2, n2) = render(2);
-    assert_eq!(s2, s0, "bord gauche identique");
-    assert_eq!((e0 - s0, n0 - s0), (16, 32), "mode 0 : octets 0-1 sur 16 pixels, octet 4 au pixel 32");
-    assert_eq!((e2 - s2, n2 - s2), (15, 31), "mode 2 : un pixel plus tôt, le premier caché");
+    for plus in [false, true] {
+        let (s0, e0, n0) = render(plus, 0);
+        let (s2, e2, n2) = render(plus, 2);
+        assert_eq!(s2, s0, "bord gauche identique (Plus : {plus})");
+        assert_eq!((e0 - s0, n0 - s0), (16, 32), "mode 0 : octets 0-1 sur 16 pixels, octet 4 au pixel 32 (Plus : {plus})");
+        assert_eq!((e2 - s2, n2 - s2), (15, 31), "mode 2 : un pixel plus tôt, le premier caché (Plus : {plus})");
+    }
 }
 
 fn load(m: &mut Machine, at: u16, code: &[u8]) {

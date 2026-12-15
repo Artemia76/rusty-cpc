@@ -36,11 +36,11 @@
 | INT-001 | AR-MAC + AR-Z80 + AR-MEM | Une ROM de test minimale écrite à la main s'exécute, et le banking ROM/RAM est conforme. |
 | INT-002 | AR-MAC + AR-GA + AR-CRTC | Avec une configuration CRTC standard, une trame dure 19 968 µs et produit 6 interruptions. |
 | INT-003 | AR-MAC + AR-PPI + AR-PSG | Une touche pressée dans la matrice est lue par le CPU via PPI et PSG. |
-| INT-004 | AR-MAC + AR-GA | Un OUT palette pendant l'affichage change la couleur à partir du milieu du bon caractère (CD-GA-011). |
+| INT-004 | AR-MAC + AR-GA | Un OUT palette pendant l'affichage change la couleur à partir du milieu du bon caractère, sur CPC comme sur Plus (CD-GA-011). |
 | INT-005, INT-006 | AR-MAC + cassette, AR-FDC | Voir [04-conception/fdc-cassette-sna.md](04-conception/fdc-cassette-sna.md). |
 | INT-017, SYS-MF2-001 | AR-MAC + Multiface II + AR-HYP | Voir [04-conception/multiface.md](04-conception/multiface.md). |
 | INT-007, INT-008 | AR-MAC + AR-ASIC + AR-MEM | Interruption raster et rendu Plus : voir [04-conception/plus-asic.md](04-conception/plus-asic.md). |
 | INT-009, INT-010 | AR-HYP + AR-API + AR-MAC | Session, menus et configuration sur une plate-forme factice : voir [04-conception/hyperviseur.md](04-conception/hyperviseur.md). |
 | INT-021 | AR-HCO + AR-PI | La boucle de session du Pi, avec une vidéo, un son et des entrées factices, présente chaque trame et suit la cadence de 50 Hz ; « Eteindre » et « Redemarrer » rendent la main avec l'action demandée. Voir [04-conception/pi-linux.md](04-conception/pi-linux.md). |
 | INT-029 | AR-MAC + AR-GA | L'interruption du Gate Array arrive 2 µs avant la fin de la HSYNC (CD-GA-005). |
-| INT-030 | AR-MAC + AR-GA | En mode 2, les pixels sortent un pixel plus tôt qu'en mode 0, sans déplacer le bord gauche de la zone affichée (CD-GA-012). |
+| INT-030 | AR-MAC + AR-GA | En mode 2, les pixels sortent un pixel plus tôt qu'en mode 0, sans déplacer le bord gauche de la zone affichée, sur CPC comme sur Plus (CD-GA-012). |
