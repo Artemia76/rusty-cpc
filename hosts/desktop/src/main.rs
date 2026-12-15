@@ -386,6 +386,11 @@ fn main() {
         cpc_core::machine::INK_HALF_DELAY.store(true, std::sync::atomic::Ordering::Relaxed);
         eprintln!("expérience : changements d'encre à mi-caractère");
     }
+    // EXPÉRIENCE : RUSTY_MODE2_EARLY=1 affiche le mode 2 un pixel plus tôt
+    if std::env::var("RUSTY_MODE2_EARLY").is_ok_and(|v| v == "1") {
+        cpc_core::machine::MODE2_EARLY.store(true, std::sync::atomic::Ordering::Relaxed);
+        eprintln!("expérience : mode 2 un pixel plus tôt");
+    }
     if let Err(e) = run(&args, startup_ui(&args)) {
         eprintln!("{e}");
         if !std::env::args().any(|a| a == "--frames") {

@@ -87,6 +87,8 @@ struct PlusVideo {
 /// EXPÉRIENCE : valeur initiale de `Hardware::int_shift` pour les machines créées ensuite.
 /// EXPÉRIENCE : valeur initiale de `Hardware::ink_half_delay`.
 pub static INK_HALF_DELAY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// EXPÉRIENCE : valeur initiale de `Hardware::mode2_early`.
+pub static MODE2_EARLY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 pub static INT_SHIFT: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
 
 /// Tout le matériel sauf le CPU : implémente le bus du Z80.
@@ -121,6 +123,8 @@ pub struct Hardware {
     /// EXPÉRIENCE : changement d'encre visible à la moitié du caractère (8 pixels plus tard).
     pub ink_half_delay: bool,
     shown_ink: [u8; 17],
+    /// EXPÉRIENCE : pixels du mode 2 affichés un pixel plus tôt.
+    pub mode2_early: bool,
     pub fb: Vec<u32>,
     pub frame_done: bool,
     pub frames: u64,
@@ -211,18 +215,32 @@ impl Hardware {
     /// 16 pixels posés à la position du faisceau, décalée par le volant du moniteur.
     /// CD-MAC-005, CD-MAC-012.
     fn put(&mut self, px: &[u32; 16]) {
+        self.put_at(px, 0, false);
+    }
+
+    /// Comme `put`, décalé de `dx` pixels ; avec `dx` = -1, le dernier pixel est aussi répété à
+    /// sa place, pour ne pas laisser de trou avant le caractère suivant ; `skip_first` n'écrit pas
+    /// le premier pixel.
+    fn put_at(&mut self, px: &[u32; 16], dx: i32, skip_first: bool) {
         if self.vpos < V_OFFSET {
             return;
         }
         let y = (self.vpos - V_OFFSET) as usize;
-        let x0 = (self.hpos as i32 - H_OFFSET as i32) * 16 - self.hshift;
+        let x0 = (self.hpos as i32 - H_OFFSET as i32) * 16 - self.hshift + dx;
         if y >= FB_H || x0 <= -16 || x0 >= FB_W as i32 {
             return;
         }
         let row = &mut self.fb[y * FB_W..(y + 1) * FB_W];
-        for (i, &c) in px.iter().enumerate() {
-            if let Some(d) = row.get_mut((x0 + i as i32) as usize) {
-                *d = c;
+        for (i, &c) in px.iter().enumerate().skip(skip_first as usize) {
+            if let Ok(x) = usize::try_from(x0 + i as i32) {
+                if let Some(d) = row.get_mut(x) {
+                    *d = c;
+                }
+            }
+        }
+        if dx < 0 {
+            if let Some(d) = usize::try_from(x0 + 16).ok().and_then(|x| row.get_mut(x)) {
+                *d = px[15];
             }
         }
     }
@@ -232,6 +250,10 @@ impl Hardware {
         if self.vpos < V_OFFSET {
             return;
         }
+        // EXPÉRIENCE : en mode 2, les pixels sortent un pixel plus tôt que dans les modes 0 et 1
+        // (les changements d'encre gardent leur instant) ; le premier pixel d'une ligne affichée
+        // reste caché par la bordure.
+        let early = self.mode2_early && self.ga.mode() == 2 && out.disp && !out.hsync && !out.vsync;
         let mut px = self.char_pixels(out);
         // EXPÉRIENCE : un changement d'encre ne prend effet qu'à la moitié du caractère
         if self.ink_half_delay && self.ga.ink != self.shown_ink {
@@ -239,10 +261,15 @@ impl Hardware {
             self.ga.ink = self.shown_ink;
             let old = self.char_pixels(out);
             self.ga.ink = now;
-            px[..8].copy_from_slice(&old[..8]);
+            let half = if early { 9 } else { 8 };
+            px[..half].copy_from_slice(&old[..half]);
         }
         self.shown_ink = self.ga.ink;
-        self.put(&px);
+        if early {
+            self.put_at(&px, -1, out.disp && !self.prev.disp);
+        } else {
+            self.put_at(&px, 0, false);
+        }
     }
 
     /// Les 16 pixels d'un caractère avec les encres courantes.
@@ -555,6 +582,7 @@ impl Machine {
                 int_count_at: None,
                 ink_half_delay: INK_HALF_DELAY.load(core::sync::atomic::Ordering::Relaxed),
                 shown_ink: [0; 17],
+                mode2_early: MODE2_EARLY.load(core::sync::atomic::Ordering::Relaxed),
                 fb: vec![0; FB_W * FB_H],
                 frame_done: false,
                 frames: 0,
