@@ -30,6 +30,8 @@ fn ask(c: &mut TcpStream, body: &str) -> String {
 
 fn connect(addr: SocketAddr) -> TcpStream {
     let c = TcpStream::connect(addr).unwrap();
+    // comme GDB : sans cela, Linux retient jusqu'à 40 ms un paquet envoyé en plusieurs morceaux
+    c.set_nodelay(true).unwrap();
     c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     c
 }
