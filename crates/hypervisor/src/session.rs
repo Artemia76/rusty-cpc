@@ -15,6 +15,7 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use cpc_core::debug::Debugger;
 use cpc_core::machine::{Machine, Roms};
 use cpc_core::memory::rom16;
 use cpc_core::tape::Tape;
@@ -179,6 +180,8 @@ pub struct Session {
     turbo: bool,
     /// Rééchantillonnage du son. CD-SES-009.
     resampler: Resampler,
+    /// Présent tant qu'un client de débogage est connecté. CD-DBG-010.
+    pub debugger: Option<Debugger>,
 }
 
 /// Rééchantillonnage linéaire continu d'une trame à l'autre. CD-SES-009.
@@ -311,6 +314,7 @@ impl Session {
             next_snap: None,
             turbo: false,
             resampler: Resampler::default(),
+            debugger: None,
         };
         s.saved = s.config.clone();
         s.built = s.config.clone();
@@ -331,6 +335,11 @@ impl Session {
 
     pub fn message(&self) -> Option<&str> {
         self.message.as_deref()
+    }
+
+    /// Arrêtée par le débogueur. CD-DBG-010.
+    fn debug_stopped(&self) -> bool {
+        self.debugger.as_ref().is_some_and(|d| d.stopped().is_some())
     }
 
     /// Page du menu affichée (None pour le navigateur de fichiers).
@@ -1050,6 +1059,11 @@ impl Session {
             let font = Font::from_os_rom(self.machine.hw.mem.os_rom());
             draw_menu(&mut img, font, &view);
             self.show(p, &img);
+        } else if self.debug_stopped() {
+            // CD-DBG-010 : rien n'est émulé, l'image en cours reste affichée
+            let mut img = self.machine.hw.fb.clone();
+            draw_banner(&mut img, Font::from_os_rom(self.machine.hw.mem.os_rom()), tr(self.ui, "Debogueur : arret"));
+            self.show(p, &img);
         } else {
             // CD-HOT-010 : plusieurs trames, son coupé, pendant l'accélération
             let n = if self.turbo { TURBO_FRAMES } else { 1 };
@@ -1060,11 +1074,17 @@ impl Session {
                         self.machine.key(l as u8, b, (k | x) & (1 << b) != 0);
                     }
                 }
-                self.machine.run_frame();
+                match self.debugger.as_mut() {
+                    Some(d) => self.machine.run_frame_debug(d),
+                    None => self.machine.run_frame(),
+                }
                 if self.turbo {
                     self.machine.take_samples();
                 } else {
                     self.push_audio(p);
+                }
+                if self.debug_stopped() {
+                    break;
                 }
             }
             if self.turbo {
@@ -1098,7 +1118,7 @@ impl Session {
 
     /// Le son manque : l'hôte doit émuler la trame suivante sans attendre. CD-SES-009.
     pub fn audio_low<P: Platform>(&self, p: &mut P) -> bool {
-        !self.paused && !self.turbo && p.audio().queued() < self.rate as usize * AUDIO_TARGET_MS / 2000
+        !self.paused && !self.turbo && !self.debug_stopped() && p.audio().queued() < self.rate as usize * AUDIO_TARGET_MS / 2000
     }
 
     /// Son de la trame : réserve de 60 ms tenue par un léger rééchantillonnage (±0,5 %),

@@ -1,0 +1,198 @@
+//! Débogage de la session par le protocole GDB, sans réseau (INT-028), avec une ROM synthétique.
+
+mod common;
+
+use common::*;
+use cpc_core::debug::Stop;
+use gdbstub::conn::Connection;
+use hypervisor::config::Config;
+use hypervisor::gdb::GdbLink;
+use hypervisor::menu::Command;
+use hypervisor::session::Session;
+use hypervisor::vfs::MemFs;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+/// Réponses gardées en mémoire.
+#[derive(Clone, Default)]
+struct Wire(Rc<RefCell<Vec<u8>>>);
+impl Connection for Wire {
+    type Error = ();
+    fn write(&mut self, b: u8) -> Result<(), ()> {
+        self.0.borrow_mut().push(b);
+        Ok(())
+    }
+    fn flush(&mut self) -> Result<(), ()> {
+        Ok(())
+    }
+}
+
+struct Client {
+    p: FakePlatform,
+    s: Session,
+    link: GdbLink<Wire>,
+    wire: Wire,
+}
+
+impl Client {
+    /// &0000 : LD HL,&8000 ; &0003 : INC (HL) ; &0004 : JR &0003
+    fn new() -> Client {
+        let mut rom = vec![0u8; 0x8000];
+        rom[..6].copy_from_slice(&[0x21, 0x00, 0x80, 0x34, 0x18, 0xFD]);
+        let mut p = FakePlatform::new(Box::new(MemFs::new("sd").with("/rusty-cpc/roms/cpc6128.rom", &rom)));
+        let mut s = Session::new(&mut p, Config::default()).expect("session");
+        let wire = Wire::default();
+        let link = GdbLink::new(&mut s, wire.clone());
+        Client { p, s, link, wire }
+    }
+
+    /// Ce que la liaison a envoyé : contenu du dernier paquet, répétitions développées.
+    fn take(&mut self) -> String {
+        let all = String::from_utf8(std::mem::take(&mut *self.wire.0.borrow_mut())).unwrap();
+        let Some(start) = all.rfind('$') else { return String::new() };
+        let body = all[start + 1..].split('#').next().unwrap();
+        let mut out = String::new();
+        let mut it = body.chars();
+        while let Some(c) = it.next() {
+            if c == '*' {
+                let n = it.next().unwrap() as usize - 29;
+                let last = out.chars().last().unwrap();
+                out.extend(std::iter::repeat_n(last, n));
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    fn send(&mut self, body: &str) -> String {
+        self.feed(body);
+        self.take()
+    }
+
+    fn feed(&mut self, body: &str) {
+        let sum = body.bytes().fold(0u8, u8::wrapping_add);
+        for b in format!("${body}#{sum:02x}").bytes() {
+            self.link.feed(&mut self.s, b);
+        }
+    }
+
+    fn frames(&mut self, n: usize) -> String {
+        frames(&mut self.s, &mut self.p, n);
+        self.link.poll(&mut self.s);
+        self.take()
+    }
+}
+
+/// Vérifie : INT-028 (CD-DBG-010 à 014)
+#[test]
+fn int_028_gdb_session() {
+    let mut c = Client::new();
+    // connexion : arrêt, bandeau, plus rien n'est émulé ni demandé au son
+    assert!(c.send("?").contains("05"));
+    c.frames(3);
+    assert_eq!(c.s.machine.hw.frames, 0);
+    assert_eq!(c.p.audio.pushed, 0);
+    assert!(!c.s.audio_low(&mut c.p));
+    assert_eq!(c.p.video.presented, 3, "l'image est toujours présentée");
+    assert!(c.send("qSupported:swbreak+;xmlRegisters=i386").contains("qXfer:features:read+"));
+    assert!(c.send("qXfer:features:read:target.xml:0,fff").contains("org.gnu.gdb.z80.cpu"));
+
+    // registres : tous, puis un seul
+    let g = c.send("g");
+    assert_eq!(g.len(), 56);
+    assert_eq!(&g[20..28], "00000000", "PC");
+    assert_eq!(c.send(&format!("G{}{}", "3412", &g[4..])), "OK");
+    assert_eq!(c.s.machine.cpu.af(), 0x1234);
+    assert_eq!(c.send("P4=00c0"), "OK");
+    assert_eq!((c.s.machine.cpu.sp, c.send("p4").as_str()), (0xC000, "00c0"));
+    assert_eq!(c.send("p5"), "00000000");
+
+    // mémoire : vue du CPU, RAM physique, hors mémoire
+    assert_eq!(c.send("m0,4"), "21008034");
+    assert_eq!(c.send("M1c000,2:abcd"), "OK");
+    assert_eq!(c.s.machine.hw.mem.base_ram()[0xC000..0xC002], [0xAB, 0xCD]);
+    assert_eq!(c.send("m1c000,2"), "abcd");
+    assert!(c.send("m30000,1").starts_with('E'));
+    assert!(c.send("M2ffff,2:0102").starts_with('E'));
+    assert_eq!(c.send("m2ffff,1"), "00", "rien n'est écrit si tout ne tient pas");
+
+    // pas à pas
+    assert!(c.send("vCont?").contains('s'));
+    assert_eq!(c.send("vCont;s:1"), "S05");
+    assert_eq!((c.s.machine.cpu.pc, c.s.machine.cpu.hl()), (3, 0x8000));
+
+    // point d'arrêt en ROM : un tour de boucle par reprise
+    assert_eq!(c.send("Z0,3,1"), "OK");
+    for n in 1..4 {
+        assert_eq!(c.send("vCont;c:1"), "");
+        let stop = c.frames(1);
+        assert!(stop.starts_with("T05") && stop.contains("swbreak"), "{stop}");
+        assert_eq!(c.s.machine.hw.mem.base_ram()[0x8000], n);
+    }
+    assert_eq!(c.send("z0,3,1"), "OK");
+    assert!(c.send("Z0,10000,1").starts_with('E'), "adresse hors du CPU");
+
+    // surveillance en écriture
+    assert_eq!(c.send("Z2,8000,1"), "OK");
+    c.send("vCont;c:1");
+    let stop = c.frames(1);
+    assert!(stop.contains("watch:") && stop.contains("8000"), "{stop}");
+    assert_eq!(c.send("z2,8000,1"), "OK");
+
+    // en marche, puis interruption
+    c.send("vCont;c:1");
+    let f = c.s.machine.hw.frames;
+    assert_eq!(c.frames(3), "");
+    assert_eq!(c.s.machine.hw.frames, f + 3);
+    c.link.feed(&mut c.s, 3);
+    assert_eq!(c.take(), "S02");
+    assert_eq!(c.s.debugger.as_ref().unwrap().stopped(), Some(Stop::Pause));
+    // seconde interruption, déjà arrêtée : la reprise suivante marche quand même
+    c.link.feed(&mut c.s, 3);
+    c.send("vCont;c:1");
+    let f = c.s.machine.hw.frames;
+    c.frames(1);
+    assert_eq!(c.s.machine.hw.frames, f + 1);
+    c.link.feed(&mut c.s, 3);
+
+    // monitor
+    c.send("qRcmd,7265736574"); // reset
+    assert_eq!(c.s.machine.cpu.pc, 0);
+    assert!(c.s.debugger.as_ref().unwrap().stopped().is_some());
+    c.wire.0.borrow_mut().clear();
+    c.feed("qRcmd,7374617465"); // state
+    let out = String::from_utf8(c.wire.0.borrow().clone()).unwrap();
+    assert!(out.contains("$O") && out.ends_with("$OK#9a"), "{out}");
+
+    // mise sous tension : machine neuve, point d'arrêt conservé
+    c.send("Z0,4,1");
+    c.s.apply(&mut c.p, Command::PowerOn);
+    c.send("vCont;c:1");
+    assert!(c.frames(1).contains("swbreak"));
+    assert_eq!(c.s.machine.cpu.pc, 4);
+
+    // détachement : la machine repart sans point d'arrêt
+    c.wire.0.borrow_mut().clear();
+    c.send("D");
+    assert!(!c.link.is_open() && c.s.debugger.is_none());
+    let f = c.s.machine.hw.frames;
+    frames(&mut c.s, &mut c.p, 2);
+    assert_eq!(c.s.machine.hw.frames, f + 2);
+}
+
+/// Vérifie : INT-028 (CD-DBG-012) : octets sans queue ni tête, puis liaison refermée
+#[test]
+fn int_028_bad_packet_releases_machine() {
+    let mut c = Client::new();
+    c.send("Z0,3,1");
+    for b in b"$g#00" {
+        c.link.feed(&mut c.s, *b); // somme de contrôle fausse
+    }
+    if c.link.is_open() {
+        c.link.close(&mut c.s);
+    }
+    assert!(c.s.debugger.is_none());
+    frames(&mut c.s, &mut c.p, 2);
+    assert_eq!(c.s.machine.hw.frames, 2);
+}
