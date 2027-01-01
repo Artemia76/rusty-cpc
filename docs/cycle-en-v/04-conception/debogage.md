@@ -1,0 +1,48 @@
+# CD-DBG — Débogage à distance (serveur GDB)
+
+Architecture : AR-DBG. Exigences : EX-DBG-001 à 003. Spécifications : SP-DBG-001 à 005.
+
+Un outil de développement (client GDB, éditeur de programmes) lit et modifie les registres et la mémoire du CPC par le
+protocole « GDB Remote Serial Protocol » sur TCP. La crate `gdbstub` (sans `std`) traite le protocole.
+
+| Couche | Module | Rôle |
+|---|---|---|
+| Cœur | `cpc-core::debug` | Points d'arrêt, surveillance, pas à pas, accès à la mémoire ; aucun protocole |
+| Protocole | `hypervisor::gdb` | Description du Z80, cible `gdbstub` sur `Session` ; aucun réseau, testable octet par octet |
+| Transport | `host-common::gdb` | Serveur TCP : un fil par client, la machine reste sur le fil principal |
+
+## Cœur (`cpc-core::debug`)
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-DBG-001 | `Debugger` : points d'arrêt (adresses vues du CPU), zones surveillées (lecture, écriture ou les deux) et raison de l'arrêt (`Stop`). Une machine sans débogueur utilise `run_frame`, inchangé : aucun coût. `run_frame_debug` sans point d'arrêt donne exactement le même état que `run_frame`. | `debug_frame_is_identical` |
+| CD-DBG-002 | Un point d'arrêt agit avant l'instruction, en RAM comme en ROM (rien n'est écrit en mémoire). Il est ignoré quand le prochain pas n'exécute pas l'instruction en PC : interruption ou NMI acceptée, ou `HALT` en attente (PC pointe alors après le `HALT`). | `breakpoint_in_ram_and_rom`, `breakpoint_waits_for_interrupt`, `breakpoint_after_halt` |
+| CD-DBG-003 | À la reprise, l'instruction sous le point d'arrêt s'exécute avant que ce point n'agisse de nouveau, même si une interruption passe d'abord. | `breakpoint_in_ram_and_rom`, `breakpoint_waits_for_interrupt` |
+| CD-DBG-004 | Surveillance : l'arrêt suit l'instruction qui a fait l'accès et donne l'adresse. La lecture des opcodes ne compte pas ; celle des opérandes compte (même cycle de bus qu'une donnée). | `watchpoints` |
+| CD-DBG-005 | Pas à pas : une instruction, ou l'entrée dans l'interruption si elle est acceptée. Sur un `HALT` en attente, le pas va jusqu'à l'interruption qui le réveille, avec une limite de 40 000 µs. | `single_step` |
+| CD-DBG-006 | Mémoire (`peek`, `poke`) : &00000 à &0FFFF, ce que voit le CPU (ROMs, banques, ASIC, Multiface ; écrire sur une ROM écrit dans la RAM dessous) ; à partir de &10000, la RAM physique à plat, toujours la RAM (&1C000 = écran habituel). Au-delà de la RAM installée : refusé. | `debug_memory_views` |
+
+## Session et protocole (`hypervisor`)
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-DBG-010 | `Session::debugger` : présent tant qu'un client est connecté. Il ne dépend pas de la machine : il survit à la mise sous tension et aux snapshots. Arrêtée par le débogueur, la session montre l'image en cours et le bandeau « Debogueur : arret » ; rien n'est émulé, aucun son n'est demandé ; le menu F12 reste utilisable. Un arrêt interrompt les trames de l'accélération (F9). | INT-028 |
+| CD-DBG-011 | Registres, dans l'ordre et la taille de `org.gnu.gdb.z80.cpu` : af, bc, de, hl, sp (16 bits), pc (32 bits), ix, iy, af', bc', de', hl', ir (16 bits ; I en octet haut, R en octet bas), petit-boutiste, 28 octets. Écrire PC réveille un `HALT`. | `register_packet`, INT-028 |
+| CD-DBG-012 | Connexion : arrêt de la machine. Détachement, fermeture ou erreur de protocole : points d'arrêt effacés, la machine repart. « kill » ne ferme pas l'émulateur. | INT-028, INT-029 |
+| CD-DBG-013 | En marche, seule l'interruption (octet &03) est acceptée, comme le veut GDB ; elle arrête la machine entre deux trames. | INT-028 |
+| CD-DBG-014 | `monitor reset` : reset du CPC, machine toujours arrêtée. `monitor state` : ROMs, banque de RAM, mode écran, registres du CRTC. Autre commande : liste des commandes. | INT-028 |
+
+## Transport (`host-common::gdb`) et application PC
+
+| ID | Élément | Test |
+|---|---|---|
+| CD-DBG-020 | `--gdb PORT` : serveur sur 127.0.0.1 seulement, absent par défaut, jamais enregistré dans la configuration. Port occupé : erreur au démarrage. | INT-029 |
+| CD-DBG-021 | Un seul client ; une seconde connexion est refermée aussitôt. Un client qui ne lit plus ses réponses est déconnecté après 1 s. | INT-029 |
+| CD-DBG-022 | L'attente de la trame suivante sert à répondre au client : une demande est traitée dès son arrivée, sans attendre la trame suivante. | INT-029 |
+
+## Tests d'intégration
+
+| ID | Description |
+|---|---|
+| INT-028 | Plate-forme factice, sans réseau : connexion, registres, mémoire, point d'arrêt, surveillance, pas à pas, interruption, commandes `monitor`, mise sous tension, détachement. |
+| INT-029 | Vrai client TCP : réponse, second client refusé, fermeture brutale puis reprise de la machine, nouvelle connexion. |

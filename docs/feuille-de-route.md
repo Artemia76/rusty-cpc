@@ -35,6 +35,9 @@ de session) est dans `crates/host-common`.
 | 10 | **Réseau et fichiers** : page Réseau du menu F12 (Ethernet et Wi-Fi, DHCP ou adresse statique) sur le Pi ; page Carte SD (parcourir, renommer, supprimer, copier) ; interface web inspirée de celle de la carte M4 (envoi et récupération de fichiers, reset, médias, configuration). Fonctionne aussi sur PC, sauf la page Réseau. La carte M4 n'est pas émulée : le CPC ne voit que les médias montés | |
 | 11 | **Image SD finale** : installation par Raspberry Pi Imager, mise à jour en remplaçant l'image sans toucher à la partition `RUSTYCPC` | |
 
+Hors phases : débogage à distance par le protocole GDB (`--gdb PORT`, application PC), pour lire et modifier registres
+et mémoire depuis un outil de développement ([conception](cycle-en-v/04-conception/debogage.md)).
+
 Affichage plein écran du Pi (phase 7) : sortie HDMI à 50 Hz (576p50, 720p50 ou 1080p50) pour
 suivre la trame du CPC sans saccade ; image 768 × 280 agrandie sur toute la hauteur de l'écran en
 gardant le rapport 4:3 du moniteur CTM, bandes noires sur les côtés. Toujours en plein écran : le menu

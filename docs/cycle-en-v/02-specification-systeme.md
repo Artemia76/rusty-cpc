@@ -87,6 +87,18 @@ Conception : [04-conception/hyperviseur.md](04-conception/hyperviseur.md).
 | SP-HYP-008 | Le navigateur de fichiers présente chaque archive `.zip` comme un dossier : on y entre et on y choisit un média du type demandé. Une disquette modifiée prise dans une archive est réécrite dans l'archive. En ligne de commande, une archive passée à `--disk`, `--tape`, `--sna`, `--cart` ou `--rom` charge son premier média du bon type. Archives prises en charge : méthodes « stockée » et « deflate », sans chiffrement ni ZIP64. | EX-HYP-008 | INT-018 |
 | SP-HYP-009 | Manettes : la croix et le stick gauche donnent les directions du joystick ; A et X le tir 1 ; B et Y le tir 2 ; Start (ou Home) ouvre et ferme le menu, où la croix choisit, A valide et B revient ; Select appuie sur la touche Espace du CPC. La première manette branchée est le joystick 1, la deuxième le joystick 2, les suivantes sont ignorées ; débranchée, une manette relâche tout. La page Clavier du menu affiche le nom de la manette de chaque joystick et propose « Echanger les joysticks » (enregistré dans `config.ini`). | EX-HYP-009 | INT-024, REC-HYP-011 |
 
+## Débogage (SP-DBG)
+
+Conception : [04-conception/debogage.md](04-conception/debogage.md).
+
+| ID | Spécification | Exigence | Test |
+|---|---|---|---|
+| SP-DBG-001 | `rusty-cpc --gdb PORT` ouvre un serveur au protocole GDB (Remote Serial Protocol) sur 127.0.0.1, pour un client à la fois. Sans l'option, aucun port n'est ouvert. | EX-DBG-003 | INT-029 |
+| SP-DBG-002 | Registres AF, BC, DE, HL, SP, PC, IX, IY, AF', BC', DE', HL' et IR, en lecture et en écriture, décrits comme dans GDB. | EX-DBG-001 | INT-028 |
+| SP-DBG-003 | Mémoire en lecture et en écriture : vue du CPU (&00000 à &0FFFF) et RAM physique à plat (à partir de &10000). | EX-DBG-001 | INT-028 |
+| SP-DBG-004 | Arrêt, reprise, pas à pas, points d'arrêt en RAM et en ROM, surveillance des lectures et des écritures. | EX-DBG-002 | INT-028 |
+| SP-DBG-005 | La connexion arrête le CPC ; la déconnexion, même brutale, efface les points d'arrêt et le relance. | EX-DBG-002 | INT-028, INT-029 |
+
 ## Application PC (SP-APP)
 
 Conception : [04-conception/clavier-desktop.md](04-conception/clavier-desktop.md) (CD-DSK) et

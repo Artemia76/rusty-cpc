@@ -83,6 +83,14 @@ Sur PC comme sur Pi, le réseau vient de Linux (ou de l'OS du PC) : l'émulateur
 
 La carte M4 n'est pas émulée : le menu F12 et l'interface web en reprennent les services côté hôte, et le CPC ne voit que les médias montés. Seuls les rares logiciels CPC écrits pour la M4 (clients réseau, `|HTTPGET`) en auraient besoin, et sa ROM n'a pas de licence publiée.
 
+## Débogage (EX-DBG)
+
+| ID | Exigence | Prio | Recette |
+|---|---|---|---|
+| EX-DBG-001 | Un outil de développement lit et modifie les registres du Z80 et la mémoire vive du CPC émulé, depuis un autre programme du même ordinateur. | S | REC-DBG-001 |
+| EX-DBG-002 | Cet outil arrête et relance le CPC, avance d'une instruction, pose des points d'arrêt et surveille des adresses. | S | REC-DBG-001 |
+| EX-DBG-003 | Cet accès est éteint par défaut, fermé au réseau, et ne ralentit pas l'émulation quand il ne sert pas. | M | REC-DBG-002 |
+
 ## Contraintes (EX-CTR)
 
 | ID | Contrainte |
