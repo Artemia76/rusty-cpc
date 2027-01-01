@@ -167,6 +167,8 @@ pub struct Session {
     frozen: Vec<u32>,
     rate: u32,
     pads: [u16; 2],
+    /// Déplacement maintenu dans le menu. CD-MNU-002.
+    held: Option<Held>,
     /// Touches imposées par l'hôte (saisie automatique), ajoutées au clavier.
     pub extra_keys: [u8; 10],
     /// Enregistrement automatique de la configuration (CD-CFG-003) ; l'hôte peut le couper.
@@ -278,6 +280,46 @@ const HID_BACKSPACE: u8 = 0x2A;
 const FRAME_US: u64 = 19_968;
 /// Trames émulées par appel de `frame()` pendant l'accélération. CD-HOT-010.
 pub const TURBO_FRAMES: usize = 5;
+/// Menu, touche maintenue : délai avant la répétition, puis période d'une ligne et d'une page (µs). CD-MNU-002.
+const REPEAT_DELAY: u64 = 400_000;
+const REPEAT_LINE: u64 = 40_000;
+const REPEAT_PAGE: u64 = 120_000;
+
+/// D'où vient un déplacement maintenu : touche de l'hôte, ou bit d'une manette.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Key(u8),
+    Pad(u8, u16),
+}
+
+/// Déplacement maintenu dans le menu. CD-MNU-002.
+struct Held {
+    source: Source,
+    nav: Nav,
+    /// Instant de la prochaine répétition (µs).
+    next: u64,
+}
+
+impl Held {
+    /// Seuls les déplacements se répètent.
+    fn new(source: Source, nav: Nav, now: u64) -> Option<Held> {
+        matches!(nav, Nav::Up | Nav::Down | Nav::PageUp | Nav::PageDown).then_some(Held { source, nav, next: now + REPEAT_DELAY })
+    }
+
+    /// Déplacement à répéter maintenant : un au plus par trame, sans rattrapage après un ralentissement.
+    fn due(&mut self, now: u64) -> Option<Nav> {
+        if now < self.next {
+            return None;
+        }
+        let period = if matches!(self.nav, Nav::PageUp | Nav::PageDown) { REPEAT_PAGE } else { REPEAT_LINE };
+        self.next += period;
+        if self.next <= now {
+            self.next = now + period;
+        }
+        Some(self.nav)
+    }
+}
+
 /// Snapshot rapide (F6, F7). CD-HOT-008.
 pub fn quick_snapshot_path() -> String {
     join(&Kind::Snapshot.home(), "rapide.sna")
@@ -327,6 +369,7 @@ impl Session {
             frozen: Vec::new(),
             rate,
             pads: [0; 2],
+            held: None,
             extra_keys: [0; 10],
             autosave: true,
             saved: Config::default(),
@@ -399,6 +442,7 @@ impl Session {
     pub fn pause(&mut self) {
         if !self.paused {
             self.paused = true;
+            self.held = None;
             self.turbo = false;
             self.frozen = self.picture();
             self.keyboard.release_all();
@@ -408,6 +452,7 @@ impl Session {
 
     pub fn resume(&mut self) {
         self.paused = false;
+        self.held = None;
         self.message = None;
     }
 
@@ -875,6 +920,7 @@ impl Session {
 
     /// Touches F1 à F10. CD-HOT-003 à 011.
     fn hotkey<P: Platform>(&mut self, p: &mut P, hid: u8) {
+        self.held = None;
         let ui = self.ui;
         let on_off = |b: bool| tr(ui, if b { "oui" } else { "non" });
         match hid {
@@ -962,12 +1008,30 @@ impl Session {
     }
 
     /// Touche de l'hôte → navigation ; caractère quand le menu attend un nom. CD-MNU-002, CD-MNU-006.
-    fn nav(&mut self, ev: InputEvent) -> Option<Nav> {
+    /// Un déplacement est retenu pour être répété tant que sa touche est maintenue.
+    fn nav(&mut self, ev: InputEvent, now: u64) -> Option<Nav> {
+        let released = match (ev, self.held.as_ref().map(|h| h.source)) {
+            (InputEvent::KeyUp(h), Some(Source::Key(k))) => h == k,
+            (InputEvent::Joystick { pad, state }, Some(Source::Pad(p, bit))) => pad == p && state & bit == 0,
+            _ => false,
+        };
+        if released {
+            self.held = None;
+        }
+        let (source, nav) = self.nav_press(ev)?;
+        self.held = Held::new(source, nav, now);
+        Some(nav)
+    }
+
+    /// Appui de l'hôte : sa source et la navigation demandée.
+    fn nav_press(&mut self, ev: InputEvent) -> Option<(Source, Nav)> {
         let text = self.menu.wants_text();
         match ev {
             InputEvent::KeyDown(hid) => match hid {
                 0x52 => Some(Nav::Up),
                 0x51 => Some(Nav::Down),
+                0x4B => Some(Nav::PageUp),
+                0x4E => Some(Nav::PageDown),
                 0x50 => Some(Nav::Left),
                 0x4F => Some(Nav::Right),
                 0x28 | 0x58 => Some(Nav::Enter),
@@ -978,7 +1042,8 @@ impl Session {
                 0x59..=0x62 if text => char::from_digit((hid as u32 - 0x58) % 10, 10).map(Nav::Char),
                 _ if text => host_char(self.keyboard.layout, hid, self.shift != 0, self.altgr).map(Nav::Char),
                 _ => None,
-            },
+            }
+            .map(|n| (Source::Key(hid), n)),
             InputEvent::Joystick { pad, state } => {
                 let prev = self.pads.get_mut(pad as usize)?;
                 let new = state & !*prev;
@@ -986,7 +1051,7 @@ impl Session {
                 [(1, Nav::Up), (2, Nav::Down), (4, Nav::Left), (8, Nav::Right), (0x10, Nav::Enter), (0x20, Nav::Back)]
                     .into_iter()
                     .find(|&(b, _)| new & b != 0)
-                    .map(|(_, n)| n)
+                    .map(|(b, n)| (Source::Pad(pad, b), n))
             }
             _ => None,
         }
@@ -1079,7 +1144,7 @@ impl Session {
                     }
                 }
                 _ if self.paused => {
-                    let Some(nav) = self.nav(ev) else { continue };
+                    let Some(nav) = self.nav(ev, now) else { continue };
                     // un message reste affiché jusqu'à la touche suivante
                     self.message = None;
                     let (tape, drives, power_pending) = (self.tape_status(), self.drive_status(), self.power_pending());
@@ -1167,6 +1232,9 @@ impl Session {
                 debug_port: self.debug_port,
                 debug_client: self.debugger.is_some(),
             };
+            if let Some(nav) = self.held.as_mut().and_then(|h| h.due(now)) {
+                self.menu.repeat(nav, &st);
+            }
             let view = self.menu.view(&st);
             let font = Font::from_os_rom(self.machine.hw.mem.os_rom());
             draw_menu(&mut img, font, &view);

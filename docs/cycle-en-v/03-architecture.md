@@ -46,3 +46,4 @@
 | INT-029 | AR-MAC + AR-GA | L'interruption du Gate Array arrive 2 µs avant la fin de la HSYNC (CD-GA-005). |
 | INT-030 | AR-MAC + AR-GA | En mode 2, les pixels sortent un pixel plus tôt qu'en mode 0, sans déplacer le bord gauche de la zone affichée, sur CPC comme sur Plus (CD-GA-012). |
 | INT-031 à INT-035 | AR-DBG | Débogage par le protocole GDB, sans puis avec le réseau : voir [04-conception/debogage.md](04-conception/debogage.md). |
+| INT-036 | AR-HYP + AR-API | Défilement du navigateur de fichiers par maintien d'une touche ou de la croix : voir [04-conception/hyperviseur.md](04-conception/hyperviseur.md). |

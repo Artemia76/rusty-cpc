@@ -10,7 +10,7 @@ use cpc_formats::sna::SnaState;
 use hypervisor::config::{Config, KbMode, Language, Layout, Monitor, UiLanguage, CONFIG_PATH};
 use hypervisor::session::{Action, Session};
 use hypervisor::vfs::MemFs;
-use platform_api::{InputEvent, PAD_DOWN, PAD_FIRE1, PAD_MENU, PAD_SELECT, PAD_UP};
+use platform_api::{Clock, InputEvent, PAD_DOWN, PAD_FIRE1, PAD_MENU, PAD_SELECT, PAD_UP};
 
 /// ROM OS + BASIC de 32 Ko qui boucle sur place (`JR $`).
 fn rom() -> Vec<u8> {
@@ -925,4 +925,82 @@ fn dated_keys(debugger: bool) {
     assert!(now < early && early < mid && mid < late, "{now} {early} {mid} {late}");
     let (d1, d2) = ((mid - early) as i32, (late - mid) as i32);
     assert!(d1 > 100 && (d1 - d2).abs() <= 3, "7 ms d'écart à chaque fois : {d1} et {d2} tours");
+}
+
+/// Vérifie : INT-036 (CD-MNU-002) — défilement du navigateur par maintien d'une touche ou de la croix
+#[test]
+fn int_036_held_keys_scroll_browser() {
+    use hypervisor::menu::PageId;
+    use platform_api::InputEvent::{Joystick, KeyDown, KeyUp};
+    let blank = Disk::blank(BlankFormat::Data).to_edsk();
+    let start = || {
+        let fs = (0..100).fold(MemFs::new("sd"), |f, i| f.with(&format!("/rusty-cpc/disks/d{i:02}.dsk"), &blank));
+        let mut p = FakePlatform::new(Box::new(fs));
+        let mut s = Session::new(&mut p, Config::default()).unwrap();
+        // Médias -> Lecteur A -> Insérer..., puis le premier fichier (après la nouvelle disquette et « .. »)
+        p.keys(&[F12, DOWN, ENTER, ENTER, ENTER, DOWN, DOWN]);
+        run(&mut s, &mut p, 1);
+        (s, p)
+    };
+    /// Trames de 20 ms.
+    fn run(s: &mut Session, p: &mut FakePlatform, n: usize) {
+        for _ in 0..n {
+            let t = p.clock.micros() + 20_000;
+            p.clock.sleep_until(t);
+            frames(s, p, 1);
+        }
+    }
+    // maintient `down` pendant `n` trames après celle de l'appui, relâche, attend 1 s ; numéro du fichier choisi
+    let hold = |before: &[u8], down: InputEvent, up: InputEvent, n: usize| {
+        let (mut s, mut p) = start();
+        p.keys(before);
+        p.input.0.push_back(down);
+        run(&mut s, &mut p, 1 + n);
+        p.input.0.push_back(up);
+        run(&mut s, &mut p, 50);
+        p.keys(&[ENTER]);
+        run(&mut s, &mut p, 1);
+        let path = s.config.disk_a.clone().expect("disquette insérée");
+        path.strip_prefix("sd:/rusty-cpc/disks/d").and_then(|f| f.strip_suffix(".dsk")).unwrap().parse::<u32>().unwrap()
+    };
+    let (down, up) = (KeyDown(DOWN), KeyUp(DOWN));
+    assert_eq!(hold(&[], down, up, 19), 1, "moins de 400 ms : un seul pas");
+    assert_eq!(hold(&[], down, up, 20), 2, "400 ms : première répétition");
+    assert_eq!(hold(&[], down, up, 20 + 50), 27, "puis 25 lignes par seconde");
+    assert_eq!(hold(&[], down, up, 500), 99, "arrêt à la fin, sans boucler");
+    assert_eq!(hold(&[PAGE_DOWN], KeyDown(UP), KeyUp(UP), 20 + 8), 14, "vers le haut");
+    assert_eq!(hold(&[], KeyDown(PAGE_DOWN), KeyUp(PAGE_DOWN), 0), 20, "une page");
+    assert_eq!(hold(&[], KeyDown(PAGE_DOWN), KeyUp(PAGE_DOWN), 20 + 6), 60, "une page toutes les 120 ms");
+    let pad = |state| Joystick { pad: 0, state };
+    assert_eq!(hold(&[], pad(PAD_DOWN), pad(0), 20 + 50), 27, "croix de la manette");
+
+    // Un ralentissement ne se rattrape pas : un seul pas pour 2 s sans trame
+    let (mut s, mut p) = start();
+    p.input.0.push_back(down);
+    run(&mut s, &mut p, 1);
+    let t = p.clock.micros() + 2_000_000;
+    p.clock.sleep_until(t);
+    frames(&mut s, &mut p, 1);
+    p.input.0.push_back(up);
+    p.keys(&[ENTER]);
+    run(&mut s, &mut p, 1);
+    assert_eq!(s.config.disk_a.as_deref(), Some("sd:/rusty-cpc/disks/d02.dsk"));
+
+    // Entrée maintenue : une seule action (le menu principal s'ouvre sur Médias, sans aller plus loin)
+    let (mut s, mut p) = start();
+    p.keys(&[F12, F12, DOWN]);
+    p.input.0.push_back(KeyDown(ENTER));
+    run(&mut s, &mut p, 100);
+    assert_eq!(s.menu_page(), Some(PageId::Media));
+
+    // F12 pendant un maintien : rien ne défile à la réouverture (Entrée reprend, 1re ligne)
+    let (mut s, mut p) = start();
+    p.input.0.push_back(down);
+    run(&mut s, &mut p, 1);
+    p.keys(&[F12, F12]);
+    run(&mut s, &mut p, 100);
+    assert!(s.is_paused());
+    p.keys(&[ENTER]);
+    run(&mut s, &mut p, 1);
+    assert!(!s.is_paused(), "toujours sur Reprendre");
 }

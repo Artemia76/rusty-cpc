@@ -79,6 +79,8 @@ SD card.
   the window, or `rusty-cpc game.dsk`.
 - **F12** opens the menu (media, machine, keyboard, video, sound, system), **F1** the shortcut help,
   **F10** the Media menu, **Shift+F10** flips the disk.
+- In a crowded folder, **Page Up** and **Page Down** move by one screen; holding these keys, the arrows or the
+  gamepad's D-pad scrolls the list.
 - The Media menu creates blank disks (DATA or SYSTEM) and tapes; the tape deck records (`SAVE` to
   tape, "record" choice), and the tape is written back as `.cdt` when ejected.
 - The original 464 demonstration tape, "Welcome to Amsoft" (1984, included with the permission

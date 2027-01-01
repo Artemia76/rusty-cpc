@@ -6,7 +6,7 @@ use crate::config::{
     MODELS, UI_LANGUAGES,
 };
 use crate::i18n::{tr, trf, Explain, Ui};
-use crate::ui::{fit_left, Line, Style, View};
+use crate::ui::{fit_left, Line, Style, View, VISIBLE};
 use crate::vfs::{file_name, join, parent, split, zip_split, Kind, Vfs, ROOT};
 use alloc::boxed::Box;
 use alloc::format;
@@ -21,6 +21,9 @@ use platform_api::{DebugServer, DirEntry};
 pub enum Nav {
     Up,
     Down,
+    /// Un écran plus haut, un écran plus bas.
+    PageUp,
+    PageDown,
     Left,
     Right,
     Enter,
@@ -502,6 +505,29 @@ fn fix(sel: usize, items: &[Item]) -> usize {
     } else {
         items.iter().position(Item::selectable).unwrap_or(0)
     }
+}
+
+/// Ligne choisie après un déplacement ; les en-têtes, informations et lignes vides sont sautés.
+/// `wrap` : haut et bas bouclent en bout de liste. Une page garde une ligne de recouvrement et s'arrête
+/// aux deux bouts. CD-MNU-002.
+fn step(nav: Nav, sel: usize, items: &[Item], wrap: bool) -> usize {
+    let n = items.len();
+    let ok = |i: &usize| items[*i].selectable();
+    let page = VISIBLE - 1;
+    match nav {
+        Nav::Up => (0..sel).rev().find(ok).or_else(|| (sel..n).rev().find(ok).filter(|_| wrap)),
+        Nav::Down => (sel + 1..n).find(ok).or_else(|| (0..sel).find(ok).filter(|_| wrap)),
+        Nav::PageUp => {
+            let to = sel.saturating_sub(page);
+            (to..sel).find(ok).or_else(|| (0..to).rev().find(ok))
+        }
+        Nav::PageDown => {
+            let to = (sel + page + 1).min(n);
+            (sel + 1..to).rev().find(ok).or_else(|| (to..n).find(ok))
+        }
+        _ => None,
+    }
+    .unwrap_or(sel)
 }
 
 /// Le menu : une pile de pages, chacune avec son entrée choisie.
@@ -1085,24 +1111,21 @@ impl Menu {
         })
     }
 
+    /// Touche de déplacement maintenue : comme un appui, mais sans boucler en bout de liste. CD-MNU-002.
+    pub fn repeat(&mut self, nav: Nav, st: &Status) {
+        let (_, _, items) = self.items(st);
+        let top = self.stack.last_mut().expect("pile non vide");
+        top.1 = step(nav, fix(top.1, &items), &items, false);
+    }
+
     /// Traite une touche ; renvoie la commande produite. CD-MNU-002, CD-MNU-003.
     pub fn handle(&mut self, nav: Nav, st: &Status, vfs: &mut Vfs) -> Option<Command> {
         let (_, _, items) = self.items(st);
-        let n = items.len();
         let top = self.stack.last_mut().expect("pile non vide");
         let sel = fix(top.1, &items);
         top.1 = sel;
-        if matches!(nav, Nav::Up | Nav::Down) {
-            // les en-têtes, informations et lignes vides sont sautés
-            let step = if nav == Nav::Up { n - 1 } else { 1 };
-            let mut s = sel;
-            for _ in 0..n {
-                s = (s + step) % n;
-                if items[s].selectable() {
-                    break;
-                }
-            }
-            top.1 = s;
+        if matches!(nav, Nav::Up | Nav::Down | Nav::PageUp | Nav::PageDown) {
+            top.1 = step(nav, sel, &items, true);
             self.note = None;
             return None;
         }
@@ -1275,7 +1298,7 @@ mod tests {
     use cpc_core::machine::Model;
     use platform_api::FileSystem;
     use crate::i18n::{tr, Ui};
-    use Nav::{Back, Down, Enter, Erase, Left, Right, Up};
+    use Nav::{Back, Down, Enter, Erase, Left, PageDown, PageUp, Right, Up};
 
     fn fss() -> Vec<Box<dyn FileSystem>> {
         vec![Box::new(
@@ -1588,6 +1611,53 @@ mod tests {
         assert_eq!(value(&view(&m, &rom), "ROM systeme..."), "cpc6128f.rom");
         let c = press(&mut m, &rom, &[Enter, Enter]);
         assert_eq!(c, Some(Command::Config(Box::new(cfg))));
+    }
+
+    /// Vérifie : CD-MNU-002 (pages et touche maintenue)
+    #[test]
+    fn page_keys() {
+        let cfg = Config::default();
+        let st = Status::new(&cfg);
+        let disks = (0..100).fold(MemFs::new("sd"), |f, i| f.with(&format!("/rusty-cpc/disks/d{i:02}.dsk"), &[0]));
+        let mut fs: Vec<Box<dyn FileSystem>> = vec![Box::new(disks)];
+        let mut m = Menu::new();
+        // lignes : 0 chemin, 1 nouvelle disquette, 2 « .. », 3 à 102 les fichiers
+        press_st(&mut m, &st, &mut fs, &[Down, Enter, Enter, Enter]);
+        let first = "(nouvelle disquette ici...)";
+        assert_eq!((view(&m, &cfg).lines.len(), selected(&m, &cfg).as_str()), (103, first));
+        press_st(&mut m, &st, &mut fs, &[PageDown]);
+        assert_eq!(selected(&m, &cfg), "d18.dsk", "20 lignes plus bas");
+        press_st(&mut m, &st, &mut fs, &[PageDown, PageUp]);
+        assert_eq!(selected(&m, &cfg), "d18.dsk", "aller et retour");
+        // début : la ligne du chemin est sautée, pas de boucle
+        press_st(&mut m, &st, &mut fs, &[PageUp, PageUp]);
+        assert_eq!(selected(&m, &cfg), first);
+        m.repeat(Up, &st);
+        assert_eq!(selected(&m, &cfg), first, "maintenue : arrêt au début");
+        press_st(&mut m, &st, &mut fs, &[Up]);
+        assert_eq!(selected(&m, &cfg), "d99.dsk", "appui : boucle");
+        // fin
+        m.repeat(Down, &st);
+        m.repeat(PageDown, &st);
+        press_st(&mut m, &st, &mut fs, &[PageDown]);
+        assert_eq!(selected(&m, &cfg), "d99.dsk", "arrêt à la fin");
+        m.repeat(Up, &st);
+        assert_eq!(selected(&m, &cfg), "d98.dsk");
+        press_st(&mut m, &st, &mut fs, &[Down, Down]);
+        assert_eq!(selected(&m, &cfg), first, "appui : boucle");
+        // page courte : d'un bout à l'autre, en-têtes sautés
+        m.reset();
+        let top = selected(&m, &cfg);
+        press_st(&mut m, &st, &mut fs, &[Up]);
+        let last = selected(&m, &cfg);
+        press_st(&mut m, &st, &mut fs, &[PageUp]);
+        assert_eq!(selected(&m, &cfg), top);
+        press_st(&mut m, &st, &mut fs, &[PageDown]);
+        assert_eq!(selected(&m, &cfg), last);
+        // une seule ligne sélectionnable (aide) : rien ne bouge
+        m.open(PageId::Help);
+        press_st(&mut m, &st, &mut fs, &[Down, Up, PageDown, PageUp]);
+        assert_eq!(selected(&m, &cfg), "Retour");
     }
 
     /// Vérifie : CD-MNU-005

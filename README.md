@@ -79,6 +79,8 @@ carte SD du Pi.
   fichier sur la fenêtre, ou `rusty-cpc jeu.dsk`.
 - **F12** ouvre le menu (médias, machine, clavier, vidéo, son, système), **F1** l'aide des raccourcis,
   **F10** le menu Médias, **Maj+F10** retourne la disquette.
+- Dans un dossier chargé, **Page préc.** et **Page suiv.** avancent d'un écran ; maintenir ces touches, les
+  flèches ou la croix de la manette fait défiler la liste.
 - Le menu Médias crée des disquettes (DATA ou SYSTEM) et des cassettes vierges ; la platine enregistre
   (`SAVE` sur cassette, choix « enregistrement »), et la cassette est réécrite en `.cdt` à l'éjection.
 - La cassette de démonstration d'origine des 464, « Welcome to Amsoft » (1984, incluse avec
