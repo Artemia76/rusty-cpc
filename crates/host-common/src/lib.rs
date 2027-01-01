@@ -3,6 +3,7 @@
 
 pub mod art;
 pub mod fs;
+pub mod gdb;
 pub mod i18n;
 pub mod layout;
 pub mod open;

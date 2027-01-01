@@ -8,6 +8,7 @@
 mod pads;
 mod paths;
 
+use host_common::gdb::GdbServer;
 use host_common::pacer::Pacer;
 use host_common::i18n::{early_ui, media_arg, readme_roms, tr, trf, Ui};
 use host_common::{art, fs, open};
@@ -44,6 +45,8 @@ struct Options {
     save_sna: Option<PathBuf>,
     cart: Option<PathBuf>,
     rom: Option<PathBuf>,
+    /// Port du serveur GDB (CD-DBG-020).
+    gdb: Option<u16>,
     /// Média sans option (CD-DSK-017).
     file: Option<PathBuf>,
 }
@@ -64,6 +67,7 @@ usage : rusty-cpc [MODÈLE] [OPTIONS] [FICHIER]
   --frames N          quitte après N trames (tests)
   --dump F.ppm        image finale en PPM (tests)
   --type TEXTE        tape le texte après le démarrage (\\n : Entrée)
+  --gdb PORT          débogage : serveur GDB sur 127.0.0.1:PORT
   -h, --help          cette aide
 
 Les options (sauf FICHIER) ne modifient pas la configuration enregistrée.
@@ -85,6 +89,7 @@ usage: rusty-cpc [MODEL] [OPTIONS] [FILE]
   --frames N          quit after N frames (tests)
   --dump F.ppm        final picture as PPM (tests)
   --type TEXT         type the text after startup (\\n: Return)
+  --gdb PORT          debugging: GDB server on 127.0.0.1:PORT
   -h, --help          this help
 
 The options (except FILE) do not change the saved settings.
@@ -106,6 +111,7 @@ uso: rusty-cpc [MODELO] [OPCIONES] [ARCHIVO]
   --frames N          sale tras N imágenes (pruebas)
   --dump F.ppm        imagen final en PPM (pruebas)
   --type TEXTO        teclea el texto tras el arranque (\\n: Intro)
+  --gdb PORT          depuración: servidor GDB en 127.0.0.1:PORT
   -h, --help          esta ayuda
 
 Las opciones (salvo ARCHIVO) no modifican la configuración guardada.
@@ -134,6 +140,7 @@ fn parse_args(args: &[String], ui: Ui) -> Result<Options, String> {
         save_sna: None,
         cart: None,
         rom: None,
+        gdb: None,
         file: None,
     };
     let mut it = args.iter().cloned();
@@ -150,6 +157,10 @@ fn parse_args(args: &[String], ui: Ui) -> Result<Options, String> {
             "--media" => o.media = Some(it.next().ok_or_else(|| missing("--media DIR"))?.into()),
             "--frames" => {
                 o.frames = Some(it.next().and_then(|v| v.parse().ok()).ok_or_else(|| missing("--frames N"))?)
+            }
+            "--gdb" => {
+                let v = it.next().ok_or_else(|| missing("--gdb PORT"))?;
+                o.gdb = Some(v.parse().ok().filter(|&p| p != 0).ok_or_else(|| trf(ui, "{} : nombre attendu", &["--gdb PORT"]))?)
             }
             "--dump" => o.dump = Some(it.next().ok_or_else(|| missing("--dump F.ppm"))?.into()),
             "--type" => o.type_text = Some(it.next().ok_or_else(|| missing("--type TEXTE"))?.replace("\\n", "\n")),
@@ -495,6 +506,16 @@ fn run(args: &[String], ui: Ui) -> Result<(), String> {
         }
     }
 
+    // CD-DBG-020
+    let mut gdb = match opt.gdb {
+        Some(port) => {
+            let g = GdbServer::bind(port).map_err(|e| trf(ui, "port {} : {}", &[&port.to_string(), &e.to_string()]))?;
+            eprintln!("{}", trf(ui, "serveur GDB : {}", &[&g.addr().to_string()]));
+            Some(g)
+        }
+        None => None,
+    };
+
     // CD-DSK-002
     let mut title = (s.machine.model, s.ui());
     let mut window = video
@@ -615,9 +636,11 @@ fn run(args: &[String], ui: Ui) -> Result<(), String> {
             break;
         }
         // CD-DSK-004 : cadence de 50 Hz à l'horloge de l'hôte ; son en manque : rattrapage
-        if !headless {
-            let wait = pacer.next(Instant::now(), s.audio_low(&mut p));
-            std::thread::sleep(wait);
+        let wait = if headless { Duration::ZERO } else { pacer.next(Instant::now(), s.audio_low(&mut p)) };
+        match gdb.as_mut() {
+            // CD-DBG-022 : l'attente sert à répondre au client
+            Some(g) => g.serve(&mut s, Instant::now() + wait),
+            None => std::thread::sleep(wait),
         }
     }
 

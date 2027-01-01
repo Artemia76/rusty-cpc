@@ -7,7 +7,7 @@ use cpc_core::z80::Z80;
 use core::num::NonZeroUsize;
 use gdbstub::arch::{Arch, RegId, Registers};
 use gdbstub::common::Signal;
-use gdbstub::conn::Connection;
+pub use gdbstub::conn::Connection;
 use gdbstub::outputln;
 use gdbstub::stub::state_machine::GdbStubStateMachine;
 use gdbstub::stub::{GdbStubBuilder, GdbStubError, SingleThreadStopReason};
