@@ -46,7 +46,7 @@ Statut : ⬜ non jouée, ✅ passée, 🟡 passée en partie (le reste à jouer 
 | REC-NET-004 | EX-NET-004, EX-NET-005 | Déposer `wifi.txt` sur `RUSTYCPC`, démarrer, attendre 30 s | Le Pi obtient une adresse (vérification de base ; le réseau complet est en phase 10) | ⬜ phase 7 |
 | REC-DBG-001 | EX-DBG-001, EX-DBG-002 | `rusty-cpc 6128 --gdb 6128`, puis un client (`CpcBasic.Cli --emu` de CPC BASIC IDE, ou un GDB compilé pour le Z80) : lire les registres, écrire en &1C000, poser un point d'arrêt, avancer pas à pas, reprendre | Les valeurs lues sont justes, l'écriture se voit à l'écran, l'arrêt a lieu à l'adresse demandée, le CPC repart | ✅ 2027-01-01, Windows, `CpcBasic.Cli --emu`, sans fenêtre (pilote vidéo factice, image relue par `--dump`). Non essayé avec un vrai GDB |
 | REC-DBG-002 | EX-DBG-003 | Lancer sans `--gdb`, puis avec ; regarder les ports ouverts | Aucun port sans l'option ; avec elle, 127.0.0.1 seulement | ✅ 2027-01-01, Windows |
-| REC-DBG-003 | EX-DBG-004 | Dans CPC BASIC IDE, menu Débogage : exécuter avec débogage, atteindre un point d'arrêt, continuer jusqu'à la fin du programme ; puis exécuter sans débogage, panneau des variables ouvert | Triangle vert en marche, barres de pause à l'arrêt, carré rouge à la fin ; rien pendant l'exécution sans débogage | ⬜ |
+| REC-DBG-003 | EX-DBG-004 | Dans CPC BASIC IDE, menu Débogage : exécuter avec débogage, atteindre un point d'arrêt, continuer jusqu'à la fin du programme ; puis exécuter sans débogage, panneau des variables ouvert | Triangle vert en marche, barres de pause à l'arrêt, carré rouge à la fin ; rien pendant l'exécution sans débogage | ✅ 2027-01-01, Windows |
 
 _Les autres procédures sont ajoutées au démarrage de la phase qui les concerne._
 
