@@ -80,6 +80,8 @@ tarjeta SD de la Pi.
   archivo a la ventana, o `rusty-cpc juego.dsk`.
 - **F12** abre el menú (medios, máquina, teclado, vídeo, sonido, sistema), **F1** la ayuda de los
   atajos, **F10** el menú Medios, **Mayús+F10** da la vuelta al disco.
+- En una carpeta muy llena, **Re Pág** y **Av Pág** avanzan una pantalla; mantener pulsadas estas teclas, las
+  flechas o la cruceta del mando desplaza la lista.
 - El menú Medios crea discos (DATA o SYSTEM) y cintas vírgenes; la pletina graba (`SAVE` en cinta,
   opción «grabación»), y la cinta se reescribe en `.cdt` al expulsarla.
 - La cinta de demostración original de los 464, «Welcome to Amsoft» (1984, incluida con el permiso

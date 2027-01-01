@@ -12,6 +12,8 @@ pub const H: usize = 560;
 pub const F12: u8 = 0x45;
 pub const UP: u8 = 0x52;
 pub const DOWN: u8 = 0x51;
+pub const PAGE_UP: u8 = 0x4B;
+pub const PAGE_DOWN: u8 = 0x4E;
 pub const ENTER: u8 = 0x28;
 pub const ESC: u8 = 0x29;
 
