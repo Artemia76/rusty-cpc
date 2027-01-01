@@ -45,6 +45,17 @@
     <mediatype>application/x-amstrad-cpr</mediatype>
   </provides>
   <releases>
+    <release version="0.5.0" date="2027-01-01">
+      <description>
+        <p>Débogage des programmes du CPC depuis un autre logiciel, sur PC.</p>
+        <ul>
+          <li>Serveur au protocole GDB, pour GDB ou CPC BASIC IDE : lire et modifier les registres et la mémoire, poser des points d'arrêt, surveiller des adresses, avancer pas à pas.</li>
+          <li>Il s'ouvre depuis le menu F12 (page Système, Débogage), où l'on choisit son port, ou par l'option --gdb. Il est éteint à chaque démarrage et n'accepte que les logiciels du même ordinateur.</li>
+          <li>Pendant un débogage, un pictogramme montre si le CPC est en marche, en pause, ou si le programme est terminé ; en pause, l'image affichée est complète.</li>
+          <li>Les chiffres du pavé numérique sont acceptés dans les saisies du menu F12, comme le nom d'une nouvelle disquette.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.1" date="2026-12-15">
       <description>
         <p>Affichage plus fidèle au CPC et touches prises à leur instant.</p>
