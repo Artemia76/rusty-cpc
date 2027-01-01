@@ -88,6 +88,8 @@ pub struct Config {
     pub stereo: bool,
     /// Son de la cassette du 464 (SP-AUD-002).
     pub tape_sound: bool,
+    /// Port du serveur GDB ; son activation n'est jamais enregistrée. CD-DBG-016.
+    pub gdb_port: u16,
 }
 
 impl Default for Config {
@@ -114,6 +116,7 @@ impl Default for Config {
             volume: 8,
             stereo: true,
             tape_sound: true,
+            gdb_port: 6128,
         }
     }
 }
@@ -302,6 +305,7 @@ impl Config {
                 ("audio", "volume") => c.volume = lv.parse().ok().filter(|&v| v <= 10).unwrap_or(d.volume),
                 ("audio", "stereo") => c.stereo = parse_bool(&lv).unwrap_or(d.stereo),
                 ("audio", "tape_sound") => c.tape_sound = parse_bool(&lv).unwrap_or(d.tape_sound),
+                ("debug", "gdb_port") => c.gdb_port = lv.parse().ok().filter(|&v| v != 0).unwrap_or(d.gdb_port),
                 _ => {}
             }
         }
@@ -325,7 +329,8 @@ impl Config {
              [keyboard]\nlayout = {}\nmode = {}\njoystick_keys = {}\njoystick_swap = {}\n\n\
              [video]\nmonitor = {}\nscanlines = {}\nscale = {}\nfullscreen = {}\n\n\
              [audio]\nvolume = {}\nstereo = {}\ntape_sound = {}\n\n\
-             [interface]\nlanguage = {}\n",
+             [interface]\nlanguage = {}\n\n\
+             [debug]\ngdb_port = {}\n",
             model_name(self.model),
             language_name(self.language),
             o(&self.rom),
@@ -353,6 +358,7 @@ impl Config {
             on_off(self.stereo),
             on_off(self.tape_sound),
             ui_language_name(self.ui_language),
+            self.gdb_port,
         )
     }
 }
@@ -386,6 +392,7 @@ mod tests {
             volume: 3,
             stereo: false,
             tape_sound: false,
+            gdb_port: 1234,
         };
         assert_eq!(Config::parse(&c.to_ini()), c);
         assert_eq!(Config::parse(&Config::default().to_ini()), Config::default());
@@ -405,6 +412,8 @@ mod tests {
         assert_eq!(c.kb_mode, KbMode::Symbolic);
         assert_eq!(c.monitor, Monitor::Colour);
         assert_eq!(Config::parse("[video]\nscale = 3\n").scale, 1, "facteur hors 1-2 -> défaut");
+        assert_eq!(Config::parse("[debug]\ngdb_port = 0\n").gdb_port, 6128, "port nul -> défaut");
+        assert_eq!(Config::parse("[debug]\ngdb_port = 70000\n").gdb_port, 6128);
         let r = Config::parse("[roms]\nslot5 = sd:/rusty-cpc/roms/maxam.rom\nslot16 = x.rom\nslotx = y.rom\nslot2 =\n");
         assert_eq!(r.ext_roms[5].as_deref(), Some("sd:/rusty-cpc/roms/maxam.rom"));
         assert_eq!(r.ext_roms.iter().flatten().count(), 1, "slots hors 0-15 ou vides ignorés");

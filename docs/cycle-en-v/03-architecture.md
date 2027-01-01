@@ -45,4 +45,4 @@
 | INT-021 | AR-HCO + AR-PI | La boucle de session du Pi, avec une vidéo, un son et des entrées factices, présente chaque trame et suit la cadence de 50 Hz ; « Eteindre » et « Redemarrer » rendent la main avec l'action demandée. Voir [04-conception/pi-linux.md](04-conception/pi-linux.md). |
 | INT-029 | AR-MAC + AR-GA | L'interruption du Gate Array arrive 2 µs avant la fin de la HSYNC (CD-GA-005). |
 | INT-030 | AR-MAC + AR-GA | En mode 2, les pixels sortent un pixel plus tôt qu'en mode 0, sans déplacer le bord gauche de la zone affichée, sur CPC comme sur Plus (CD-GA-012). |
-| INT-031 à INT-034 | AR-DBG | Débogage par le protocole GDB, sans puis avec le réseau : voir [04-conception/debogage.md](04-conception/debogage.md). |
+| INT-031 à INT-035 | AR-DBG | Débogage par le protocole GDB, sans puis avec le réseau : voir [04-conception/debogage.md](04-conception/debogage.md). |

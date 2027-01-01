@@ -101,6 +101,7 @@ Conception : [04-conception/debogage.md](04-conception/debogage.md).
 | SP-DBG-005 | La connexion arrête le CPC ; la déconnexion, même brutale, efface les points d'arrêt et le relance. | EX-DBG-002 | INT-031, INT-032 |
 | SP-DBG-006 | Pictogramme animé en haut à droite de l'image : deux barres ambre quand le CPC est arrêté, carré rouge quand le programme débogué est terminé, triangle vert pendant le débogage en marche. Aucun sans client, ni pour un client qui ne fait qu'observer un programme en marche. | EX-DBG-004 | INT-033 |
 | SP-DBG-007 | À l'arrêt, l'image est entière et montre tout ce que le programme a déjà écrit à l'écran. | EX-DBG-004 | INT-034 |
+| SP-DBG-008 | Le menu F12 (Système, Débogage) ouvre et arrête le serveur sans relancer l'application, change son port et montre si un client est connecté. Le serveur reste éteint au démarrage ; seul le port est enregistré. | EX-DBG-002, EX-DBG-003 | INT-035 |
 
 ## Application PC (SP-APP)
 

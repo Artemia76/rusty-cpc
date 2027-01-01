@@ -8,6 +8,7 @@ use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// Un client qui ne lit plus ses réponses ne bloque pas l'émulateur plus longtemps. CD-DBG-021.
@@ -54,6 +55,29 @@ pub struct GdbServer {
     link: Option<GdbLink<Reply>>,
     /// Machine arrêtée à la fin du dernier appel de `serve`.
     was_stopped: bool,
+    /// Demande de fin au fil qui accepte les clients. CD-DBG-024.
+    stop: Arc<AtomicBool>,
+    acceptor: Option<JoinHandle<()>>,
+}
+
+impl Drop for GdbServer {
+    /// Rend le port et déconnecte le client ; la session est libérée par l'appelant. CD-DBG-024.
+    fn drop(&mut self) {
+        self.link = None;
+        self.stop.store(true, Ordering::Release);
+        // le fil attend une connexion : en voici une
+        if TcpStream::connect_timeout(&self.addr, WRITE_TIMEOUT).is_ok() {
+            if let Some(t) = self.acceptor.take() {
+                let _ = t.join();
+            }
+        }
+        // client arrivé depuis le dernier appel de `serve`
+        while let Ok(e) = self.events.try_recv() {
+            if let Event::Connected(s) = e {
+                let _ = s.shutdown(Shutdown::Both);
+            }
+        }
+    }
 }
 
 impl GdbServer {
@@ -62,8 +86,10 @@ impl GdbServer {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         let addr = listener.local_addr()?;
         let (tx, events) = channel();
-        std::thread::spawn(move || accept(listener, tx));
-        Ok(GdbServer { addr, events, link: None, was_stopped: false })
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let acceptor = Some(std::thread::spawn(move || accept(listener, tx, &stopped)));
+        Ok(GdbServer { addr, events, link: None, was_stopped: false, stop, acceptor })
     }
 
     pub fn addr(&self) -> SocketAddr {
@@ -125,9 +151,12 @@ fn stopped(s: &Session) -> bool {
 }
 
 /// Accepte les clients, un à la fois. CD-DBG-021.
-fn accept(listener: TcpListener, tx: Sender<Event>) {
+fn accept(listener: TcpListener, tx: Sender<Event>, stop: &AtomicBool) {
     let busy = Arc::new(AtomicBool::new(false));
     for stream in listener.incoming() {
+        if stop.load(Ordering::Acquire) {
+            return;
+        }
         let Ok(stream) = stream else { continue };
         if busy.swap(true, Ordering::AcqRel) {
             continue; // refermée aussitôt

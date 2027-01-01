@@ -162,3 +162,33 @@ fn short_pause_loses_no_frame() {
     g.serve(&mut s, t);
     assert!(t.elapsed() < Duration::from_millis(10));
 }
+
+/// Vérifie : INT-035 (CD-DBG-024) : arrêté, le serveur rend son port et déconnecte ses clients
+#[test]
+fn stopped_server_frees_port() {
+    let mut rom = vec![0u8; 0x8000];
+    rom[..2].copy_from_slice(&[0x18, 0xFE]);
+    let mut p = FakePlatform::new(Box::new(MemFs::new("sd").with("/rusty-cpc/roms/cpc6128.rom", &rom)));
+    let mut s = Session::new(&mut p, Config::default()).expect("session");
+    let closed = |mut c: TcpStream| {
+        let r = c.read(&mut [0u8]);
+        assert!(!matches!(&r, Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)), "{r:?}");
+        assert!(!matches!(r, Ok(n) if n > 0));
+    };
+    let mut g = GdbServer::bind(0).unwrap();
+    let addr = g.addr();
+    for served in [true, false, true] {
+        let c = connect(addr);
+        if served {
+            serve_until(&mut g, &mut s, |s| s.debugger.is_some());
+        } else {
+            std::thread::sleep(Duration::from_millis(50)); // accepté, pas encore servi
+        }
+        let t = Instant::now();
+        drop(g);
+        assert!(t.elapsed() < Duration::from_secs(1));
+        s.debugger = None;
+        closed(c);
+        g = GdbServer::bind(addr.port()).expect("port rendu");
+    }
+}

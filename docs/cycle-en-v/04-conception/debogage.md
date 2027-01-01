@@ -1,6 +1,6 @@
 # CD-DBG — Débogage à distance (serveur GDB)
 
-Architecture : AR-DBG. Exigences : EX-DBG-001 à 004. Spécifications : SP-DBG-001 à 007.
+Architecture : AR-DBG. Exigences : EX-DBG-001 à 004. Spécifications : SP-DBG-001 à 008.
 
 Un outil de développement (client GDB, éditeur de programmes) lit et modifie les registres et la mémoire du CPC par le
 protocole « GDB Remote Serial Protocol » sur TCP. La crate `gdbstub` (sans `std`) traite le protocole.
@@ -34,15 +34,19 @@ protocole « GDB Remote Serial Protocol » sur TCP. La crate `gdbstub` (sans `st
 | CD-DBG-013 | En marche, seule l'interruption (octet &03) est acceptée, comme le veut GDB ; elle arrête la machine entre deux trames. | INT-031 |
 | CD-DBG-014 | `monitor reset` : reset du CPC, machine toujours arrêtée. `monitor state` : ROMs, banque de RAM, mode écran, registres du CRTC. `monitor debug on`, `off`, `end` : voir CD-DBG-015. Autre commande : liste des commandes. | INT-031, INT-033 |
 | CD-DBG-015 | Pictogramme (`ui::draw_debug_icon`), dessiné sur une copie de l'image, 48 × 48 points à l'écran, en haut à droite, sur une pastille sombre translucide. Le client annonce ce qu'il fait par `monitor debug` : `on` (débogage, état de départ : un client GDB ordinaire débogue), `off` (il observe seulement), `end` (le programme est terminé). Arrêtée : pause, qui clignote lentement ; arrêtée avec `end` : carré rouge, qui pulse ; en marche avec `on` : lecture, qui pulse ; en marche avec `off` ou `end` : rien. Rien non plus sur le menu F12. L'animation suit les images présentées (50 par seconde), elle continue donc machine arrêtée. | INT-033 |
+| INT-034 | Image à l'arrêt : ce que le client écrit dans la mémoire écran se voit aussitôt, sans que la machine avance. |
+| INT-035 | Menu F12 : serveur ouvert, déplacé, arrêté, port déjà pris ; client déconnecté et machine libérée ; port enregistré, activation non. Puis, avec le réseau, port rendu aussitôt. |
+| CD-DBG-016 | Serveur commandé par le menu F12 (CD-MNU-009). L'ouvrir ou l'arrêter vaut pour la session : il est toujours éteint au démarrage suivant (EX-DBG-003). Son port est enregistré (`gdb_port`), sauf celui de `--gdb`, qui ne vaut que pour la session. Arrêter ou déplacer le serveur déconnecte le client et libère la machine. Port refusé : message, l'ancien serveur et son client restent. | INT-035 |
 
 ## Transport (`host-common::gdb`) et application PC
 
 | ID | Élément | Test |
 |---|---|---|
-| CD-DBG-020 | `--gdb PORT` : serveur sur 127.0.0.1 seulement, absent par défaut, jamais enregistré dans la configuration. Port occupé : erreur au démarrage. | INT-032 |
+| CD-DBG-020 | `--gdb PORT` : serveur sur 127.0.0.1 seulement, absent par défaut, jamais enregistré dans la configuration. Port occupé : erreur au démarrage. Le menu F12 peut ensuite l'arrêter ou le déplacer (CD-DBG-016). | INT-032 |
 | CD-DBG-021 | Un seul client ; une seconde connexion est refermée aussitôt. Un client qui ne lit plus ses réponses est déconnecté après 1 s. | INT-032 |
 | CD-DBG-022 | L'attente de la trame suivante sert à répondre au client : une demande est traitée dès son arrivée, sans attendre la trame suivante. L'application PC coupe cette attente toutes les 2 ms pour relever et dater les événements de SDL (CD-DSK-023). | INT-032 |
 | CD-DBG-023 | Un client qui suit des variables fait pause, lecture, reprise plusieurs fois par seconde. Si la pause arrive à la fin de l'attente, celle-ci est prolongée de 15 ms au plus, jusqu'à la reprise : aucune trame n'est perdue et le pictogramme de pause n'apparaît pas. De même après un point d'arrêt, que le client peut passer aussitôt. La cadence (CD-DSK-004) rattrape ce retard. | `short_pause_loses_no_frame` |
+| CD-DBG-024 | `GdbServer` détruit : le fil qui accepte les clients est réveillé par une connexion locale et se termine, le port est aussitôt réutilisable ; tout client, même pas encore servi, est déconnecté. | `stopped_server_frees_port` |
 
 ## Tests d'intégration
 

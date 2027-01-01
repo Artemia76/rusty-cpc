@@ -24,7 +24,7 @@ use hypervisor::i18n::Explain;
 use hypervisor::menu::Command;
 use hypervisor::session::{Action, Session};
 use hypervisor::vfs::{Kind, Vfs};
-use platform_api::{Audio, Clock, FileSystem, Input, InputEvent, Platform, Video};
+use platform_api::{Audio, Clock, DebugServer, FileSystem, Input, InputEvent, Platform, Video};
 use sdl2::audio::{AudioQueue, AudioSpecDesired};
 use sdl2::event::Event;
 use sdl2::pixels::PixelFormatEnum;
@@ -310,6 +310,8 @@ struct Desktop {
     docs: PathBuf,
     docs_shown: String,
     places: Vec<(&'static str, String)>,
+    /// Serveur GDB ouvert par `--gdb` ou par le menu. CD-DBG-016, CD-DBG-020.
+    gdb: Option<GdbServer>,
 }
 
 impl Platform for Desktop {
@@ -343,6 +345,26 @@ impl Platform for Desktop {
     }
     fn places(&self) -> Vec<(&'static str, String)> {
         self.places.clone()
+    }
+    fn debug_server(&self) -> DebugServer {
+        self.gdb.as_ref().map_or(DebugServer::Off, |g| DebugServer::On(g.addr().port()))
+    }
+    fn set_debug_server(&mut self, port: Option<u16>) -> bool {
+        let Some(port) = port else {
+            self.gdb = None;
+            return true;
+        };
+        if self.debug_server() == DebugServer::On(port) {
+            return true;
+        }
+        match GdbServer::bind(port) {
+            Ok(g) => self.gdb = Some(g),
+            Err(e) => {
+                eprintln!("port {port} : {e}");
+                return false;
+            }
+        }
+        true
     }
 }
 
@@ -446,6 +468,7 @@ fn run(args: &[String], ui: Ui) -> Result<(), String> {
         docs: places.docs.clone(),
         docs_shown: paths::shown(paths::Os::current(), &places.docs, dirs::home_dir().as_deref()),
         places: paths::places(paths::Os::current(), dirs::home_dir(), dirs::download_dir(), &|d| d.is_dir()),
+        gdb: None,
     };
 
     // CD-DSK-012 : la ligne de commande remplace la configuration enregistrée
@@ -514,14 +537,12 @@ fn run(args: &[String], ui: Ui) -> Result<(), String> {
     }
 
     // CD-DBG-020
-    let mut gdb = match opt.gdb {
-        Some(port) => {
-            let g = GdbServer::bind(port).map_err(|e| trf(ui, "port {} : {}", &[&port.to_string(), &e.to_string()]))?;
-            eprintln!("{}", trf(ui, "serveur GDB : {}", &[&g.addr().to_string()]));
-            Some(g)
-        }
-        None => None,
-    };
+    if let Some(port) = opt.gdb {
+        let g = GdbServer::bind(port).map_err(|e| trf(ui, "port {} : {}", &[&port.to_string(), &e.to_string()]))?;
+        eprintln!("{}", trf(ui, "serveur GDB : {}", &[&g.addr().to_string()]));
+        p.gdb = Some(g);
+        s.debug_port = port;
+    }
 
     // CD-DSK-002
     let mut title = (s.machine.model, s.ui());
@@ -648,7 +669,7 @@ fn run(args: &[String], ui: Ui) -> Result<(), String> {
         // CD-DSK-004 : cadence de 50 Hz à l'horloge de l'hôte ; son en manque : rattrapage
         let wait = if headless { Duration::ZERO } else { pacer.next(Instant::now(), s.audio_low(&mut p)) };
         let end = Instant::now() + wait;
-        if let Some(g) = gdb.as_mut() {
+        if let Some(g) = p.gdb.as_mut() {
             // CD-DBG-022 : l'attente sert à répondre au client, coupée pour dater les événements
             loop {
                 g.serve(&mut s, end.min(Instant::now() + GDB_SLICE));

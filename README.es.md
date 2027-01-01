@@ -86,7 +86,8 @@ tarjeta SD de la Pi.
   de Amstrad), se coloca en `tapes/`: en un 464, `RUN"` y luego F4 (PLAY).
 - Opciones de línea de comandos: `rusty-cpc --help`.
 - Depuración: `rusty-cpc 6128 --gdb 6128` abre un servidor con el protocolo GDB en 127.0.0.1, para leer y modificar los
-  registros y la memoria, poner puntos de parada y avanzar paso a paso desde otro programa
+  registros y la memoria, poner puntos de parada y avanzar paso a paso desde otro programa.
+  También se abre en cualquier momento: F12 → Sistema → Depuración
   ([detalles](docs/cycle-en-v/04-conception/debogage.md), en francés).
 
 ## Capas

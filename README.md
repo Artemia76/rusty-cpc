@@ -85,7 +85,8 @@ carte SD du Pi.
   l'autorisation d'Amstrad), est déposée dans `tapes/` : sur un 464, `RUN"`, puis F4 (PLAY).
 - Options de ligne de commande : `rusty-cpc --help`.
 - Débogage : `rusty-cpc 6128 --gdb 6128` ouvre un serveur au protocole GDB sur 127.0.0.1, pour lire et modifier les
-  registres et la mémoire, poser des points d'arrêt et avancer pas à pas depuis un autre programme
+  registres et la mémoire, poser des points d'arrêt et avancer pas à pas depuis un autre programme.
+  Il s'ouvre aussi en cours de route : F12 → Système → Débogage
   ([détails](docs/cycle-en-v/04-conception/debogage.md)).
 
 ## Couches

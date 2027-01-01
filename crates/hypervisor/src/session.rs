@@ -25,7 +25,7 @@ use cpc_formats::rom::strip_amsdos_header;
 use cpc_formats::sna::SnaState;
 use cpc_formats::tzx;
 use cpc_formats::zip::crc32;
-use platform_api::{Audio, Clock, FsError, Input, InputEvent, Platform, Video, PAD_MENU};
+use platform_api::{Audio, Clock, DebugServer, FsError, Input, InputEvent, Platform, Video, PAD_MENU};
 
 /// Résultat d'une trame. CD-SES-006.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,6 +196,9 @@ pub struct Session {
     pub debugger: Option<Debugger>,
     /// Ce que fait le client du débogueur, annoncé par lui. CD-DBG-015.
     pub debug_activity: DebugActivity,
+    /// Port du serveur GDB pour cette session : celui de la configuration, ou de la ligne de
+    /// commande, qui n'est pas enregistré. CD-DBG-016.
+    pub debug_port: u16,
     /// Images présentées, pour animer le pictogramme. CD-DBG-015.
     debug_tick: u32,
     /// Heure de l'hôte au début de la trame précédente. CD-SES-014.
@@ -336,9 +339,11 @@ impl Session {
             resampler: Resampler::default(),
             debugger: None,
             debug_activity: DebugActivity::On,
+            debug_port: 0,
             debug_tick: 0,
             last_frame: 0,
         };
+        s.debug_port = s.config.gdb_port;
         s.saved = s.config.clone();
         s.built = s.config.clone();
         p.video().set_display(s.config.scale, s.config.fullscreen);
@@ -726,6 +731,17 @@ impl Session {
                 let ok = p.open_media_folder();
                 self.message = Some(tr(self.ui, if ok { "dossier des medias ouvert" } else { "impossible d'ouvrir le dossier" }).into());
             }
+            // CD-DBG-016
+            Command::DebugServer(on) => {
+                self.set_debug_server(p, on.then_some(self.debug_port));
+            }
+            Command::DebugPort(port) => {
+                let open = matches!(p.debug_server(), DebugServer::On(_));
+                if !open || self.set_debug_server(p, Some(port)) {
+                    self.debug_port = port;
+                    self.config.gdb_port = port;
+                }
+            }
             Command::Quit => {
                 self.shutdown(p);
                 return Action::Quit;
@@ -736,6 +752,19 @@ impl Session {
             }
         }
         Action::Continue
+    }
+
+    /// Ouvre, déplace ou arrête le serveur GDB ; son client éventuel est déconnecté et la machine
+    /// libérée. Faux, avec un message, si le port est refusé : rien n'a changé. CD-DBG-016.
+    fn set_debug_server<P: Platform>(&mut self, p: &mut P, port: Option<u16>) -> bool {
+        let before = p.debug_server();
+        let ok = p.set_debug_server(port);
+        if !ok {
+            self.message = Some(trf(self.ui, "port {} indisponible", &[&format!("{}", port.unwrap_or(0))]));
+        } else if p.debug_server() != before {
+            self.debugger = None;
+        }
+        ok
     }
 
     /// État de la platine cassette pour le menu.
@@ -945,6 +974,8 @@ impl Session {
                 0x2C if !text => Some(Nav::Enter),
                 0x29 => Some(Nav::Back),
                 HID_BACKSPACE => Some(Nav::Erase),
+                // pavé numérique : 1 à 9 puis 0. CD-MNU-002
+                0x59..=0x62 if text => char::from_digit((hid as u32 - 0x58) % 10, 10).map(Nav::Char),
                 _ if text => host_char(self.keyboard.layout, hid, self.shift != 0, self.altgr).map(Nav::Char),
                 _ => None,
             },
@@ -1071,6 +1102,9 @@ impl Session {
                         pads: [names[0].as_deref(), names[1].as_deref()],
                         media_folder: media_folder.as_deref(),
                         places: &places,
+                        debug: p.debug_server(),
+                        debug_port: self.debug_port,
+                        debug_client: self.debugger.is_some(),
                     };
                     let cmd = self.menu.handle(nav, &st, &mut Vfs { fss: p.filesystems() });
                     if let Some(cmd) = cmd {
@@ -1129,6 +1163,9 @@ impl Session {
                 pads: [names[0].as_deref(), names[1].as_deref()],
                 media_folder: media_folder.as_deref(),
                 places: &places,
+                debug: p.debug_server(),
+                debug_port: self.debug_port,
+                debug_client: self.debugger.is_some(),
             };
             let view = self.menu.view(&st);
             let font = Font::from_os_rom(self.machine.hw.mem.os_rom());

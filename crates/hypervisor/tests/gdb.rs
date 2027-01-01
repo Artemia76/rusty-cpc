@@ -345,3 +345,64 @@ fn int_033_debug_icons() {
     c.send("D");
     assert!(icon(&mut c, 2).is_empty());
 }
+
+/// Vérifie : INT-035 (CD-DBG-016, CD-MNU-009) : serveur ouvert, déplacé et arrêté depuis le menu F12
+#[test]
+fn int_035_menu_controls_server() {
+    use platform_api::DebugServer::{Off, On};
+    const CONFIG: &str = "/rusty-cpc/config.ini";
+    let mut c = Client::new();
+    c.link.close(&mut c.s);
+    let (mut p, mut s) = (c.p, c.s);
+    p.debug = Off;
+    p.busy_port = 7000;
+    s.apply(&mut p, Command::DebugServer(true));
+    assert_eq!((p.debug, s.message()), (On(6128), None));
+
+    // port pris : message, le serveur et son client restent, rien n'est enregistré
+    let _link = GdbLink::new(&mut s, Wire::default());
+    s.apply(&mut p, Command::DebugPort(7000));
+    assert_eq!((p.debug, s.message()), (On(6128), Some("port 7000 indisponible")));
+    assert!(s.debugger.is_some());
+    assert_eq!(s.config.gdb_port, 6128);
+
+    // même port : le client reste ; autre port : déconnecté, la machine est libérée
+    s.apply(&mut p, Command::DebugPort(6128));
+    assert!(s.debugger.is_some());
+    s.apply(&mut p, Command::DebugPort(1234));
+    assert!(p.debug == On(1234) && s.debugger.is_none());
+
+    // arrêt avec un client : machine libérée ; le port est enregistré, pas l'activation
+    let _link = GdbLink::new(&mut s, Wire::default());
+    s.apply(&mut p, Command::DebugServer(false));
+    assert!(p.debug == Off && s.debugger.is_none());
+    let f = s.machine.hw.frames;
+    frames(&mut s, &mut p, 2);
+    assert_eq!(s.machine.hw.frames, f + 2);
+    let ini = String::from_utf8(p.read(CONFIG).expect("config.ini")).unwrap();
+    assert!(ini.contains("gdb_port = 1234"), "{ini}");
+
+    // arrêté, le port se change sans rien ouvrir
+    s.apply(&mut p, Command::DebugPort(4321));
+    assert_eq!((p.debug, s.debug_port), (Off, 4321));
+
+    // au clavier : F12, Système (dernière ligne), Débogage, Port, effacer, 2 et 0 du pavé, Entrée
+    const UP: u8 = 0x52;
+    const DOWN: u8 = 0x51;
+    const ENTER: u8 = 0x28;
+    const ERASE: u8 = 0x2A;
+    p.keys(&[0x45, UP, ENTER, DOWN, DOWN, DOWN, ENTER, DOWN, ENTER, ERASE, ERASE, ERASE, ERASE, 0x5A, 0x62, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert_eq!((p.debug, s.config.gdb_port), (Off, 20));
+    // puis « Serveur GDB » ; le menu reste ouvert
+    p.keys(&[UP, ENTER]);
+    frames(&mut s, &mut p, 1);
+    assert!(p.debug == On(20) && s.is_paused());
+    s.apply(&mut p, Command::DebugServer(false));
+    s.apply(&mut p, Command::DebugPort(4321));
+
+    // port de la ligne de commande : pour la session seulement
+    s.debug_port = 9000;
+    s.apply(&mut p, Command::DebugServer(true));
+    assert_eq!((p.debug, s.config.gdb_port), (On(9000), 4321));
+}
