@@ -9,3 +9,5 @@ platform-api = { path = "../platform-api" }
 cpc-core = { path = "../cpc-core" }
 cpc-formats = { path = "../cpc-formats" }
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+# CD-DBG : protocole GDB, sans `std`
+gdbstub = { version = "0.7.10", default-features = false, features = ["alloc"] }

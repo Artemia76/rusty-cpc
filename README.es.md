@@ -85,6 +85,10 @@ tarjeta SD de la Pi.
 - La cinta de demostración original de los 464, «Welcome to Amsoft» (1984, incluida con el permiso
   de Amstrad), se coloca en `tapes/`: en un 464, `RUN"` y luego F4 (PLAY).
 - Opciones de línea de comandos: `rusty-cpc --help`.
+- Depuración: `rusty-cpc 6128 --gdb 6128` abre un servidor con el protocolo GDB en 127.0.0.1, para leer y modificar los
+  registros y la memoria, poner puntos de parada y avanzar paso a paso desde otro programa.
+  También se abre en cualquier momento: F12 → Sistema → Depuración
+  ([detalles](docs/cycle-en-v/04-conception/debogage.md), en francés).
 
 ## Capas
 

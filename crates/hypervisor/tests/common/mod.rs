@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 
 use hypervisor::session::{Action, Session};
-use platform_api::{Audio, Clock, DirEntry, FileSystem, FsError, Input, InputEvent, Platform, Video};
+use platform_api::{Audio, Clock, DebugServer, DirEntry, FileSystem, FsError, Input, InputEvent, Platform, Video};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
@@ -156,6 +156,9 @@ pub struct FakePlatform {
     pub media: Option<(String, bool)>,
     /// Ouvertures du dossier des médias demandées.
     pub opened: u32,
+    /// Serveur GDB (sans réseau), et port déjà pris.
+    pub debug: DebugServer,
+    pub busy_port: u16,
 }
 
 impl FakePlatform {
@@ -169,6 +172,8 @@ impl FakePlatform {
             fss: vec![fs],
             media: None,
             opened: 0,
+            debug: DebugServer::Unavailable,
+            busy_port: 0,
         }
     }
 
@@ -213,6 +218,16 @@ impl Platform for FakePlatform {
     fn open_media_folder(&mut self) -> bool {
         self.opened += 1;
         self.media.as_ref().is_some_and(|m| m.1)
+    }
+    fn debug_server(&self) -> DebugServer {
+        self.debug
+    }
+    fn set_debug_server(&mut self, port: Option<u16>) -> bool {
+        if port == Some(self.busy_port) {
+            return false;
+        }
+        self.debug = port.map_or(DebugServer::Off, DebugServer::On);
+        true
     }
 }
 

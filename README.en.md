@@ -84,6 +84,10 @@ SD card.
 - The original 464 demonstration tape, "Welcome to Amsoft" (1984, included with the permission
   of Amstrad), is placed in `tapes/`: on a 464, `RUN"`, then F4 (PLAY).
 - Command-line options: `rusty-cpc --help`.
+- Debugging: `rusty-cpc 6128 --gdb 6128` opens a GDB protocol server on 127.0.0.1, to read and change the registers and
+  the memory, set breakpoints and single-step from another program.
+  It can also be opened at any time: F12 → System → Debugging
+  ([details](docs/cycle-en-v/04-conception/debogage.md), in French).
 
 ## Layers
 

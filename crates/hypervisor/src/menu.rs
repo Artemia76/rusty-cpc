@@ -14,7 +14,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use cpc_formats::dsk::BlankFormat;
-use platform_api::DirEntry;
+use platform_api::{DebugServer, DirEntry};
 
 /// Touches de navigation. CD-MNU-002.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +62,10 @@ pub enum Command {
     QuickSave,
     QuickLoad,
     SaveConfig,
+    /// Ouvre ou arrête le serveur GDB. CD-DBG-016.
+    DebugServer(bool),
+    /// Port du serveur GDB, changé aussitôt s'il est ouvert. CD-DBG-016.
+    DebugPort(u16),
     Quit,
     /// Redémarrer l'appareil (Pi). CD-API-006.
     Reboot,
@@ -120,6 +124,12 @@ pub struct Status<'a> {
     pub media_folder: Option<&'a str>,
     /// Dossiers de l'hôte proposés par le navigateur (libellé français, chemin VFS). CD-MNU-008.
     pub places: &'a [(&'static str, String)],
+    /// Serveur GDB ; page Débogage masquée s'il est indisponible (Pi). CD-MNU-009.
+    pub debug: DebugServer,
+    /// Port qu'il prend à l'ouverture.
+    pub debug_port: u16,
+    /// Un client y est connecté.
+    pub debug_client: bool,
 }
 
 impl<'a> Status<'a> {
@@ -141,6 +151,9 @@ impl<'a> Status<'a> {
             pads: [None, None],
             media_folder: None,
             places: &[],
+            debug: DebugServer::Unavailable,
+            debug_port: config.gdb_port,
+            debug_client: false,
         }
     }
 }
@@ -207,6 +220,8 @@ pub enum PageId {
     Help,
     /// ROMs d'extension (CD-MNU-005).
     Roms,
+    /// Serveur GDB (CD-MNU-009).
+    Debug,
 }
 
 /// Raccourcis affichés par la page d'aide (CD-HOT-003).
@@ -244,6 +259,8 @@ enum Page {
     Picker { target: Target, dir: String, entries: Vec<DirEntry> },
     /// Dialogue « nouvelle disquette / cassette ». CD-MNU-006.
     NewMedia { target: Target, dir: String, name: String, format: BlankFormat },
+    /// Saisie du port du serveur GDB. CD-MNU-009.
+    Port(String),
 }
 
 enum Act {
@@ -269,6 +286,9 @@ enum Act {
     Name,
     Format,
     Create,
+    /// Ouvre la saisie du port, puis la saisie elle-même. CD-MNU-009.
+    Port,
+    Digits,
     /// Action impossible : la note est affichée au pied.
     Note(&'static str),
     /// Ligne d'état, sans action.
@@ -401,6 +421,18 @@ fn name_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || " _.-".contains(c)
 }
 
+/// Chiffre tapé ; sur un clavier français, la rangée du haut les donne aussi sans Maj. CD-MNU-009.
+fn digit(c: char, layout: Layout) -> Option<char> {
+    let top = || "à&é\"'(-è_ç".chars().position(|k| k == c).and_then(|i| char::from_digit(i as u32, 10));
+    if c.is_ascii_digit() {
+        Some(c)
+    } else if layout == Layout::Fr {
+        top()
+    } else {
+        None
+    }
+}
+
 fn ext(t: Target) -> &'static str {
     if t == Target::Tape {
         ".cdt"
@@ -508,9 +540,9 @@ impl Menu {
         }
     }
 
-    /// Une saisie de nom a la main : les touches de l'hôte sont des caractères. CD-MNU-006.
+    /// Une saisie a la main : les touches de l'hôte sont des caractères. CD-MNU-006.
     pub fn wants_text(&self) -> bool {
-        matches!(self.stack.last(), Some((Page::NewMedia { .. }, 0)))
+        matches!(self.stack.last(), Some((Page::NewMedia { .. } | Page::Port(_), 0)))
     }
 
     fn items(&self, st: &Status) -> (String, String, Vec<Item>) {
@@ -799,8 +831,11 @@ impl Menu {
                         it(tx("Sauver la configuration"), "", Act::Cmd(Command::SaveConfig)),
                         info("", tx("(sauvee aussi a chaque changement)")),
                         sub(tx("Raccourcis"), "F1", PageId::Help),
-                        blank(),
                     ];
+                    if st.debug != DebugServer::Unavailable {
+                        v.push(sub(tx("Debogage"), on_off(ui, st.debug != DebugServer::Off), PageId::Debug));
+                    }
+                    v.push(blank());
                     // CD-API-006
                     if st.power_menu {
                         v.push(it(tx("Eteindre"), "", Act::Cmd(Command::Quit)).hint("Entree : eteindre l'appareil"));
@@ -832,6 +867,33 @@ impl Menu {
                 );
                 v.push(retour(ui));
                 (tx("ROMs d'extension").into(), format!("CPC {}", model_name(c.model)), v)
+            }
+            // CD-MNU-009
+            Page::Fixed(PageId::Debug) => {
+                let (on, address) = match st.debug {
+                    DebugServer::On(port) => (true, format!("127.0.0.1:{port}")),
+                    _ => (false, tx("arrete").into()),
+                };
+                let v = vec![
+                    choice(tx("Serveur GDB"), on_off(ui, on), Act::Cmd(Command::DebugServer(!on))),
+                    info("", tx("(eteint a chaque demarrage)")),
+                    it(format!("{}...", tx("Port")), format!("{}", st.debug_port), Act::Port).hint("Entree : changer le port"),
+                    blank(),
+                    info(tx("Adresse"), address),
+                    info(tx("Client"), tx(if st.debug_client { "connecte" } else { "(aucun)" })),
+                    blank(),
+                    retour(ui),
+                ];
+                (tx("Debogage").into(), String::new(), v)
+            }
+            Page::Port(text) => {
+                let input = Item {
+                    line: line(tx("Port"), format!("[{text}]"), false, Style::Input),
+                    act: Act::Digits,
+                    hint: "Taper le numero     Entree : valider",
+                };
+                let v = vec![input, blank(), it(tx("Annuler"), "", Act::Back).hint("Entree : annuler")];
+                (tx("Port du serveur GDB").into(), String::new(), v)
             }
             Page::Fixed(PageId::Help) => {
                 let mut v: Vec<Item> = HELP.iter().filter(|l| !(st.fullscreen_only && l.starts_with("F2 "))).map(|&l| info(tx(l), "")).collect();
@@ -1060,6 +1122,35 @@ impl Menu {
             }
             return None;
         }
+        if let (Act::Digits, Some((Page::Port(text), _))) = (act, self.stack.last_mut()) {
+            match nav {
+                Nav::Char(c) => {
+                    if let Some(d) = digit(c, st.layout).filter(|_| text.len() < 5) {
+                        text.push(d);
+                    }
+                }
+                Nav::Erase => {
+                    text.pop();
+                }
+                Nav::Enter | Nav::Right => match text.parse::<u16>() {
+                    Ok(port) if port != 0 => {
+                        self.stack.pop();
+                        return Some(Command::DebugPort(port));
+                    }
+                    _ => {
+                        self.note = Some(tr(st.ui, "Port : de 1 a 65535").into());
+                        return None;
+                    }
+                },
+                Nav::Back | Nav::Left => {
+                    self.note = None;
+                    return self.back();
+                }
+                _ => {}
+            }
+            self.note = None;
+            return None;
+        }
         if let Nav::Char(_) = nav {
             return None;
         }
@@ -1069,6 +1160,7 @@ impl Menu {
             match act {
                 Act::Choice(f) => return Some(Command::Config(Box::new(cycle(st.config, *f, fwd)))),
                 Act::Deck => return self.deck(st, fwd),
+                Act::Cmd(c @ Command::DebugServer(_)) => return Some(c.clone()),
                 Act::Protect(d) => {
                     let inserted = if *d == 0 { &st.config.disk_a } else { &st.config.disk_b };
                     if inserted.is_none() {
@@ -1111,6 +1203,7 @@ impl Menu {
                 self.stack.push((Page::NewMedia { target: *t, dir, name, format: BlankFormat::Data }, 0));
             }
             Act::Create => return self.create(vfs, st.ui),
+            Act::Port => self.stack.push((Page::Port(format!("{}", st.debug_port)), 0)),
             Act::Clear => {
                 if let Some((Page::Picker { target, .. }, _)) = self.stack.last() {
                     let t = *target;
@@ -1160,7 +1253,7 @@ impl Menu {
                     });
                 }
             }
-            Act::Choice(_) | Act::Deck | Act::Protect(_) | Act::Format | Act::Name | Act::Info => {}
+            Act::Choice(_) | Act::Deck | Act::Protect(_) | Act::Format | Act::Name | Act::Digits | Act::Info => {}
         }
         None
     }
@@ -1320,6 +1413,53 @@ mod tests {
         m.open(PageId::System);
         assert!(labels(&m, &cfg).iter().any(|n| n == "Quitter"));
         assert!(!labels(&m, &cfg).iter().any(|n| n == "Eteindre"));
+    }
+
+    /// Vérifie : CD-MNU-009
+    #[test]
+    fn debug_page() {
+        let cfg = Config::default();
+        let mut fs = fss();
+        let mut m = Menu::new();
+        // sans serveur possible (Pi) : rien dans le menu Système
+        m.open(PageId::System);
+        assert!(!labels(&m, &cfg).iter().any(|n| n == "Debogage"));
+        let off = Status { debug: DebugServer::Off, ..Status::new(&cfg) };
+        assert_eq!(press_st(&mut m, &off, &mut fs, &[Down, Down, Down, Enter]), None);
+        assert_eq!(m.page(), Some(PageId::Debug));
+        let v = m.view(&off);
+        assert_eq!((value(&v, "Serveur GDB"), value(&v, "Port...")), ("< non >".into(), "6128".into()));
+        assert_eq!((value(&v, "Adresse"), value(&v, "Client")), ("arrete".into(), "(aucun)".into()));
+        // Entrée, gauche et droite ouvrent ou arrêtent
+        for k in [Enter, Left, Right] {
+            assert_eq!(press_st(&mut m, &off, &mut fs, &[k]), Some(Command::DebugServer(true)));
+        }
+        let on = Status { debug: DebugServer::On(7000), debug_client: true, ..Status::new(&cfg) };
+        let v = m.view(&on);
+        assert_eq!((value(&v, "Adresse"), value(&v, "Client")), ("127.0.0.1:7000".into(), "connecte".into()));
+        assert_eq!(press_st(&mut m, &on, &mut fs, &[Left]), Some(Command::DebugServer(false)));
+
+        // port : chiffres seulement, cinq au plus, de 1 à 65535
+        press_st(&mut m, &off, &mut fs, &[Down, Enter]);
+        assert!(m.wants_text());
+        assert_eq!(value(&m.view(&off), "Port"), "[6128_]");
+        press_st(&mut m, &off, &mut fs, &[Erase; 5]);
+        assert_eq!(press_st(&mut m, &off, &mut fs, &[Enter]), None);
+        assert!(m.view(&off).message, "vide : refusé");
+        press_st(&mut m, &off, &mut fs, &[Nav::Char('x'), Nav::Char('&'), Nav::Char('7')]);
+        press_st(&mut m, &off, &mut fs, &[Nav::Char('0'); 5]);
+        assert_eq!(value(&m.view(&off), "Port"), "[70000_]");
+        assert_eq!(press_st(&mut m, &off, &mut fs, &[Enter]), None);
+        assert!(m.view(&off).message, "trop grand : refusé");
+        assert_eq!(press_st(&mut m, &off, &mut fs, &[Erase, Enter]), Some(Command::DebugPort(7000)));
+        assert_eq!(m.page(), Some(PageId::Debug));
+        // clavier français : rangée du haut sans Maj
+        let fr = Status { layout: Layout::Fr, debug: DebugServer::Off, ..Status::new(&cfg) };
+        press_st(&mut m, &fr, &mut fs, &[Enter, Erase, Erase, Erase, Erase, Nav::Char('&'), Nav::Char('é')]);
+        assert_eq!(press_st(&mut m, &fr, &mut fs, &[Nav::Char('à'), Enter]), Some(Command::DebugPort(120)));
+        // abandon
+        assert_eq!(press_st(&mut m, &off, &mut fs, &[Enter, Back]), None);
+        assert_eq!(m.page(), Some(PageId::Debug));
     }
 
     /// Vérifie : CD-PAD-005
@@ -1549,10 +1689,12 @@ mod tests {
             PageId::System,
             PageId::Help,
             PageId::Roms,
+            PageId::Debug,
         ];
         for ui in [Ui::Fr, Ui::En, Ui::Es] {
             for power_menu in [false, true] {
-                let st = Status { ui, power_menu, ..Status::new(&cfg) };
+                let debug = if power_menu { DebugServer::Unavailable } else { DebugServer::On(6128) };
+                let st = Status { ui, power_menu, debug, ..Status::new(&cfg) };
                 for page in pages {
                     let mut m = Menu::new();
                     m.open(page);

@@ -4,6 +4,7 @@ extern crate alloc;
 
 pub mod asic;
 pub mod crtc;
+pub mod debug;
 pub mod fdc;
 pub mod gate_array;
 pub mod keys;

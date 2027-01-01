@@ -857,10 +857,21 @@ fn int_027_open_media_folder() {
 /// et les événements sans date, dès le début.
 #[test]
 fn int_025_dated_keys() {
+    dated_keys(false);
+}
+
+/// Vérifie : CD-DBG-010 — de même avec un client de débogage connecté.
+#[test]
+fn dated_keys_with_debugger() {
+    dated_keys(true);
+}
+
+fn dated_keys(debugger: bool) {
     use platform_api::{Clock, InputEvent::{KeyDown, KeyUp}};
     const FRAME: u64 = 19_968;
     let (mut p, _) = platform();
     let mut s = Session::new(&mut p, Config::default()).unwrap();
+    s.debugger = debugger.then(Default::default);
     let mut t = 1_000_000;
     let mut frame = |s: &mut Session, p: &mut FakePlatform| {
         t += FRAME;

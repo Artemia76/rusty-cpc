@@ -49,6 +49,8 @@ pub const HOST_TEXTS: &[(&str, &str, &str)] = &[
     ("{} : valeur manquante", "{}: missing value", "{}: falta el valor"),
     ("{} : nombre attendu", "{}: number expected", "{}: se espera un numero"),
     ("dossier de données de l'utilisateur introuvable", "user data folder not found", "carpeta de datos del usuario no encontrada"),
+    ("port {} : {}", "port {}: {}", "puerto {}: {}"),
+    ("serveur GDB : {}", "GDB server: {}", "servidor GDB: {}"),
     ("ROMs : {}", "ROMs: {}", "ROMs: {}"),
     ("Cartouches : {}", "Cartridges: {}", "Cartuchos: {}"),
     ("clavier du système : {}", "system keyboard: {}", "teclado del sistema: {}"),

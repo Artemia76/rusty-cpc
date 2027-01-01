@@ -8,6 +8,7 @@
 mod pads;
 mod paths;
 
+use host_common::gdb::GdbServer;
 use host_common::pacer::Pacer;
 use host_common::i18n::{early_ui, media_arg, readme_roms, tr, trf, Ui};
 use host_common::{art, fs, open};
@@ -23,7 +24,7 @@ use hypervisor::i18n::Explain;
 use hypervisor::menu::Command;
 use hypervisor::session::{Action, Session};
 use hypervisor::vfs::{Kind, Vfs};
-use platform_api::{Audio, Clock, FileSystem, Input, InputEvent, Platform, Video};
+use platform_api::{Audio, Clock, DebugServer, FileSystem, Input, InputEvent, Platform, Video};
 use sdl2::audio::{AudioQueue, AudioSpecDesired};
 use sdl2::event::Event;
 use sdl2::pixels::PixelFormatEnum;
@@ -44,6 +45,8 @@ struct Options {
     save_sna: Option<PathBuf>,
     cart: Option<PathBuf>,
     rom: Option<PathBuf>,
+    /// Port du serveur GDB (CD-DBG-020).
+    gdb: Option<u16>,
     /// Média sans option (CD-DSK-017).
     file: Option<PathBuf>,
 }
@@ -64,6 +67,7 @@ usage : rusty-cpc [MODÈLE] [OPTIONS] [FICHIER]
   --frames N          quitte après N trames (tests)
   --dump F.ppm        image finale en PPM (tests)
   --type TEXTE        tape le texte après le démarrage (\\n : Entrée)
+  --gdb PORT          débogage : serveur GDB sur 127.0.0.1:PORT
   -h, --help          cette aide
 
 Les options (sauf FICHIER) ne modifient pas la configuration enregistrée.
@@ -85,6 +89,7 @@ usage: rusty-cpc [MODEL] [OPTIONS] [FILE]
   --frames N          quit after N frames (tests)
   --dump F.ppm        final picture as PPM (tests)
   --type TEXT         type the text after startup (\\n: Return)
+  --gdb PORT          debugging: GDB server on 127.0.0.1:PORT
   -h, --help          this help
 
 The options (except FILE) do not change the saved settings.
@@ -106,6 +111,7 @@ uso: rusty-cpc [MODELO] [OPCIONES] [ARCHIVO]
   --frames N          sale tras N imágenes (pruebas)
   --dump F.ppm        imagen final en PPM (pruebas)
   --type TEXTO        teclea el texto tras el arranque (\\n: Intro)
+  --gdb PORT          depuración: servidor GDB en 127.0.0.1:PORT
   -h, --help          esta ayuda
 
 Las opciones (salvo ARCHIVO) no modifican la configuración guardada.
@@ -134,6 +140,7 @@ fn parse_args(args: &[String], ui: Ui) -> Result<Options, String> {
         save_sna: None,
         cart: None,
         rom: None,
+        gdb: None,
         file: None,
     };
     let mut it = args.iter().cloned();
@@ -150,6 +157,10 @@ fn parse_args(args: &[String], ui: Ui) -> Result<Options, String> {
             "--media" => o.media = Some(it.next().ok_or_else(|| missing("--media DIR"))?.into()),
             "--frames" => {
                 o.frames = Some(it.next().and_then(|v| v.parse().ok()).ok_or_else(|| missing("--frames N"))?)
+            }
+            "--gdb" => {
+                let v = it.next().ok_or_else(|| missing("--gdb PORT"))?;
+                o.gdb = Some(v.parse().ok().filter(|&p| p != 0).ok_or_else(|| trf(ui, "{} : nombre attendu", &["--gdb PORT"]))?)
             }
             "--dump" => o.dump = Some(it.next().ok_or_else(|| missing("--dump F.ppm"))?.into()),
             "--type" => o.type_text = Some(it.next().ok_or_else(|| missing("--type TEXTE"))?.replace("\\n", "\n")),
@@ -215,6 +226,9 @@ impl Audio for DesktopAudio {
         self.queue.size() as usize / 4
     }
 }
+
+/// Attente servie au client GDB d'une traite : précision de la date des touches. CD-DBG-022.
+const GDB_SLICE: Duration = Duration::from_millis(2);
 
 struct DesktopInput {
     /// événements et leur heure d'arrivée (CD-DSK-023)
@@ -296,6 +310,8 @@ struct Desktop {
     docs: PathBuf,
     docs_shown: String,
     places: Vec<(&'static str, String)>,
+    /// Serveur GDB ouvert par `--gdb` ou par le menu. CD-DBG-016, CD-DBG-020.
+    gdb: Option<GdbServer>,
 }
 
 impl Platform for Desktop {
@@ -329,6 +345,26 @@ impl Platform for Desktop {
     }
     fn places(&self) -> Vec<(&'static str, String)> {
         self.places.clone()
+    }
+    fn debug_server(&self) -> DebugServer {
+        self.gdb.as_ref().map_or(DebugServer::Off, |g| DebugServer::On(g.addr().port()))
+    }
+    fn set_debug_server(&mut self, port: Option<u16>) -> bool {
+        let Some(port) = port else {
+            self.gdb = None;
+            return true;
+        };
+        if self.debug_server() == DebugServer::On(port) {
+            return true;
+        }
+        match GdbServer::bind(port) {
+            Ok(g) => self.gdb = Some(g),
+            Err(e) => {
+                eprintln!("port {port} : {e}");
+                return false;
+            }
+        }
+        true
     }
 }
 
@@ -432,6 +468,7 @@ fn run(args: &[String], ui: Ui) -> Result<(), String> {
         docs: places.docs.clone(),
         docs_shown: paths::shown(paths::Os::current(), &places.docs, dirs::home_dir().as_deref()),
         places: paths::places(paths::Os::current(), dirs::home_dir(), dirs::download_dir(), &|d| d.is_dir()),
+        gdb: None,
     };
 
     // CD-DSK-012 : la ligne de commande remplace la configuration enregistrée
@@ -497,6 +534,14 @@ fn run(args: &[String], ui: Ui) -> Result<(), String> {
         if let Some(m) = s.message() {
             return Err(m.into());
         }
+    }
+
+    // CD-DBG-020
+    if let Some(port) = opt.gdb {
+        let g = GdbServer::bind(port).map_err(|e| trf(ui, "port {} : {}", &[&port.to_string(), &e.to_string()]))?;
+        eprintln!("{}", trf(ui, "serveur GDB : {}", &[&g.addr().to_string()]));
+        p.gdb = Some(g);
+        s.debug_port = port;
     }
 
     // CD-DSK-002
@@ -622,9 +667,18 @@ fn run(args: &[String], ui: Ui) -> Result<(), String> {
             break;
         }
         // CD-DSK-004 : cadence de 50 Hz à l'horloge de l'hôte ; son en manque : rattrapage
-        if !headless {
-            let wait = pacer.next(Instant::now(), s.audio_low(&mut p));
-            let end = Instant::now() + wait;
+        let wait = if headless { Duration::ZERO } else { pacer.next(Instant::now(), s.audio_low(&mut p)) };
+        let end = Instant::now() + wait;
+        if let Some(g) = p.gdb.as_mut() {
+            // CD-DBG-022 : l'attente sert à répondre au client, coupée pour dater les événements
+            loop {
+                g.serve(&mut s, end.min(Instant::now() + GDB_SLICE));
+                arrived.extend(events.poll_iter().map(|e| (e, p.clock.micros())));
+                if Instant::now() >= end {
+                    break;
+                }
+            }
+        } else if !headless {
             // CD-DSK-023 : l'attente se fait sur la file de SDL, chaque événement est daté à son
             // arrivée ; la dernière milliseconde, trop courte pour SDL, est dormie
             loop {
@@ -642,7 +696,7 @@ fn run(args: &[String], ui: Ui) -> Result<(), String> {
     }
 
     if let Some(path) = &opt.dump {
-        write_ppm(path, &s.machine.hw.fb).map_err(|e| format!("{} : {e}", path.display()))?;
+        write_ppm(path, &s.picture()).map_err(|e| format!("{} : {e}", path.display()))?;
         println!("{}", trf(s.ui(), "image enregistrée : {}", &[&path.display().to_string()]));
     }
     if let Some(path) = &opt.save_sna {

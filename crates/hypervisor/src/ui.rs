@@ -244,6 +244,57 @@ pub fn draw_banner(fb: &mut [u32], font: Font, text: &str) {
     draw_char(fb, font, 2 + n, 1, b' ', YELLOW, BLUE);
 }
 
+/// Pictogramme de l'état du débogage. CD-DBG-015.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DebugIcon {
+    Play,
+    Pause,
+    End,
+}
+
+/// Côté de la pastille, en points de l'écran (un point de l'image fait 2 lignes de haut).
+const ICON: usize = 48;
+/// Coin haut gauche de la pastille dans l'image.
+const ICON_X: usize = FB_W - ICON - 16;
+const ICON_Y: usize = 8;
+
+/// Dessine le pictogramme ; `tick` compte les images présentées et fait avancer l'animation.
+pub fn draw_debug_icon(fb: &mut [u32], icon: DebugIcon, tick: u32) {
+    // éclat de 0 à 100 : clignotement franc pour la pause, pulsation douce pour les autres
+    let wave = |period: u32, low: u32| {
+        let half = period / 2;
+        let t = tick % period;
+        low + (100 - low) * half.abs_diff(t) / half
+    };
+    let (color, light) = match icon {
+        DebugIcon::Play => (0x30_E0_50, wave(50, 45)),
+        DebugIcon::Pause => (0xFF_B0_20, if tick % 50 < 35 { 100 } else { 30 }),
+        DebugIcon::End => (0xFF_20_20, wave(100, 60)),
+    };
+    let scale = |c: u32, pct: u32| {
+        let ch = |s: u32| (((c >> s) & 0xFF) * pct / 100) << s;
+        ch(16) | ch(8) | ch(0)
+    };
+    for y in 0..ICON / 2 {
+        for x in 0..ICON {
+            let (px, py) = (x as i32, 2 * y as i32);
+            let last = ICON as i32 - 1;
+            // coins arrondis (rayon 8)
+            let (cx, cy) = ((8 - px).max(px - (last - 8)).max(0), (8 - py).max(py - (last - 8)).max(0));
+            if cx * cx + cy * cy > 64 {
+                continue;
+            }
+            let inside = match icon {
+                DebugIcon::Play => (15..=37).contains(&px) && (py - 23).abs() * 22 <= (37 - px) * 13,
+                DebugIcon::Pause => (11..=36).contains(&py) && ((13..=20).contains(&px) || (27..=34).contains(&px)),
+                DebugIcon::End => (12..=35).contains(&px) && (11..=36).contains(&py),
+            };
+            let p = &mut fb[(ICON_Y + y) * FB_W + ICON_X + x];
+            *p = if inside { scale(color, light) } else { scale(*p, 30) };
+        }
+    }
+}
+
 fn green(p: u32) -> u32 {
     let (r, g, b) = ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
     let l = (r * 30 + g * 59 + b * 11) / 100;

@@ -163,6 +163,13 @@ impl Z80 {
         self.nmi_pending = true;
     }
 
+    /// Le prochain `step` acceptera une NMI ou une interruption au lieu d'exécuter l'instruction
+    /// en PC. CD-DBG-002.
+    #[inline]
+    pub fn accepts_interrupt(&self) -> bool {
+        self.nmi_pending || (self.int_line && self.iff1 && !self.ei_delay)
+    }
+
     // ---- paires de registres ----
     #[inline]
     pub fn bc(&self) -> u16 {

@@ -10,6 +10,8 @@ suivants, chacun sous sa propre licence.
 | dirs, dirs-sys | MIT ou Apache-2.0 | Dossiers de l'utilisateur |
 | option-ext | MPL-2.0 | Dépendance de dirs |
 | png, fdeflate, flate2, crc32fast, miniz_oxide, adler2, simd-adler32 | MIT ou Apache-2.0 (miniz_oxide : aussi zlib ; simd-adler32 : MIT) | Images PNG, compression |
+| gdbstub, num-traits, log, pastey | MIT ou Apache-2.0 | Protocole GDB (`--gdb`) |
+| managed | 0BSD | Dépendance de gdbstub |
 | bitflags, cfg-if, lazy_static, libc | MIT ou Apache-2.0 | Utilitaires |
 
 ## zlib (SDL 2)

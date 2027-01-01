@@ -135,6 +135,17 @@ pub trait Net {
     fn poll(&mut self) {}
 }
 
+/// Serveur de débogage de la plate-forme. CD-API-013.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DebugServer {
+    /// La plate-forme n'en propose pas (Pi).
+    #[default]
+    Unavailable,
+    Off,
+    /// À l'écoute sur ce port, sur l'hôte seulement.
+    On(u16),
+}
+
 /// Ensemble des services fournis par une plate-forme.
 pub trait Platform {
     type V: Video;
@@ -175,5 +186,14 @@ pub trait Platform {
     /// `file:`). Le libellé est traduit par le menu. CD-API-011.
     fn places(&self) -> Vec<(&'static str, String)> {
         Vec::new()
+    }
+    /// État du serveur de débogage. CD-API-013.
+    fn debug_server(&self) -> DebugServer {
+        DebugServer::Unavailable
+    }
+    /// Ouvre le serveur sur ce port (en remplaçant celui qui écoute ailleurs) ou l'arrête (`None`).
+    /// Faux si le port n'a pas pu être ouvert : rien n'a changé. CD-API-013.
+    fn set_debug_server(&mut self, _port: Option<u16>) -> bool {
+        false
     }
 }

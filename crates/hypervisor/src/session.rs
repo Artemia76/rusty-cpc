@@ -9,12 +9,13 @@ use crate::menu::{Command, DriveStatus, Menu, Nav, PageId, Status, TapeStatus};
 use crate::config::KbMode;
 use crate::png;
 use crate::roms;
-use crate::ui::{dim, draw_banner, draw_menu, output, Font};
+use crate::ui::{dim, draw_banner, draw_debug_icon, draw_menu, output, DebugIcon, Font};
 use crate::vfs::{file_name, join, next_side, parent, Kind, Vfs, ROOT};
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use cpc_core::debug::Debugger;
 use cpc_core::machine::{Machine, Roms, FRAME_LIMIT};
 use cpc_core::memory::rom16;
 use cpc_core::tape::Tape;
@@ -24,7 +25,7 @@ use cpc_formats::rom::strip_amsdos_header;
 use cpc_formats::sna::SnaState;
 use cpc_formats::tzx;
 use cpc_formats::zip::crc32;
-use platform_api::{Audio, Clock, FsError, Input, InputEvent, Platform, Video, PAD_MENU};
+use platform_api::{Audio, Clock, DebugServer, FsError, Input, InputEvent, Platform, Video, PAD_MENU};
 
 /// Résultat d'une trame. CD-SES-006.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +145,18 @@ fn plug_multiface(vfs: &mut Vfs, m: &mut Machine, path: &str, ui: Ui) -> Result<
     }
 }
 
+/// Activité du client du débogueur. CD-DBG-015.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DebugActivity {
+    /// Il débogue (état de départ).
+    #[default]
+    On,
+    /// Il observe seulement.
+    Off,
+    /// Le programme qu'il déboguait est terminé.
+    End,
+}
+
 pub struct Session {
     pub machine: Machine,
     pub config: Config,
@@ -179,6 +192,15 @@ pub struct Session {
     turbo: bool,
     /// Rééchantillonnage du son. CD-SES-009.
     resampler: Resampler,
+    /// Présent tant qu'un client de débogage est connecté. CD-DBG-010.
+    pub debugger: Option<Debugger>,
+    /// Ce que fait le client du débogueur, annoncé par lui. CD-DBG-015.
+    pub debug_activity: DebugActivity,
+    /// Port du serveur GDB pour cette session : celui de la configuration, ou de la ligne de
+    /// commande, qui n'est pas enregistré. CD-DBG-016.
+    pub debug_port: u16,
+    /// Images présentées, pour animer le pictogramme. CD-DBG-015.
+    debug_tick: u32,
     /// Heure de l'hôte au début de la trame précédente. CD-SES-014.
     last_frame: u64,
 }
@@ -315,8 +337,13 @@ impl Session {
             next_snap: None,
             turbo: false,
             resampler: Resampler::default(),
+            debugger: None,
+            debug_activity: DebugActivity::On,
+            debug_port: 0,
+            debug_tick: 0,
             last_frame: 0,
         };
+        s.debug_port = s.config.gdb_port;
         s.saved = s.config.clone();
         s.built = s.config.clone();
         p.video().set_display(s.config.scale, s.config.fullscreen);
@@ -338,6 +365,31 @@ impl Session {
         self.message.as_deref()
     }
 
+    /// Arrêtée par le débogueur. CD-DBG-010.
+    fn debug_stopped(&self) -> bool {
+        self.debugger.as_ref().is_some_and(|d| d.stopped().is_some())
+    }
+
+    /// Image de la machine, entière même arrêtée au milieu d'une trame. CD-DBG-007.
+    pub fn picture(&self) -> Vec<u32> {
+        if self.debug_stopped() {
+            self.machine.hw.still_image()
+        } else {
+            self.machine.hw.fb.clone()
+        }
+    }
+
+    /// Pictogramme à montrer. CD-DBG-015.
+    fn debug_icon(&self) -> Option<DebugIcon> {
+        let stopped = self.debugger.as_ref()?.stopped().is_some();
+        match (stopped, self.debug_activity) {
+            (true, DebugActivity::End) => Some(DebugIcon::End),
+            (true, _) => Some(DebugIcon::Pause),
+            (false, DebugActivity::On) => Some(DebugIcon::Play),
+            (false, _) => None,
+        }
+    }
+
     /// Page du menu affichée (None pour le navigateur de fichiers).
     pub fn menu_page(&self) -> Option<PageId> {
         self.menu.page()
@@ -348,7 +400,7 @@ impl Session {
         if !self.paused {
             self.paused = true;
             self.turbo = false;
-            self.frozen = self.machine.hw.fb.clone();
+            self.frozen = self.picture();
             self.keyboard.release_all();
             self.menu.reset();
         }
@@ -641,7 +693,7 @@ impl Session {
                 match s {
                     Ok(s) => {
                         self.machine.restore(&s);
-                        self.frozen = self.machine.hw.fb.clone();
+                        self.frozen = self.picture();
                         self.resume();
                     }
                     Err(e) => self.fail(format!("{} : {e}", file_name(&path))),
@@ -679,6 +731,17 @@ impl Session {
                 let ok = p.open_media_folder();
                 self.message = Some(tr(self.ui, if ok { "dossier des medias ouvert" } else { "impossible d'ouvrir le dossier" }).into());
             }
+            // CD-DBG-016
+            Command::DebugServer(on) => {
+                self.set_debug_server(p, on.then_some(self.debug_port));
+            }
+            Command::DebugPort(port) => {
+                let open = matches!(p.debug_server(), DebugServer::On(_));
+                if !open || self.set_debug_server(p, Some(port)) {
+                    self.debug_port = port;
+                    self.config.gdb_port = port;
+                }
+            }
             Command::Quit => {
                 self.shutdown(p);
                 return Action::Quit;
@@ -689,6 +752,19 @@ impl Session {
             }
         }
         Action::Continue
+    }
+
+    /// Ouvre, déplace ou arrête le serveur GDB ; son client éventuel est déconnecté et la machine
+    /// libérée. Faux, avec un message, si le port est refusé : rien n'a changé. CD-DBG-016.
+    fn set_debug_server<P: Platform>(&mut self, p: &mut P, port: Option<u16>) -> bool {
+        let before = p.debug_server();
+        let ok = p.set_debug_server(port);
+        if !ok {
+            self.message = Some(trf(self.ui, "port {} indisponible", &[&format!("{}", port.unwrap_or(0))]));
+        } else if p.debug_server() != before {
+            self.debugger = None;
+        }
+        ok
     }
 
     /// État de la platine cassette pour le menu.
@@ -765,10 +841,10 @@ impl Session {
 
     /// Capture de l'image affichée en PNG. CD-HOT-005.
     fn screenshot<P: Platform>(&mut self, p: &mut P) {
-        let src = if self.paused && self.frozen.len() == self.machine.hw.fb.len() { &self.frozen } else { &self.machine.hw.fb };
+        let src = if self.paused && self.frozen.len() == self.machine.hw.fb.len() { self.frozen.clone() } else { self.picture() };
         let (w, h) = (cpc_core::machine::FB_W, 2 * cpc_core::machine::FB_H);
         let mut img = alloc::vec![0u32; w * h];
-        output(src, &mut img, (w, h), self.config.monitor, self.config.scanlines);
+        output(&src, &mut img, (w, h), self.config.monitor, self.config.scanlines);
         let mut vfs = Vfs { fss: p.filesystems() };
         let dir = screenshot_dir();
         let names: Vec<String> = vfs.list(&dir).unwrap_or_default().into_iter().map(|e| e.name).collect();
@@ -898,6 +974,8 @@ impl Session {
                 0x2C if !text => Some(Nav::Enter),
                 0x29 => Some(Nav::Back),
                 HID_BACKSPACE => Some(Nav::Erase),
+                // pavé numérique : 1 à 9 puis 0. CD-MNU-002
+                0x59..=0x62 if text => char::from_digit((hid as u32 - 0x58) % 10, 10).map(Nav::Char),
                 _ if text => host_char(self.keyboard.layout, hid, self.shift != 0, self.altgr).map(Nav::Char),
                 _ => None,
             },
@@ -915,6 +993,7 @@ impl Session {
     }
 
     /// Une trame du CPC, coupée aux instants où la matrice du clavier change. CD-SES-014.
+    /// Un arrêt du débogueur la termine aussitôt. CD-DBG-010.
     fn run_frame(&mut self) {
         let (t0, k0) = (self.machine.hw.us, self.keyboard.now);
         self.machine.start_frame();
@@ -926,7 +1005,10 @@ impl Session {
                 }
             }
             let next = self.keyboard.next_change().map_or(FRAME_LIMIT, |t| (t - k0).min(FRAME_LIMIT));
-            let done = self.machine.run_until(t0 + next);
+            let done = match self.debugger.as_mut() {
+                Some(d) => self.machine.run_until_debug(t0 + next, d),
+                None => self.machine.run_until(t0 + next),
+            };
             let len = self.machine.hw.us - t0;
             self.keyboard.now = k0 + len;
             if done || len >= FRAME_LIMIT {
@@ -1020,6 +1102,9 @@ impl Session {
                         pads: [names[0].as_deref(), names[1].as_deref()],
                         media_folder: media_folder.as_deref(),
                         places: &places,
+                        debug: p.debug_server(),
+                        debug_port: self.debug_port,
+                        debug_client: self.debugger.is_some(),
                     };
                     let cmd = self.menu.handle(nav, &st, &mut Vfs { fss: p.filesystems() });
                     if let Some(cmd) = cmd {
@@ -1078,12 +1163,24 @@ impl Session {
                 pads: [names[0].as_deref(), names[1].as_deref()],
                 media_folder: media_folder.as_deref(),
                 places: &places,
+                debug: p.debug_server(),
+                debug_port: self.debug_port,
+                debug_client: self.debugger.is_some(),
             };
             let view = self.menu.view(&st);
             let font = Font::from_os_rom(self.machine.hw.mem.os_rom());
             draw_menu(&mut img, font, &view);
             self.show(p, &img);
+        } else if self.debug_stopped() {
+            // CD-DBG-010 : rien n'est émulé
+            let mut img = self.picture();
+            if let Some(icon) = self.debug_icon() {
+                draw_debug_icon(&mut img, icon, self.debug_tick);
+            }
+            self.show(p, &img);
         } else {
+            // état au début de la trame : un arrêt passé aussitôt par le client ne se voit pas
+            let icon = self.debug_icon();
             // CD-HOT-010 : plusieurs trames, son coupé, pendant l'accélération
             let n = if self.turbo { TURBO_FRAMES } else { 1 };
             for _ in 0..n {
@@ -1093,20 +1190,31 @@ impl Session {
                 } else {
                     self.push_audio(p);
                 }
+                if self.debug_stopped() {
+                    break;
+                }
             }
             if self.turbo {
                 self.banner = Some((trf(self.ui, ">> Acceleration x{}  (F9)", &[&format!("{TURBO_FRAMES}")]), 1));
             }
-            match self.banner.take() {
-                Some((text, left)) => {
+            match (self.banner.take(), icon) {
+                (None, Some(icon)) => {
+                    let mut img = self.machine.hw.fb.clone();
+                    draw_debug_icon(&mut img, icon, self.debug_tick);
+                    self.show(p, &img);
+                }
+                (Some((text, left)), icon) => {
                     let mut img = self.machine.hw.fb.clone();
                     draw_banner(&mut img, Font::from_os_rom(self.machine.hw.mem.os_rom()), &text);
+                    if let Some(icon) = icon {
+                        draw_debug_icon(&mut img, icon, self.debug_tick);
+                    }
                     self.show(p, &img);
                     if left > 1 {
                         self.banner = Some((text, left - 1));
                     }
                 }
-                None => {
+                (None, None) => {
                     let fb = core::mem::take(&mut self.machine.hw.fb);
                     self.show(p, &fb);
                     self.machine.hw.fb = fb;
@@ -1114,6 +1222,7 @@ impl Session {
             }
         }
         p.video().present();
+        self.debug_tick = self.debug_tick.wrapping_add(1);
         self.autosave(p);
         Action::Continue
     }
@@ -1125,7 +1234,7 @@ impl Session {
 
     /// Le son manque : l'hôte doit émuler la trame suivante sans attendre. CD-SES-009.
     pub fn audio_low<P: Platform>(&self, p: &mut P) -> bool {
-        !self.paused && !self.turbo && p.audio().queued() < self.rate as usize * AUDIO_TARGET_MS / 2000
+        !self.paused && !self.turbo && !self.debug_stopped() && p.audio().queued() < self.rate as usize * AUDIO_TARGET_MS / 2000
     }
 
     /// Son de la trame : réserve de 60 ms tenue par un léger rééchantillonnage (±0,5 %),

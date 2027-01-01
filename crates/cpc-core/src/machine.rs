@@ -95,6 +95,7 @@ const NO_PEN: u8 = 0xFF;
 pub const GA_COUNT_ADVANCE_US: u64 = 2;
 
 /// Tout le matériel sauf le CPU : implémente le bus du Z80.
+#[derive(Clone)]
 pub struct Hardware {
     pub mem: Memory,
     pub ga: GateArray,
@@ -201,6 +202,17 @@ impl Hardware {
     /// du prochain caractère rendu.
     pub fn beam(&self) -> (u32, u32) {
         (self.hpos, self.vpos)
+    }
+
+    /// Image entière de la machine arrêtée au milieu d'un balayage, sans la faire avancer. CD-DBG-007.
+    pub fn still_image(&self) -> Vec<u32> {
+        let mut hw = self.clone();
+        // fin de la trame en cours, puis une trame complète ; sans synchro du tout, on s'arrête quand même
+        let (end, limit) = (hw.frames + 2, hw.us + 3 * 20_480);
+        while hw.frames < end && hw.us < limit {
+            hw.tick_us();
+        }
+        hw.fb
     }
 
     fn end_frame(&mut self) {

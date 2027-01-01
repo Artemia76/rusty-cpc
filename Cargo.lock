@@ -32,6 +32,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "autocfg"
+version = "1.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
+
+[[package]]
 name = "bitflags"
 version = "1.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -108,14 +114,14 @@ dependencies = [
 
 [[package]]
 name = "cpc-core"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "cpc-formats",
 ]
 
 [[package]]
 name = "cpc-formats"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "miniz_oxide 0.8.9",
 ]
@@ -258,6 +264,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6d5a32815ae3f33302d95fdcb2ce17862f8c65363dcfd29360480ba1001fc9c"
 
 [[package]]
+name = "gdbstub"
+version = "0.7.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5bafc7e33650ab9f05dcc16325f05d56b8d10393114e31a19a353b86fa60cfe7"
+dependencies = [
+ "bitflags 2.13.2",
+ "cfg-if",
+ "log",
+ "managed",
+ "num-traits",
+ "pastey",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -265,7 +285,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "host-common"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "cpc-core",
  "cpc-formats",
@@ -276,10 +296,11 @@ dependencies = [
 
 [[package]]
 name = "hypervisor"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "cpc-core",
  "cpc-formats",
+ "gdbstub",
  "miniz_oxide 0.8.9",
  "platform-api",
 ]
@@ -328,6 +349,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "log"
+version = "0.4.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "managed"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ca88d725a0a943b096803bd34e73a4437208b6077654cc4ecb2947a5f91618d"
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -360,10 +393,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "num-traits"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
+dependencies = [
+ "autocfg",
+]
+
+[[package]]
 name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
+
+[[package]]
+name = "pastey"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a28d003a040eac4d70a6c40185593e79451f27a6e870dcdfb90b53fa7b2083b"
 
 [[package]]
 name = "pkg-config"
@@ -373,7 +421,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "platform-api"
-version = "0.4.1"
+version = "0.5.0"
 
 [[package]]
 name = "png"
@@ -437,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "rusty-cpc"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "cpc-core",
  "cpc-formats",
@@ -451,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "rusty-cpc-pi"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "alsa",
  "cpc-core",
