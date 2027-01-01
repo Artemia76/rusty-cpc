@@ -4,6 +4,7 @@ mod common;
 
 use common::*;
 use cpc_core::debug::Stop;
+use cpc_core::z80::Bus;
 use gdbstub::conn::Connection;
 use hypervisor::config::Config;
 use hypervisor::gdb::GdbLink;
@@ -196,6 +197,32 @@ fn int_028_bad_packet_releases_machine() {
     assert!(c.s.debugger.is_none());
     frames(&mut c.s, &mut c.p, 2);
     assert_eq!(c.s.machine.hw.frames, 2);
+}
+
+/// Vérifie : INT-031 (CD-DBG-007, CD-DBG-010)
+#[test]
+fn int_031_stopped_picture_follows_memory() {
+    let mut c = Client::new();
+    // écran habituel, encre 3 blanche (la ROM factice ne règle rien)
+    for (r, v) in [63u8, 40, 46, 0x8E, 38, 0, 25, 30, 0, 7, 0, 0, 0x30, 0].into_iter().enumerate() {
+        c.s.machine.hw.io_write(0xBC00, r as u8, 0);
+        c.s.machine.hw.io_write(0xBD00, v, 0);
+    }
+    for v in [0x8D, 0x03, 0x4B] {
+        c.s.machine.hw.io_write(0x7F00, v, 0);
+    }
+    c.feed("vCont;c:1");
+    c.frames(300); // bandeau du démarrage passé
+    c.link.feed(&mut c.s, 3);
+    c.take();
+    c.frames(1);
+    let (before, frames) = (c.p.video.buf.clone(), c.s.machine.hw.frames);
+    // le client écrit &FF (encre 3) dans la mémoire écran : visible machine arrêtée
+    c.s.machine.hw.mem.ram_mut()[0xC000..0x10000].fill(0xFF);
+    c.frames(1);
+    assert_eq!(c.s.machine.hw.frames, frames, "rien n'est émulé");
+    let middle = 300 * 768 + 384; // loin du pictogramme
+    assert_ne!(c.p.video.buf[middle], before[middle]);
 }
 
 /// Vérifie : INT-030 (CD-DBG-015)

@@ -645,7 +645,7 @@ fn run(args: &[String], ui: Ui) -> Result<(), String> {
     }
 
     if let Some(path) = &opt.dump {
-        write_ppm(path, &s.machine.hw.fb).map_err(|e| format!("{} : {e}", path.display()))?;
+        write_ppm(path, &s.picture()).map_err(|e| format!("{} : {e}", path.display()))?;
         println!("{}", trf(s.ui(), "image enregistrée : {}", &[&path.display().to_string()]));
     }
     if let Some(path) = &opt.save_sna {

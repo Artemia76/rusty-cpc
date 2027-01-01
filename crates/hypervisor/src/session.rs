@@ -360,6 +360,15 @@ impl Session {
         self.debugger.as_ref().is_some_and(|d| d.stopped().is_some())
     }
 
+    /// Image de la machine, entière même arrêtée au milieu d'une trame. CD-DBG-007.
+    pub fn picture(&self) -> Vec<u32> {
+        if self.debug_stopped() {
+            self.machine.hw.still_image()
+        } else {
+            self.machine.hw.fb.clone()
+        }
+    }
+
     /// Pictogramme à montrer. CD-DBG-015.
     fn debug_icon(&self) -> Option<DebugIcon> {
         let stopped = self.debugger.as_ref()?.stopped().is_some();
@@ -381,7 +390,7 @@ impl Session {
         if !self.paused {
             self.paused = true;
             self.turbo = false;
-            self.frozen = self.machine.hw.fb.clone();
+            self.frozen = self.picture();
             self.keyboard.release_all();
             self.menu.reset();
         }
@@ -674,7 +683,7 @@ impl Session {
                 match s {
                     Ok(s) => {
                         self.machine.restore(&s);
-                        self.frozen = self.machine.hw.fb.clone();
+                        self.frozen = self.picture();
                         self.resume();
                     }
                     Err(e) => self.fail(format!("{} : {e}", file_name(&path))),
@@ -798,10 +807,10 @@ impl Session {
 
     /// Capture de l'image affichée en PNG. CD-HOT-005.
     fn screenshot<P: Platform>(&mut self, p: &mut P) {
-        let src = if self.paused && self.frozen.len() == self.machine.hw.fb.len() { &self.frozen } else { &self.machine.hw.fb };
+        let src = if self.paused && self.frozen.len() == self.machine.hw.fb.len() { self.frozen.clone() } else { self.picture() };
         let (w, h) = (cpc_core::machine::FB_W, 2 * cpc_core::machine::FB_H);
         let mut img = alloc::vec![0u32; w * h];
-        output(src, &mut img, (w, h), self.config.monitor, self.config.scanlines);
+        output(&src, &mut img, (w, h), self.config.monitor, self.config.scanlines);
         let mut vfs = Vfs { fss: p.filesystems() };
         let dir = screenshot_dir();
         let names: Vec<String> = vfs.list(&dir).unwrap_or_default().into_iter().map(|e| e.name).collect();
@@ -1089,8 +1098,8 @@ impl Session {
             draw_menu(&mut img, font, &view);
             self.show(p, &img);
         } else if self.debug_stopped() {
-            // CD-DBG-010 : rien n'est émulé, l'image en cours reste affichée
-            let mut img = self.machine.hw.fb.clone();
+            // CD-DBG-010 : rien n'est émulé
+            let mut img = self.picture();
             if let Some(icon) = self.debug_icon() {
                 draw_debug_icon(&mut img, icon, self.debug_tick);
             }

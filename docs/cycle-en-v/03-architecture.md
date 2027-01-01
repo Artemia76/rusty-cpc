@@ -43,4 +43,4 @@
 | INT-007, INT-008 | AR-MAC + AR-ASIC + AR-MEM | Interruption raster et rendu Plus : voir [04-conception/plus-asic.md](04-conception/plus-asic.md). |
 | INT-009, INT-010 | AR-HYP + AR-API + AR-MAC | Session, menus et configuration sur une plate-forme factice : voir [04-conception/hyperviseur.md](04-conception/hyperviseur.md). |
 | INT-021 | AR-HCO + AR-PI | La boucle de session du Pi, avec une vidéo, un son et des entrées factices, présente chaque trame et suit la cadence de 50 Hz ; « Eteindre » et « Redemarrer » rendent la main avec l'action demandée. Voir [04-conception/pi-linux.md](04-conception/pi-linux.md). |
-| INT-028 à INT-030 | AR-DBG | Débogage par le protocole GDB, sans puis avec le réseau : voir [04-conception/debogage.md](04-conception/debogage.md). |
+| INT-028 à INT-031 | AR-DBG | Débogage par le protocole GDB, sans puis avec le réseau : voir [04-conception/debogage.md](04-conception/debogage.md). |

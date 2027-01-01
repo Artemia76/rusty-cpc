@@ -256,6 +256,38 @@ mod tests {
         assert!(a.hw.fb == b.hw.fb);
     }
 
+    /// Vérifie : CD-DBG-007
+    #[test]
+    fn still_image_is_complete() {
+        // boucle sans rien écrire : la machine avance, l'écran ne dépend que de la RAM
+        let mut m = machine(&[0x18, 0xFE], &[]);
+        for (r, v) in [63u8, 40, 46, 0x8E, 38, 0, 25, 30, 0, 7, 0, 0, 0x30, 0].into_iter().enumerate() {
+            m.hw.io_write(0xBC00, r as u8, 0);
+            m.hw.io_write(0xBD00, v, 0);
+        }
+        m.hw.io_write(0x7F00, 0x01, 0); // encre 1 : blanc, les autres noires
+        m.hw.io_write(0x7F00, 0x4B, 0);
+        for _ in 0..3 {
+            m.run_frame();
+        }
+        // au milieu d'une trame, tout l'écran devient blanc d'un coup
+        while m.hw.beam().1 < 150 {
+            m.step();
+        }
+        m.hw.mem.ram_mut()[0xC000..0x10000].fill(0xFF);
+        m.hw.io_write(0x7F00, 0x8D, 0); // mode 1
+        m.hw.io_write(0x7F00, 0x03, 0); // encre 3, celle de &FF
+        m.hw.io_write(0x7F00, 0x4B, 0);
+        let (before, t, us, frames) = (m.hw.fb.clone(), m.cpu.t, m.hw.us, m.hw.frames);
+        let still = m.hw.still_image();
+        assert!(m.hw.fb == before && (m.cpu.t, m.hw.us, m.hw.frames) == (t, us, frames), "la machine n'a pas bougé");
+        // la même image qu'après deux vraies trames
+        m.run_frame();
+        m.run_frame();
+        assert!(before != still);
+        assert!(still == m.hw.fb);
+    }
+
     /// Vérifie : CD-DBG-002, CD-DBG-003
     #[test]
     fn breakpoint_in_ram_and_rom() {
