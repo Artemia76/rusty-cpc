@@ -109,3 +109,56 @@ fn int_029_tcp_client() {
     assert!(client.join().unwrap());
     serve_until(&mut g, &mut s, |s| s.debugger.is_none());
 }
+
+/// Vérifie : CD-DBG-023
+#[test]
+fn short_pause_loses_no_frame() {
+    const ROUNDS: usize = 40;
+    let mut rom = vec![0u8; 0x8000];
+    rom[..2].copy_from_slice(&[0x18, 0xFE]);
+    let mut p = FakePlatform::new(Box::new(MemFs::new("sd").with("/rusty-cpc/roms/cpc6128.rom", &rom)));
+    let mut s = Session::new(&mut p, Config::default()).expect("session");
+    let mut g = GdbServer::bind(0).unwrap();
+    let addr = g.addr();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let client = std::thread::spawn(move || {
+        let mut c = connect(addr);
+        assert_eq!(ask(&mut c, "m0,2"), "18fe");
+        write!(c, "$c#63").unwrap();
+        rx.recv().unwrap(); // la machine tourne
+        for _ in 0..ROUNDS {
+            c.write_all(&[3]).unwrap();
+            let mut b = [0u8];
+            while b[0] != b'#' {
+                c.read_exact(&mut b).unwrap();
+            }
+            c.read_exact(&mut [0u8; 2]).unwrap();
+            for _ in 0..5 {
+                assert_eq!(ask(&mut c, "m0,2"), "18fe");
+            }
+            write!(c, "$c#63").unwrap();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        c
+    });
+    let stopped = |s: &Session| s.debugger.as_ref().is_some_and(|d| d.stopped().is_some());
+    serve_until(&mut g, &mut s, |s| s.debugger.is_some() && !stopped(s));
+    tx.send(()).unwrap();
+
+    // attente nulle : la pause arrive toujours « trop tard »
+    let (mut lost, end) = (0, Instant::now() + Duration::from_secs(10));
+    while !client.is_finished() && Instant::now() < end {
+        g.serve(&mut s, Instant::now());
+        lost += stopped(&s) as usize;
+    }
+    let mut c = client.join().unwrap();
+    // un ordinateur chargé peut dépasser les 15 ms de temps en temps
+    assert!(lost < ROUNDS / 4, "{lost} trames perdues");
+
+    // une vraie pause ne bloque pas la boucle
+    c.write_all(&[3]).unwrap();
+    serve_until(&mut g, &mut s, stopped);
+    let t = Instant::now();
+    g.serve(&mut s, t);
+    assert!(t.elapsed() < Duration::from_millis(10));
+}

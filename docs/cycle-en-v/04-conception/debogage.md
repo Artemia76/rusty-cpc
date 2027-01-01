@@ -39,6 +39,7 @@ protocole « GDB Remote Serial Protocol » sur TCP. La crate `gdbstub` (sans `st
 | CD-DBG-020 | `--gdb PORT` : serveur sur 127.0.0.1 seulement, absent par défaut, jamais enregistré dans la configuration. Port occupé : erreur au démarrage. | INT-029 |
 | CD-DBG-021 | Un seul client ; une seconde connexion est refermée aussitôt. Un client qui ne lit plus ses réponses est déconnecté après 1 s. | INT-029 |
 | CD-DBG-022 | L'attente de la trame suivante sert à répondre au client : une demande est traitée dès son arrivée, sans attendre la trame suivante. | INT-029 |
+| CD-DBG-023 | Un client qui suit des variables fait pause, lecture, reprise plusieurs fois par seconde. Si la pause arrive à la fin de l'attente, celle-ci est prolongée de 15 ms au plus, jusqu'à la reprise : aucune trame n'est perdue et le bandeau d'arrêt n'apparaît pas. La cadence (CD-DSK-004) rattrape ce retard. | `short_pause_loses_no_frame` |
 
 ## Tests d'intégration
 

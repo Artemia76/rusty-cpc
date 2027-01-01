@@ -1,5 +1,5 @@
 //! Serveur GDB sur TCP : un fil lit le client, la machine reste sur le fil de la boucle
-//! principale. Conception : docs/cycle-en-v/04-conception/debogage.md (CD-DBG-020 à 022).
+//! principale. Conception : docs/cycle-en-v/04-conception/debogage.md (CD-DBG-020 à 023).
 
 use hypervisor::gdb::{Connection, GdbLink};
 use hypervisor::session::Session;
@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 /// Un client qui ne lit plus ses réponses ne bloque pas l'émulateur plus longtemps. CD-DBG-021.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+/// Temps laissé au client pour finir une courte lecture avant la trame suivante. CD-DBG-023.
+const SHORT_PAUSE: Duration = Duration::from_millis(15);
 
 enum Event {
     Connected(TcpStream),
@@ -67,23 +69,37 @@ impl GdbServer {
     }
 
     /// Répond au client jusqu'à `until` (au moins aux demandes déjà arrivées) ; à appeler entre
-    /// deux trames, à la place de l'attente. CD-DBG-022.
+    /// deux trames, à la place de l'attente. CD-DBG-022. Une pause demandée pendant cet appel le
+    /// prolonge de `SHORT_PAUSE` au plus. CD-DBG-023.
     pub fn serve(&mut self, s: &mut Session, until: Instant) {
         if let Some(l) = self.link.as_mut() {
             l.poll(s);
         }
+        let deadline = until;
+        let mut until = until;
+        let mut pause_end = None;
         loop {
+            match pause_end {
+                Some(end) if stopped(s) => until = until.max(end),
+                // reprise : plus rien à attendre au-delà de maintenant
+                Some(_) => until = until.min(deadline.max(Instant::now())),
+                None => {}
+            }
             let wait = until.saturating_duration_since(Instant::now());
             let event = if wait.is_zero() { self.events.try_recv().ok() } else { self.events.recv_timeout(wait).ok() };
             match event {
                 Some(Event::Connected(stream)) => self.link = Some(GdbLink::new(s, Reply { stream, buf: Vec::new() })),
                 Some(Event::Data(data)) => {
+                    let was_stopped = stopped(s);
                     if let Some(l) = self.link.as_mut() {
                         for b in data {
                             if !l.feed(s, b) {
                                 break;
                             }
                         }
+                    }
+                    if !was_stopped && stopped(s) {
+                        pause_end = Some(Instant::now() + SHORT_PAUSE);
                     }
                 }
                 Some(Event::Closed) => {
@@ -96,6 +112,10 @@ impl GdbServer {
             }
         }
     }
+}
+
+fn stopped(s: &Session) -> bool {
+    s.debugger.as_ref().is_some_and(|d| d.stopped().is_some())
 }
 
 /// Accepte les clients, un à la fois. CD-DBG-021.
