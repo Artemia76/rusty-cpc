@@ -28,7 +28,7 @@ de session) est dans `crates/host-common`.
 | 3 | Médias : DSK/EDSK + FDC, CDT/TZX + cassette, SNA | ✅ `phase-3` |
 | 4 | 464+ et 6128+ : ASIC, cartouches CPR | ✅ `phase-4` |
 | 5 | **Hyperviseur commun** (pause F12, menus, configuration, navigateur de médias, agencements clavier) ; le frontal PC passe par `platform-api` | ✅ `phase-5` |
-| 6 | **Application PC** : paquets Windows (installateur), macOS (DMG), Linux (`.deb`, AppImage) et Arch (PKGBUILD ; publication AUR en attente d'un compte), produits par GitHub Actions ; emplacements des fichiers propres à chaque OS ; écran d'accueil ; documentation utilisateur. Versions v0.1.0 à v0.1.2 | ✅ `phase-6` |
+| 6 | **Application PC** : paquets Windows (installateur), macOS (DMG), Linux (`.deb`, AppImage) et Arch (script de construction et d'installation locales ; publication AUR abandonnée pour le moment), produits par GitHub Actions ; emplacements des fichiers propres à chaque OS ; écran d'accueil ; documentation utilisateur. Versions v0.1.0 à v0.1.2 | ✅ `phase-6` |
 | 7 | **Pi sous Linux minimal** : image Buildroot unique pour Pi 4 et Pi 5 (`pi/`), lancement de l'émulateur par `rusty-init` (PID 1), frontal `hosts/pi` (DRM/KMS, ALSA, evdev), partition `RUSTYCPC` ouverte depuis n'importe quel PC, HDMI 50 Hz, menu Éteindre, image `.img.xz` produite par la CI à chaque version, temps de démarrage mesuré (3 s au plus, objectif 2 s) | |
 | 8 | **Exactitude du CRTC** : suite Shaker (types 0 à 4), démos à effets de raster | |
 | 9 | **Boîtier** : matrice clavier CPC 10 × 8 balayée sur le GPIO, boutons (arrêt propre, reset), voyants (alimentation, disquette, cassette), port joystick DB9, plan de câblage d'une carte d'extension, disposition QMK conseillée pour un clavier USB mécanique | |
