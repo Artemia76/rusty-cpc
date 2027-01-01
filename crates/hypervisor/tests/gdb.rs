@@ -9,6 +9,7 @@ use hypervisor::config::Config;
 use hypervisor::gdb::GdbLink;
 use hypervisor::menu::Command;
 use hypervisor::session::Session;
+use hypervisor::ui::output;
 use hypervisor::vfs::MemFs;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -88,7 +89,7 @@ impl Client {
 #[test]
 fn int_028_gdb_session() {
     let mut c = Client::new();
-    // connexion : arrêt, bandeau, plus rien n'est émulé ni demandé au son
+    // connexion : arrêt, plus rien n'est émulé ni demandé au son
     assert!(c.send("?").contains("05"));
     c.frames(3);
     assert_eq!(c.s.machine.hw.frames, 0);
@@ -195,4 +196,90 @@ fn int_028_bad_packet_releases_machine() {
     assert!(c.s.debugger.is_none());
     frames(&mut c.s, &mut c.p, 2);
     assert_eq!(c.s.machine.hw.frames, 2);
+}
+
+/// Vérifie : INT-030 (CD-DBG-015)
+#[test]
+fn int_030_debug_icons() {
+    /// Présente `n` images ; rend la pastille (vide si rien n'est dessiné). Le reste de l'image doit
+    /// être celle de la machine.
+    fn icon(c: &mut Client, n: usize) -> Vec<u32> {
+        frames(&mut c.s, &mut c.p, n);
+        let size = (768, c.p.video.buf.len() / 768);
+        let mut plain = vec![0; c.p.video.buf.len()];
+        output(&c.s.machine.hw.fb, &mut plain, size, c.s.config.monitor, c.s.config.scanlines);
+        let mut inside = Vec::new();
+        let mut drawn = false;
+        for (i, (p, q)) in c.p.video.buf.iter().zip(&plain).enumerate() {
+            if (16..64).contains(&(i / 768)) && (704..752).contains(&(i % 768)) {
+                inside.push(*p);
+                drawn |= p != q;
+            } else {
+                assert_eq!(p, q, "le reste de l'image est intact");
+            }
+        }
+        if drawn { inside } else { Vec::new() }
+    }
+    /// Couleur dominante (rouge, vert) d'un point de la pastille.
+    fn at(img: &[u32], x: usize, y: usize) -> (u32, u32) {
+        let p = img[y * 48 + x];
+        ((p >> 16) & 0xFF, (p >> 8) & 0xFF)
+    }
+    fn monitor(c: &mut Client, cmd: &str) {
+        let hex: String = cmd.bytes().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(c.send(&format!("qRcmd,{hex}")), "OK", "{cmd}");
+    }
+    let mut c = Client::new();
+
+    // le bandeau du démarrage disparaît d'abord
+    c.feed("vCont;c:1");
+    c.frames(300);
+    c.link.feed(&mut c.s, 3);
+    c.take();
+
+    // arrêtée (« debug on » au départ), deux barres ambre séparées par un vide
+    let pause = icon(&mut c, 1);
+    let ((r, g), (gap, _)) = (at(&pause, 16, 24), at(&pause, 24, 24));
+    assert!(r > 200 && g > 100 && g < r && gap < 80, "pause {r} {g} {gap}");
+    // l'animation avance machine arrêtée
+    let t = c.s.machine.hw.frames;
+    assert!((0..60).any(|_| icon(&mut c, 1) != pause));
+    assert_eq!(c.s.machine.hw.frames, t);
+
+    // en marche : triangle vert, pointe à droite
+    c.feed("vCont;c:1");
+    let play = icon(&mut c, 2);
+    let ((r, g), (_, corner)) = (at(&play, 18, 24), at(&play, 35, 14));
+    assert!(g > 90 && r < g / 2 && corner < 80, "lecture {r} {g} {corner}");
+
+    // programme terminé : carré rouge
+    c.link.feed(&mut c.s, 3);
+    c.take();
+    monitor(&mut c, "debug end");
+    let end = icon(&mut c, 1);
+    for (x, y) in [(14, 14), (24, 24), (34, 34)] {
+        let (r, g) = at(&end, x, y);
+        assert!(r > 140 && g < 60, "fin {r} {g}");
+    }
+    // il repart : plus rien
+    c.feed("vCont;c:1");
+    assert!(icon(&mut c, 2).is_empty());
+
+    // simple observation : rien en marche, pause à l'arrêt
+    c.link.feed(&mut c.s, 3);
+    c.take();
+    monitor(&mut c, "debug off");
+    assert!(!icon(&mut c, 1).is_empty());
+    c.feed("vCont;c:1");
+    assert!(icon(&mut c, 2).is_empty());
+
+    // détachement : rien
+    c.link.feed(&mut c.s, 3);
+    c.take();
+    monitor(&mut c, "debug on");
+    c.feed("vCont;c:1");
+    assert!(!icon(&mut c, 2).is_empty());
+    c.link.feed(&mut c.s, 3);
+    c.send("D");
+    assert!(icon(&mut c, 2).is_empty());
 }

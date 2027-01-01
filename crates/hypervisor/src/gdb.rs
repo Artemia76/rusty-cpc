@@ -1,7 +1,7 @@
 //! Débogage de la session par le protocole GDB, sans réseau : l'hôte fournit les octets reçus et
 //! une [`Connection`] pour les réponses. Conception : docs/cycle-en-v/04-conception/debogage.md.
 
-use crate::session::Session;
+use crate::session::{DebugActivity, Session};
 use cpc_core::debug::{Access, Debugger, Stop, Watch};
 use cpc_core::z80::Z80;
 use core::num::NonZeroUsize;
@@ -315,7 +315,10 @@ impl MonitorCmd for Session {
                 outputln!(out, "mode={}", hw.ga.mode());
                 outputln!(out, "crtc={:02X?}", hw.crtc.regs);
             }
-            _ => outputln!(out, "reset, state"),
+            b"debug on" => self.debug_activity = DebugActivity::On,
+            b"debug off" => self.debug_activity = DebugActivity::Off,
+            b"debug end" => self.debug_activity = DebugActivity::End,
+            _ => outputln!(out, "reset, state, debug on|off|end"),
         }
         Ok(())
     }
@@ -335,6 +338,7 @@ impl<C: Connection + 'static> GdbLink<C> {
         let mut dbg = Debugger::default();
         dbg.pause();
         s.debugger = Some(dbg);
+        s.debug_activity = DebugActivity::On;
         let stub = GdbStubBuilder::new(conn).build().ok().and_then(|g| g.run_state_machine(s).ok());
         let mut link = GdbLink { stub };
         link.settle(s);

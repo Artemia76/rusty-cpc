@@ -1,6 +1,6 @@
 # CD-DBG — Débogage à distance (serveur GDB)
 
-Architecture : AR-DBG. Exigences : EX-DBG-001 à 003. Spécifications : SP-DBG-001 à 005.
+Architecture : AR-DBG. Exigences : EX-DBG-001 à 004. Spécifications : SP-DBG-001 à 006.
 
 Un outil de développement (client GDB, éditeur de programmes) lit et modifie les registres et la mémoire du CPC par le
 protocole « GDB Remote Serial Protocol » sur TCP. La crate `gdbstub` (sans `std`) traite le protocole.
@@ -26,11 +26,12 @@ protocole « GDB Remote Serial Protocol » sur TCP. La crate `gdbstub` (sans `st
 
 | ID | Élément | Test |
 |---|---|---|
-| CD-DBG-010 | `Session::debugger` : présent tant qu'un client est connecté. Il ne dépend pas de la machine : il survit à la mise sous tension et aux snapshots. Arrêtée par le débogueur, la session montre l'image en cours et le bandeau « Debogueur : arret » ; rien n'est émulé, aucun son n'est demandé ; le menu F12 reste utilisable. Un arrêt interrompt les trames de l'accélération (F9). | INT-028 |
+| CD-DBG-010 | `Session::debugger` : présent tant qu'un client est connecté. Il ne dépend pas de la machine : il survit à la mise sous tension et aux snapshots. Arrêtée par le débogueur, la session montre l'image en cours et le pictogramme de CD-DBG-015 ; rien n'est émulé, aucun son n'est demandé ; le menu F12 reste utilisable. Un arrêt interrompt les trames de l'accélération (F9). | INT-028 |
 | CD-DBG-011 | Registres, dans l'ordre et la taille de `org.gnu.gdb.z80.cpu` : af, bc, de, hl, sp (16 bits), pc (32 bits), ix, iy, af', bc', de', hl', ir (16 bits ; I en octet haut, R en octet bas), petit-boutiste, 28 octets. Écrire PC réveille un `HALT`. | `register_packet`, INT-028 |
 | CD-DBG-012 | Connexion : arrêt de la machine. Détachement, fermeture ou erreur de protocole : points d'arrêt effacés, la machine repart. « kill » ne ferme pas l'émulateur. | INT-028, INT-029 |
 | CD-DBG-013 | En marche, seule l'interruption (octet &03) est acceptée, comme le veut GDB ; elle arrête la machine entre deux trames. | INT-028 |
-| CD-DBG-014 | `monitor reset` : reset du CPC, machine toujours arrêtée. `monitor state` : ROMs, banque de RAM, mode écran, registres du CRTC. Autre commande : liste des commandes. | INT-028 |
+| CD-DBG-014 | `monitor reset` : reset du CPC, machine toujours arrêtée. `monitor state` : ROMs, banque de RAM, mode écran, registres du CRTC. `monitor debug on`, `off`, `end` : voir CD-DBG-015. Autre commande : liste des commandes. | INT-028, INT-030 |
+| CD-DBG-015 | Pictogramme (`ui::draw_debug_icon`), dessiné sur une copie de l'image, 48 × 48 points à l'écran, en haut à droite, sur une pastille sombre translucide. Le client annonce ce qu'il fait par `monitor debug` : `on` (débogage, état de départ : un client GDB ordinaire débogue), `off` (il observe seulement), `end` (le programme est terminé). Arrêtée : pause, qui clignote lentement ; arrêtée avec `end` : carré rouge, qui pulse ; en marche avec `on` : lecture, qui pulse ; en marche avec `off` ou `end` : rien. Rien non plus sur le menu F12. L'animation suit les images présentées (50 par seconde), elle continue donc machine arrêtée. | INT-030 |
 
 ## Transport (`host-common::gdb`) et application PC
 
@@ -39,7 +40,7 @@ protocole « GDB Remote Serial Protocol » sur TCP. La crate `gdbstub` (sans `st
 | CD-DBG-020 | `--gdb PORT` : serveur sur 127.0.0.1 seulement, absent par défaut, jamais enregistré dans la configuration. Port occupé : erreur au démarrage. | INT-029 |
 | CD-DBG-021 | Un seul client ; une seconde connexion est refermée aussitôt. Un client qui ne lit plus ses réponses est déconnecté après 1 s. | INT-029 |
 | CD-DBG-022 | L'attente de la trame suivante sert à répondre au client : une demande est traitée dès son arrivée, sans attendre la trame suivante. | INT-029 |
-| CD-DBG-023 | Un client qui suit des variables fait pause, lecture, reprise plusieurs fois par seconde. Si la pause arrive à la fin de l'attente, celle-ci est prolongée de 15 ms au plus, jusqu'à la reprise : aucune trame n'est perdue et le bandeau d'arrêt n'apparaît pas. La cadence (CD-DSK-004) rattrape ce retard. | `short_pause_loses_no_frame` |
+| CD-DBG-023 | Un client qui suit des variables fait pause, lecture, reprise plusieurs fois par seconde. Si la pause arrive à la fin de l'attente, celle-ci est prolongée de 15 ms au plus, jusqu'à la reprise : aucune trame n'est perdue et le pictogramme de pause n'apparaît pas. De même après un point d'arrêt, que le client peut passer aussitôt. La cadence (CD-DSK-004) rattrape ce retard. | `short_pause_loses_no_frame` |
 
 ## Tests d'intégration
 
@@ -47,3 +48,4 @@ protocole « GDB Remote Serial Protocol » sur TCP. La crate `gdbstub` (sans `st
 |---|---|
 | INT-028 | Plate-forme factice, sans réseau : connexion, registres, mémoire, point d'arrêt, surveillance, pas à pas, interruption, commandes `monitor`, mise sous tension, détachement. |
 | INT-029 | Vrai client TCP : réponse, second client refusé, fermeture brutale puis reprise de la machine, nouvelle connexion. |
+| INT-030 | Pictogrammes : chaque état montre le sien, et lui seul ; l'image est intacte sans client, avec `debug off` en marche, et après le détachement ; l'animation avance machine arrêtée. |

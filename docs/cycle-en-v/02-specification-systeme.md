@@ -98,6 +98,7 @@ Conception : [04-conception/debogage.md](04-conception/debogage.md).
 | SP-DBG-003 | Mémoire en lecture et en écriture : vue du CPU (&00000 à &0FFFF) et RAM physique à plat (à partir de &10000). | EX-DBG-001 | INT-028 |
 | SP-DBG-004 | Arrêt, reprise, pas à pas, points d'arrêt en RAM et en ROM, surveillance des lectures et des écritures. | EX-DBG-002 | INT-028 |
 | SP-DBG-005 | La connexion arrête le CPC ; la déconnexion, même brutale, efface les points d'arrêt et le relance. | EX-DBG-002 | INT-028, INT-029 |
+| SP-DBG-006 | Pictogramme animé en haut à droite de l'image : deux barres ambre quand le CPC est arrêté, carré rouge quand le programme débogué est terminé, triangle vert pendant le débogage en marche. Aucun sans client, ni pour un client qui ne fait qu'observer un programme en marche. | EX-DBG-004 | INT-030 |
 
 ## Application PC (SP-APP)
 

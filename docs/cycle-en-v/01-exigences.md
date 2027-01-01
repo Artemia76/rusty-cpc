@@ -90,6 +90,7 @@ La carte M4 n'est pas émulée : le menu F12 et l'interface web en reprennent le
 | EX-DBG-001 | Un outil de développement lit et modifie les registres du Z80 et la mémoire vive du CPC émulé, depuis un autre programme du même ordinateur. | S | REC-DBG-001 |
 | EX-DBG-002 | Cet outil arrête et relance le CPC, avance d'une instruction, pose des points d'arrêt et surveille des adresses. | S | REC-DBG-001 |
 | EX-DBG-003 | Cet accès est éteint par défaut, fermé au réseau, et ne ralentit pas l'émulation quand il ne sert pas. | M | REC-DBG-002 |
+| EX-DBG-004 | Pendant un débogage, l'écran montre d'un coup d'œil où en est la machine ; en usage ordinaire, rien ne couvre l'image. | S | REC-DBG-003 |
 
 ## Contraintes (EX-CTR)
 

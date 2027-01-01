@@ -52,6 +52,8 @@ pub struct GdbServer {
     addr: SocketAddr,
     events: Receiver<Event>,
     link: Option<GdbLink<Reply>>,
+    /// Machine arrêtée à la fin du dernier appel de `serve`.
+    was_stopped: bool,
 }
 
 impl GdbServer {
@@ -61,7 +63,7 @@ impl GdbServer {
         let addr = listener.local_addr()?;
         let (tx, events) = channel();
         std::thread::spawn(move || accept(listener, tx));
-        Ok(GdbServer { addr, events, link: None })
+        Ok(GdbServer { addr, events, link: None, was_stopped: false })
     }
 
     pub fn addr(&self) -> SocketAddr {
@@ -69,7 +71,7 @@ impl GdbServer {
     }
 
     /// Répond au client jusqu'à `until` (au moins aux demandes déjà arrivées) ; à appeler entre
-    /// deux trames, à la place de l'attente. CD-DBG-022. Une pause demandée pendant cet appel le
+    /// deux trames, à la place de l'attente. CD-DBG-022. Un nouvel arrêt le
     /// prolonge de `SHORT_PAUSE` au plus. CD-DBG-023.
     pub fn serve(&mut self, s: &mut Session, until: Instant) {
         if let Some(l) = self.link.as_mut() {
@@ -77,7 +79,8 @@ impl GdbServer {
         }
         let deadline = until;
         let mut until = until;
-        let mut pause_end = None;
+        // arrêt pendant la trame (point d'arrêt) : le client peut le passer aussitôt
+        let mut pause_end = (!self.was_stopped && stopped(s)).then(|| Instant::now() + SHORT_PAUSE);
         loop {
             match pause_end {
                 Some(end) if stopped(s) => until = until.max(end),
@@ -107,7 +110,10 @@ impl GdbServer {
                         l.close(s);
                     }
                 }
-                None if Instant::now() >= until => return,
+                None if Instant::now() >= until => {
+                    self.was_stopped = stopped(s);
+                    return;
+                }
                 None => {}
             }
         }

@@ -9,7 +9,7 @@ use crate::menu::{Command, DriveStatus, Menu, Nav, PageId, Status, TapeStatus};
 use crate::config::KbMode;
 use crate::png;
 use crate::roms;
-use crate::ui::{dim, draw_banner, draw_menu, output, Font};
+use crate::ui::{dim, draw_banner, draw_debug_icon, draw_menu, output, DebugIcon, Font};
 use crate::vfs::{file_name, join, next_side, parent, Kind, Vfs, ROOT};
 use alloc::boxed::Box;
 use alloc::format;
@@ -145,6 +145,18 @@ fn plug_multiface(vfs: &mut Vfs, m: &mut Machine, path: &str, ui: Ui) -> Result<
     }
 }
 
+/// Activité du client du débogueur. CD-DBG-015.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DebugActivity {
+    /// Il débogue (état de départ).
+    #[default]
+    On,
+    /// Il observe seulement.
+    Off,
+    /// Le programme qu'il déboguait est terminé.
+    End,
+}
+
 pub struct Session {
     pub machine: Machine,
     pub config: Config,
@@ -182,6 +194,10 @@ pub struct Session {
     resampler: Resampler,
     /// Présent tant qu'un client de débogage est connecté. CD-DBG-010.
     pub debugger: Option<Debugger>,
+    /// Ce que fait le client du débogueur, annoncé par lui. CD-DBG-015.
+    pub debug_activity: DebugActivity,
+    /// Images présentées, pour animer le pictogramme. CD-DBG-015.
+    debug_tick: u32,
 }
 
 /// Rééchantillonnage linéaire continu d'une trame à l'autre. CD-SES-009.
@@ -315,6 +331,8 @@ impl Session {
             turbo: false,
             resampler: Resampler::default(),
             debugger: None,
+            debug_activity: DebugActivity::On,
+            debug_tick: 0,
         };
         s.saved = s.config.clone();
         s.built = s.config.clone();
@@ -340,6 +358,17 @@ impl Session {
     /// Arrêtée par le débogueur. CD-DBG-010.
     fn debug_stopped(&self) -> bool {
         self.debugger.as_ref().is_some_and(|d| d.stopped().is_some())
+    }
+
+    /// Pictogramme à montrer. CD-DBG-015.
+    fn debug_icon(&self) -> Option<DebugIcon> {
+        let stopped = self.debugger.as_ref()?.stopped().is_some();
+        match (stopped, self.debug_activity) {
+            (true, DebugActivity::End) => Some(DebugIcon::End),
+            (true, _) => Some(DebugIcon::Pause),
+            (false, DebugActivity::On) => Some(DebugIcon::Play),
+            (false, _) => None,
+        }
     }
 
     /// Page du menu affichée (None pour le navigateur de fichiers).
@@ -1062,9 +1091,13 @@ impl Session {
         } else if self.debug_stopped() {
             // CD-DBG-010 : rien n'est émulé, l'image en cours reste affichée
             let mut img = self.machine.hw.fb.clone();
-            draw_banner(&mut img, Font::from_os_rom(self.machine.hw.mem.os_rom()), tr(self.ui, "Debogueur : arret"));
+            if let Some(icon) = self.debug_icon() {
+                draw_debug_icon(&mut img, icon, self.debug_tick);
+            }
             self.show(p, &img);
         } else {
+            // état au début de la trame : un arrêt passé aussitôt par le client ne se voit pas
+            let icon = self.debug_icon();
             // CD-HOT-010 : plusieurs trames, son coupé, pendant l'accélération
             let n = if self.turbo { TURBO_FRAMES } else { 1 };
             for _ in 0..n {
@@ -1090,16 +1123,24 @@ impl Session {
             if self.turbo {
                 self.banner = Some((trf(self.ui, ">> Acceleration x{}  (F9)", &[&format!("{TURBO_FRAMES}")]), 1));
             }
-            match self.banner.take() {
-                Some((text, left)) => {
+            match (self.banner.take(), icon) {
+                (None, Some(icon)) => {
+                    let mut img = self.machine.hw.fb.clone();
+                    draw_debug_icon(&mut img, icon, self.debug_tick);
+                    self.show(p, &img);
+                }
+                (Some((text, left)), icon) => {
                     let mut img = self.machine.hw.fb.clone();
                     draw_banner(&mut img, Font::from_os_rom(self.machine.hw.mem.os_rom()), &text);
+                    if let Some(icon) = icon {
+                        draw_debug_icon(&mut img, icon, self.debug_tick);
+                    }
                     self.show(p, &img);
                     if left > 1 {
                         self.banner = Some((text, left - 1));
                     }
                 }
-                None => {
+                (None, None) => {
                     let fb = core::mem::take(&mut self.machine.hw.fb);
                     self.show(p, &fb);
                     self.machine.hw.fb = fb;
@@ -1107,6 +1148,7 @@ impl Session {
             }
         }
         p.video().present();
+        self.debug_tick = self.debug_tick.wrapping_add(1);
         self.autosave(p);
         Action::Continue
     }

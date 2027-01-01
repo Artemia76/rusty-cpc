@@ -102,7 +102,6 @@ pub const TEXTS: &[(&str, &str, &str)] = &[
     ("bloc ou version non pris en charge (&{})", "unsupported block or version (&{})", "bloque o version no admitidos (&{})"),
     ("auto", "auto", "auto"),
     ("Reprendre", "Resume", "Continuar"),
-    ("Debogueur : arret", "Debugger: stopped", "Depurador: parado"),
     ("Medias", "Media", "Medios"),
     ("Machine", "Machine", "Maquina"),
     ("a rallumer", "power on needed", "reiniciar"),
