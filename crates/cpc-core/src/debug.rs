@@ -44,6 +44,8 @@ pub enum Stop {
     Step,
     /// Point d'arrêt atteint (instruction pas encore exécutée).
     Breakpoint,
+    /// De même, pour un point d'arrêt posé comme « matériel ». CD-DBG-008.
+    HwBreakpoint,
     /// Accès à l'adresse `addr` d'une zone surveillée pour `access`.
     Watch { addr: u16, access: Access },
 }
@@ -52,6 +54,8 @@ pub enum Stop {
 #[derive(Clone, Debug, Default)]
 pub struct Debugger {
     breakpoints: BTreeSet<u16>,
+    /// Même effet, mais posés et enlevés à part. CD-DBG-008.
+    hw_breakpoints: BTreeSet<u16>,
     watches: Vec<Watch>,
     stopped: Option<Stop>,
     /// Point d'arrêt sans effet jusqu'à l'exécution de son instruction (reprise). CD-DBG-003.
@@ -69,8 +73,30 @@ impl Debugger {
         self.breakpoints.remove(&addr)
     }
 
+    /// Point d'arrêt « matériel » ; faux s'il existait déjà. CD-DBG-008.
+    pub fn add_hw_breakpoint(&mut self, addr: u16) -> bool {
+        self.hw_breakpoints.insert(addr)
+    }
+
+    /// Faux s'il n'existait pas.
+    pub fn remove_hw_breakpoint(&mut self, addr: u16) -> bool {
+        self.hw_breakpoints.remove(&addr)
+    }
+
+    /// Arrêt prévu avant l'instruction en `pc`.
+    fn breakpoint_at(&self, pc: u16) -> Option<Stop> {
+        if self.breakpoints.contains(&pc) {
+            Some(Stop::Breakpoint)
+        } else {
+            self.hw_breakpoints.contains(&pc).then_some(Stop::HwBreakpoint)
+        }
+    }
+
+    /// Sans effet si cette zone est déjà surveillée. CD-DBG-008.
     pub fn add_watch(&mut self, w: Watch) {
-        self.watches.push(w);
+        if !self.watches.contains(&w) {
+            self.watches.push(w);
+        }
     }
 
     /// Faux si cette zone n'était pas surveillée.
@@ -161,13 +187,17 @@ impl Machine {
         self.hw.frame_done = false;
         let limit = self.hw.us + LIMIT_US;
         while !self.hw.frame_done && self.hw.us < limit {
+            if self.cpu.halted {
+                // l'instruction en PC suit le HALT : elle n'a pas encore été atteinte
+                dbg.skip = None;
+            }
             // le prochain pas exécute-t-il l'instruction en PC ?
             if !self.cpu.halted && !self.cpu.accepts_interrupt() {
                 let pc = self.cpu.pc;
                 if dbg.skip == Some(pc) {
                     dbg.skip = None;
-                } else if dbg.breakpoints.contains(&pc) {
-                    dbg.stopped = Some(Stop::Breakpoint);
+                } else if let Some(stop) = dbg.breakpoint_at(pc) {
+                    dbg.stopped = Some(stop);
                     return;
                 }
             }
@@ -345,6 +375,23 @@ mod tests {
         d.add_breakpoint(0x0004);
         assert_eq!(run(&mut m, &mut d), Some(Stop::Breakpoint));
         assert_eq!((m.cpu.pc, m.cpu.b, m.cpu.halted), (4, 1, false), "après l'interruption, pas pendant le HALT");
+    }
+
+    /// Vérifie : CD-DBG-003
+    #[test]
+    fn resume_inside_halt_keeps_breakpoint() {
+        // IM 1 ; EI ; HALT ; &0004 : INC A ; JR $
+        let mut m = machine(&[0xED, 0x56, 0xFB, 0x76, 0x3C, 0x18, 0xFE], &[0x04, 0xFB, 0xC9]);
+        while !m.cpu.halted {
+            m.step();
+        }
+        // arrêtée pendant le HALT, PC est déjà sur l'instruction suivante, pas encore exécutée
+        assert_eq!(m.cpu.pc, 4);
+        let mut d = Debugger::default();
+        d.add_breakpoint(0x0004);
+        let a = m.cpu.a;
+        assert_eq!(run(&mut m, &mut d), Some(Stop::Breakpoint));
+        assert_eq!((m.cpu.pc, m.cpu.a), (4, a));
     }
 
     /// Vérifie : CD-DBG-004

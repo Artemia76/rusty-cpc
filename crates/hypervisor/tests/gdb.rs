@@ -99,6 +99,8 @@ fn int_028_gdb_session() {
     assert_eq!(c.p.video.presented, 3, "l'image est toujours présentée");
     assert!(c.send("qSupported:swbreak+;xmlRegisters=i386").contains("qXfer:features:read+"));
     assert!(c.send("qXfer:features:read:target.xml:0,fff").contains("org.gnu.gdb.z80.cpu"));
+    // un type pointeur ne fait que 2 octets pour GDB, qui refuserait alors le paquet « g »
+    assert!(c.send("qXfer:features:read:target.xml:0,fff").contains(r#"name="pc" bitsize="32" type="uint32""#));
 
     // registres : tous, puis un seul
     let g = c.send("g");
@@ -197,6 +199,39 @@ fn int_028_bad_packet_releases_machine() {
     assert!(c.s.debugger.is_none());
     frames(&mut c.s, &mut c.p, 2);
     assert_eq!(c.s.machine.hw.frames, 2);
+}
+
+/// Vérifie : INT-028 (CD-DBG-008) : poser deux fois, ou des deux sortes, ne trompe pas le client
+#[test]
+fn int_028_breakpoints_are_idempotent() {
+    let mut c = Client::new();
+    // logiciel et matériel à la même adresse : chacun s'enlève seul
+    for p in ["Z0,3,1", "Z0,3,1", "Z1,3,1", "z0,3,1"] {
+        assert_eq!(c.send(p), "OK", "{p}");
+    }
+    c.send("vCont;c:1");
+    let stop = c.frames(1);
+    assert!(stop.contains("hwbreak"), "{stop}");
+    assert_eq!(c.send("Z0,3,1"), "OK");
+    assert_eq!(c.send("z1,3,1"), "OK");
+    c.send("vCont;c:1");
+    let stop = c.frames(1);
+    assert!(stop.contains("swbreak"), "{stop}");
+    assert_eq!(c.send("z0,3,1"), "OK");
+    // surveillance posée deux fois, enlevée une fois
+    for p in ["Z2,8000,1", "Z2,8000,1", "z2,8000,1"] {
+        assert_eq!(c.send(p), "OK", "{p}");
+    }
+    c.send("vCont;c:1");
+    assert_eq!(c.frames(2), "", "plus rien n'arrête la machine");
+}
+
+/// Vérifie : INT-028 (CD-DBG-012) : GDB attend une réponse à vKill avant la fermeture
+#[test]
+fn int_028_kill_is_acknowledged() {
+    let mut c = Client::new();
+    assert_eq!(c.send("vKill;1"), "OK");
+    assert!(!c.link.is_open() && c.s.debugger.is_none());
 }
 
 /// Vérifie : INT-031 (CD-DBG-007, CD-DBG-010)

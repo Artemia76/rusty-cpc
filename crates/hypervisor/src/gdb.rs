@@ -10,7 +10,7 @@ use gdbstub::common::Signal;
 pub use gdbstub::conn::Connection;
 use gdbstub::outputln;
 use gdbstub::stub::state_machine::GdbStubStateMachine;
-use gdbstub::stub::{GdbStubBuilder, GdbStubError, SingleThreadStopReason};
+use gdbstub::stub::{DisconnectReason, GdbStubBuilder, GdbStubError, SingleThreadStopReason};
 use gdbstub::target::ext::base::single_register_access::{SingleRegisterAccess, SingleRegisterAccessOps};
 use gdbstub::target::ext::base::singlethread::{
     SingleThreadBase, SingleThreadResume, SingleThreadResumeOps, SingleThreadSingleStep, SingleThreadSingleStepOps,
@@ -23,7 +23,9 @@ use gdbstub::target::ext::breakpoints::{
 use gdbstub::target::ext::monitor_cmd::{ConsoleOutput, MonitorCmd, MonitorCmdOps};
 use gdbstub::target::{Target, TargetError, TargetResult};
 
-/// Nombre de registres et rang de PC, le seul sur 32 bits. CD-DBG-011.
+/// Nombre de registres et rang de PC, le seul sur 32 bits. Dans la description, son type est un
+/// entier : GDB donne 2 octets à tout pointeur du Z80, quelle que soit `bitsize`, et refuserait
+/// le paquet des registres. CD-DBG-011.
 const REGS: usize = 13;
 const PC: usize = 5;
 const PACKET: usize = REGS * 2 + 2;
@@ -48,7 +50,7 @@ const TARGET_XML: &str = r#"<?xml version="1.0"?>
 <reg name="de" bitsize="16" type="data_ptr"/>
 <reg name="hl" bitsize="16" type="data_ptr"/>
 <reg name="sp" bitsize="16" type="data_ptr"/>
-<reg name="pc" bitsize="32" type="code_ptr"/>
+<reg name="pc" bitsize="32" type="uint32"/>
 <reg name="ix" bitsize="16" type="data_ptr"/>
 <reg name="iy" bitsize="16" type="data_ptr"/>
 <reg name="af'" bitsize="16" type="af_flags"/>
@@ -255,7 +257,8 @@ impl Breakpoints for Session {
     }
 }
 
-// Rien n'est écrit en mémoire : points d'arrêt « logiciels » et « matériels » sont les mêmes.
+// Rien n'est écrit en mémoire : points d'arrêt « logiciels » et « matériels » ont le même effet,
+// mais le client les pose et les enlève à part. CD-DBG-008.
 impl SwBreakpoint for Session {
     fn add_sw_breakpoint(&mut self, addr: u32, _: usize) -> TargetResult<bool, Self> {
         let a = cpu_addr(addr)?;
@@ -269,11 +272,14 @@ impl SwBreakpoint for Session {
 }
 
 impl HwBreakpoint for Session {
-    fn add_hw_breakpoint(&mut self, addr: u32, kind: usize) -> TargetResult<bool, Self> {
-        self.add_sw_breakpoint(addr, kind)
+    fn add_hw_breakpoint(&mut self, addr: u32, _: usize) -> TargetResult<bool, Self> {
+        let a = cpu_addr(addr)?;
+        self.dbg().add_hw_breakpoint(a);
+        Ok(true)
     }
-    fn remove_hw_breakpoint(&mut self, addr: u32, kind: usize) -> TargetResult<bool, Self> {
-        self.remove_sw_breakpoint(addr, kind)
+    fn remove_hw_breakpoint(&mut self, addr: u32, _: usize) -> TargetResult<bool, Self> {
+        let a = cpu_addr(addr)?;
+        Ok(self.dbg().remove_hw_breakpoint(a))
     }
 }
 
@@ -396,7 +402,15 @@ impl<C: Connection + 'static> GdbLink<C> {
         f: impl FnOnce(Machine<C>, &mut Session) -> Result<Machine<C>, GdbStubError<&'static str, C::Error>>,
     ) {
         self.stub = match self.stub.take().map(|m| f(m, s)) {
-            Some(Ok(GdbStubStateMachine::Disconnected(_)) | Err(_)) | None => None,
+            Some(Ok(GdbStubStateMachine::Disconnected(mut m))) => {
+                // gdbstub ferme sans répondre, GDB attend « OK » après vKill. CD-DBG-012.
+                if m.get_reason() == DisconnectReason::Kill {
+                    let conn = m.borrow_conn();
+                    let _ = conn.write_all(b"$OK#9a").and_then(|()| conn.flush());
+                }
+                None
+            }
+            Some(Err(_)) | None => None,
             Some(Ok(m)) => Some(m),
         };
         self.settle(s);
@@ -414,6 +428,7 @@ fn stop_reason(stop: Stop) -> SingleThreadStopReason<u32> {
         Stop::Pause => SingleThreadStopReason::Signal(Signal::SIGINT),
         Stop::Step => SingleThreadStopReason::DoneStep,
         Stop::Breakpoint => SingleThreadStopReason::SwBreak(()),
+        Stop::HwBreakpoint => SingleThreadStopReason::HwBreak(()),
         Stop::Watch { addr, access } => SingleThreadStopReason::Watch {
             tid: (),
             kind: match access {
