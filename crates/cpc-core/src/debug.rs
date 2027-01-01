@@ -4,14 +4,11 @@
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
-use crate::machine::{Hardware, Machine};
+use crate::machine::{Hardware, Machine, FRAME_LIMIT};
 use crate::z80::Bus;
 
 /// Première adresse de la RAM physique à plat. CD-DBG-006.
 pub const RAM_BASE: u32 = 0x1_0000;
-
-/// Durée d'émulation maximale d'un pas ou d'une trame (µs).
-const LIMIT_US: u64 = 40_000;
 
 /// Accès surveillés par une zone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,15 +175,20 @@ impl Machine {
         hit
     }
 
-    /// Exécute jusqu'à la fin de la trame ou jusqu'à un arrêt ; ne fait rien si le débogueur est
-    /// arrêté. CD-DBG-001, CD-DBG-002, CD-DBG-003.
+    /// Comme `run_frame`, ou jusqu'à un arrêt ; ne fait rien si le débogueur est arrêté. CD-DBG-001.
     pub fn run_frame_debug(&mut self, dbg: &mut Debugger) {
-        if dbg.stopped.is_some() {
-            return;
+        if dbg.stopped.is_none() {
+            self.start_frame();
+            self.run_until_debug(self.hw.us + FRAME_LIMIT, dbg);
         }
-        self.hw.frame_done = false;
-        let limit = self.hw.us + LIMIT_US;
-        while !self.hw.frame_done && self.hw.us < limit {
+    }
+
+    /// Comme `run_until` ; vrai aussi si le débogueur est arrêté. CD-DBG-001, CD-DBG-002, CD-DBG-003.
+    pub fn run_until_debug(&mut self, us: u64, dbg: &mut Debugger) -> bool {
+        if dbg.stopped.is_some() {
+            return true;
+        }
+        while !self.hw.frame_done && self.hw.us < us {
             if self.cpu.halted {
                 // l'instruction en PC suit le HALT : elle n'a pas encore été atteinte
                 dbg.skip = None;
@@ -198,19 +200,20 @@ impl Machine {
                     dbg.skip = None;
                 } else if let Some(stop) = dbg.breakpoint_at(pc) {
                     dbg.stopped = Some(stop);
-                    return;
+                    return true;
                 }
             }
             if let Some(hit) = self.step_watched(&dbg.watches) {
                 dbg.stopped = Some(hit);
-                return;
+                return true;
             }
         }
+        self.hw.frame_done
     }
 
     /// Un pas, puis arrêt. CD-DBG-005.
     pub fn step_debug(&mut self, dbg: &mut Debugger) {
-        let limit = self.hw.us + LIMIT_US;
+        let limit = self.hw.us + FRAME_LIMIT;
         let mut hit = self.step_watched(&dbg.watches);
         while hit.is_none() && self.cpu.halted && self.hw.us < limit {
             hit = self.step_watched(&dbg.watches);
@@ -278,7 +281,9 @@ mod tests {
         d.add_watch(Watch { addr: 0x8000, len: 1, access: Access::Any }); // jamais touchée
         for _ in 0..5 {
             a.run_frame();
-            b.run_frame_debug(&mut d);
+            // par morceaux, comme la session (CD-SES-014)
+            b.start_frame();
+            while !b.run_until_debug(b.hw.us + 700, &mut d) {}
         }
         assert!(a.cpu.b > 0, "interruptions servies");
         assert_eq!((a.cpu.t, a.hw.us, a.hw.frames), (b.cpu.t, b.hw.us, b.hw.frames));

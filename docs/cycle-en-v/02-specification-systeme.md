@@ -45,6 +45,7 @@ Comportements observables du système, vérifiés par les tests système (SYS-*)
 |---|---|---|---|
 | SP-INP-001 | La matrice clavier fait 10 lignes × 8 bits ; elle est lue par le PSG (port A), et la ligne est choisie par le PPI (port C, bits 0-3). | EX-PLT-006 | SYS-INP-001 |
 | SP-INP-002 | Le joystick 0 est sur la ligne 9 et le joystick 1 sur la ligne 6. | EX-PLT-006 | SYS-INP-002 |
+| SP-INP-003 | Une touche du clavier arrive à la machine émulée à l'instant de la trame où elle a été pressée ; manettes et joystick au clavier sont appliqués sans attendre. | EX-PLT-006, EX-EMU-004 | INT-028 |
 
 ## Plus (SP-PLS)
 
@@ -93,13 +94,13 @@ Conception : [04-conception/debogage.md](04-conception/debogage.md).
 
 | ID | Spécification | Exigence | Test |
 |---|---|---|---|
-| SP-DBG-001 | `rusty-cpc --gdb PORT` ouvre un serveur au protocole GDB (Remote Serial Protocol) sur 127.0.0.1, pour un client à la fois. Sans l'option, aucun port n'est ouvert. | EX-DBG-003 | INT-029 |
-| SP-DBG-002 | Registres AF, BC, DE, HL, SP, PC, IX, IY, AF', BC', DE', HL' et IR, en lecture et en écriture, décrits comme dans GDB. | EX-DBG-001 | INT-028 |
-| SP-DBG-003 | Mémoire en lecture et en écriture : vue du CPU (&00000 à &0FFFF) et RAM physique à plat (à partir de &10000). | EX-DBG-001 | INT-028 |
-| SP-DBG-004 | Arrêt, reprise, pas à pas, points d'arrêt en RAM et en ROM, surveillance des lectures et des écritures. | EX-DBG-002 | INT-028 |
-| SP-DBG-005 | La connexion arrête le CPC ; la déconnexion, même brutale, efface les points d'arrêt et le relance. | EX-DBG-002 | INT-028, INT-029 |
-| SP-DBG-006 | Pictogramme animé en haut à droite de l'image : deux barres ambre quand le CPC est arrêté, carré rouge quand le programme débogué est terminé, triangle vert pendant le débogage en marche. Aucun sans client, ni pour un client qui ne fait qu'observer un programme en marche. | EX-DBG-004 | INT-030 |
-| SP-DBG-007 | À l'arrêt, l'image est entière et montre tout ce que le programme a déjà écrit à l'écran. | EX-DBG-004 | INT-031 |
+| SP-DBG-001 | `rusty-cpc --gdb PORT` ouvre un serveur au protocole GDB (Remote Serial Protocol) sur 127.0.0.1, pour un client à la fois. Sans l'option, aucun port n'est ouvert. | EX-DBG-003 | INT-032 |
+| SP-DBG-002 | Registres AF, BC, DE, HL, SP, PC, IX, IY, AF', BC', DE', HL' et IR, en lecture et en écriture, décrits comme dans GDB. | EX-DBG-001 | INT-031 |
+| SP-DBG-003 | Mémoire en lecture et en écriture : vue du CPU (&00000 à &0FFFF) et RAM physique à plat (à partir de &10000). | EX-DBG-001 | INT-031 |
+| SP-DBG-004 | Arrêt, reprise, pas à pas, points d'arrêt en RAM et en ROM, surveillance des lectures et des écritures. | EX-DBG-002 | INT-031 |
+| SP-DBG-005 | La connexion arrête le CPC ; la déconnexion, même brutale, efface les points d'arrêt et le relance. | EX-DBG-002 | INT-031, INT-032 |
+| SP-DBG-006 | Pictogramme animé en haut à droite de l'image : deux barres ambre quand le CPC est arrêté, carré rouge quand le programme débogué est terminé, triangle vert pendant le débogage en marche. Aucun sans client, ni pour un client qui ne fait qu'observer un programme en marche. | EX-DBG-004 | INT-033 |
+| SP-DBG-007 | À l'arrêt, l'image est entière et montre tout ce que le programme a déjà écrit à l'écran. | EX-DBG-004 | INT-034 |
 
 ## Application PC (SP-APP)
 

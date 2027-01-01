@@ -168,14 +168,15 @@ rusty-cpc-pi [--media DIR] [--frames N] [--dump F.ppm]
             eprintln!("{e}");
         }
         eprintln!("{}", audio.setup());
-        let input = EvdevInput::new(Path::new("/dev/input"));
+        let origin = Instant::now();
+        let input = EvdevInput::new(Path::new("/dev/input"), origin);
         let (kb, pads) = input.counts();
         eprintln!("claviers : {kb}, manettes : {pads}");
         let mut p = Pi {
             video,
             audio,
             input,
-            clock: PiClock(Instant::now()),
+            clock: PiClock(origin),
             fss: vec![Box::new(SdFs { layout: layout.clone() }), Box::new(HostFs)],
         };
         let cfg = Session::load_config(&mut p);

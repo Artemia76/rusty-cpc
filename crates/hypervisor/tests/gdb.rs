@@ -1,4 +1,4 @@
-//! Débogage de la session par le protocole GDB, sans réseau (INT-028), avec une ROM synthétique.
+//! Débogage de la session par le protocole GDB, sans réseau (INT-031), avec une ROM synthétique.
 
 mod common;
 
@@ -86,9 +86,9 @@ impl Client {
     }
 }
 
-/// Vérifie : INT-028 (CD-DBG-010 à 014)
+/// Vérifie : INT-031 (CD-DBG-010 à 014)
 #[test]
-fn int_028_gdb_session() {
+fn int_031_gdb_session() {
     let mut c = Client::new();
     // connexion : arrêt, plus rien n'est émulé ni demandé au son
     assert!(c.send("?").contains("05"));
@@ -185,9 +185,9 @@ fn int_028_gdb_session() {
     assert_eq!(c.s.machine.hw.frames, f + 2);
 }
 
-/// Vérifie : INT-028 (CD-DBG-012) : octets sans queue ni tête, puis liaison refermée
+/// Vérifie : INT-031 (CD-DBG-012) : octets sans queue ni tête, puis liaison refermée
 #[test]
-fn int_028_bad_packet_releases_machine() {
+fn int_031_bad_packet_releases_machine() {
     let mut c = Client::new();
     c.send("Z0,3,1");
     for b in b"$g#00" {
@@ -201,9 +201,9 @@ fn int_028_bad_packet_releases_machine() {
     assert_eq!(c.s.machine.hw.frames, 2);
 }
 
-/// Vérifie : INT-028 (CD-DBG-008) : poser deux fois, ou des deux sortes, ne trompe pas le client
+/// Vérifie : INT-031 (CD-DBG-008) : poser deux fois, ou des deux sortes, ne trompe pas le client
 #[test]
-fn int_028_breakpoints_are_idempotent() {
+fn int_031_breakpoints_are_idempotent() {
     let mut c = Client::new();
     // logiciel et matériel à la même adresse : chacun s'enlève seul
     for p in ["Z0,3,1", "Z0,3,1", "Z1,3,1", "z0,3,1"] {
@@ -226,17 +226,17 @@ fn int_028_breakpoints_are_idempotent() {
     assert_eq!(c.frames(2), "", "plus rien n'arrête la machine");
 }
 
-/// Vérifie : INT-028 (CD-DBG-012) : GDB attend une réponse à vKill avant la fermeture
+/// Vérifie : INT-031 (CD-DBG-012) : GDB attend une réponse à vKill avant la fermeture
 #[test]
-fn int_028_kill_is_acknowledged() {
+fn int_031_kill_is_acknowledged() {
     let mut c = Client::new();
     assert_eq!(c.send("vKill;1"), "OK");
     assert!(!c.link.is_open() && c.s.debugger.is_none());
 }
 
-/// Vérifie : INT-031 (CD-DBG-007, CD-DBG-010)
+/// Vérifie : INT-034 (CD-DBG-007, CD-DBG-010)
 #[test]
-fn int_031_stopped_picture_follows_memory() {
+fn int_034_stopped_picture_follows_memory() {
     let mut c = Client::new();
     // écran habituel, encre 3 blanche (la ROM factice ne règle rien)
     for (r, v) in [63u8, 40, 46, 0x8E, 38, 0, 25, 30, 0, 7, 0, 0, 0x30, 0].into_iter().enumerate() {
@@ -260,9 +260,9 @@ fn int_031_stopped_picture_follows_memory() {
     assert_ne!(c.p.video.buf[middle], before[middle]);
 }
 
-/// Vérifie : INT-030 (CD-DBG-015)
+/// Vérifie : INT-033 (CD-DBG-015)
 #[test]
-fn int_030_debug_icons() {
+fn int_033_debug_icons() {
     /// Présente `n` images ; rend la pastille (vide si rien n'est dessiné). Le reste de l'image doit
     /// être celle de la machine.
     fn icon(c: &mut Client, n: usize) -> Vec<u32> {

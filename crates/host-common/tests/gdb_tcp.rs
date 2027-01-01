@@ -1,4 +1,4 @@
-//! Serveur GDB avec un vrai client TCP (INT-029, CD-DBG-012, CD-DBG-020 à 022).
+//! Serveur GDB avec un vrai client TCP (INT-032, CD-DBG-012, CD-DBG-020 à 022).
 
 #[path = "../../hypervisor/tests/common/mod.rs"]
 mod common;
@@ -43,9 +43,9 @@ fn serve_until(g: &mut GdbServer, s: &mut Session, mut done: impl FnMut(&Session
     }
 }
 
-/// Vérifie : INT-029
+/// Vérifie : INT-032
 #[test]
-fn int_029_tcp_client() {
+fn int_032_tcp_client() {
     let mut rom = vec![0u8; 0x8000];
     rom[..2].copy_from_slice(&[0x18, 0xFE]);
     let mut p = FakePlatform::new(Box::new(MemFs::new("sd").with("/rusty-cpc/roms/cpc6128.rom", &rom)));
