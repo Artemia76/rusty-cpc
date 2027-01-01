@@ -1,7 +1,21 @@
 # Maintainer: Artemia76 <47210597+Artemia76@users.noreply.github.com>
-# CD-PKG-008 : pkgver et sha256sums sont mis à jour par .github/workflows/aur.yml.
+# CD-PKG-008 : paquet Arch Linux construit depuis ce dépôt, sans téléchargement des sources.
+# À lancer par packaging/arch/install.sh, qui range les fichiers produits dans target/arch/.
+_root=$(cd "$startdir/../.." && pwd)
+
+# Version du dernier tag, plus le nombre de commits depuis (0.5.0.r3.g1a2b3c4) : pacman voit une mise à jour.
+# Sans tag (archive des sources, clone partiel) : version du workspace.
+_version() {
+    local v
+    if v=$(git -C "$_root" describe --tags --match 'v*' 2>/dev/null); then
+        sed -E 's/^v//; s/-([0-9]+)-g/.r\1.g/; s/-/_/g' <<< "$v"
+    else
+        sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' "$_root/Cargo.toml"
+    fi
+}
+
 pkgname=rusty-cpc
-pkgver=0.5.0
+pkgver=$(_version)
 pkgrel=1
 pkgdesc="Accurate Amstrad CPC 464, 664, 6128, 464+ and 6128+ emulator (system ROMs included)"
 arch=('x86_64' 'aarch64')
@@ -9,32 +23,25 @@ url="https://github.com/Artemia76/rusty-cpc"
 license=('GPL-3.0-or-later')
 depends=('sdl2' 'gcc-libs' 'glibc')
 makedepends=('cargo')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
-
-prepare() {
-    cd "$pkgname-$pkgver"
-    export RUSTUP_TOOLCHAIN=stable
-    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
-}
+options=('!debug' '!lto')
 
 build() {
-    cd "$pkgname-$pkgver"
+    cd "$_root"
     export RUSTUP_TOOLCHAIN=stable
-    export CARGO_TARGET_DIR=target
-    cargo build --frozen --profile dist -p rusty-cpc
+    export CARGO_TARGET_DIR="$_root/target"
+    cargo build --locked --profile dist -p rusty-cpc
 }
 
 check() {
-    cd "$pkgname-$pkgver"
+    cd "$_root"
     export RUSTUP_TOOLCHAIN=stable
-    export CARGO_TARGET_DIR=target
-    cargo test --frozen --workspace --exclude rusty-cpc-pi
+    export CARGO_TARGET_DIR="$_root/target"
+    cargo test --locked --workspace --exclude rusty-cpc-pi
 }
 
 package() {
-    cd "$pkgname-$pkgver"
-    local id=io.github.artemia76.RustyCPC
+    cd "$_root"
+    local id=io.github.artemia76.RustyCPC s
     install -Dm755 target/dist/rusty-cpc "$pkgdir/usr/bin/rusty-cpc"
     install -Dm644 "packaging/linux/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
     install -Dm644 "packaging/linux/$id.metainfo.xml" "$pkgdir/usr/share/metainfo/$id.metainfo.xml"

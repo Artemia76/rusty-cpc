@@ -19,7 +19,7 @@ Les paquets de chaque version sont sur la page
 | macOS 11 et suivants (Intel et Apple Silicon) | `Rusty-CPC-<version>-macos.dmg` : glisser Rusty CPC dans Applications |
 | Debian, Ubuntu, Raspberry Pi OS | `rusty-cpc_<version>-1_amd64.deb` ou `_arm64.deb` : `sudo apt install ./rusty-cpc_….deb` |
 | Autres Linux | `rusty-cpc-<version>-x86_64.AppImage` ou `-aarch64.AppImage` : rendre exécutable et lancer |
-| Arch Linux | PKGBUILD du dépôt (voir ci-dessous), ou l'AppImage |
+| Arch Linux | construit depuis le dépôt par un script (voir ci-dessous), ou l'AppImage |
 | Raspberry Pi 4 et 5 (carte SD) | `rusty-cpc-<version>-pi.img.xz` : voir ci-dessous |
 
 **Raspberry Pi** : écrire l'image sur une carte SD avec Raspberry Pi Imager (choix d'une image
@@ -27,15 +27,15 @@ personnalisée). Remettre la carte dans le PC : la partition `RUSTYCPC` s'ouvre 
 y déposer, si on le souhaite, disquettes et cassettes (marche à suivre dans `LISEZMOI.txt`). Le Pi démarre directement sur le CPC ; F12
 ouvre le même menu que sur PC, avec « Éteindre ».
 
-**Arch Linux** : les paquets AUR `rusty-cpc` et `rusty-cpc-bin` ne sont pas encore publiés (création
-de compte AUR suspendue). En attendant, leurs PKGBUILD s'installent depuis le dépôt, par pacman :
+**Arch Linux** : un script compile le paquet `rusty-cpc` depuis le dépôt et l'installe par pacman (le
+mot de passe est demandé à l'installation) :
 
 ```sh
 git clone https://github.com/Artemia76/rusty-cpc
-cd rusty-cpc/packaging/aur/rusty-cpc-bin   # binaire de la version publiée
-# ou : cd rusty-cpc/packaging/aur/rusty-cpc   # compilé depuis les sources
-makepkg -si
+rusty-cpc/packaging/arch/install.sh   # --build-only : construire sans installer
 ```
+
+Pour mettre à jour : `git pull`, puis relancer le script. Pour désinstaller : `sudo pacman -R rusty-cpc`.
 
 Les paquets ne sont pas encore signés :
 - **Windows** : SmartScreen affiche « Windows a protégé votre ordinateur » : « Informations

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paquets Linux hors .deb (CD-PKG-003) : archive .tar.gz (pour rusty-cpc-bin) et AppImage.
+# Paquets Linux hors .deb (CD-PKG-003) : archive .tar.gz et AppImage.
 # Usage : packaging/linux/package.sh <binaire> <version> <arch: x86_64|aarch64> <dossier de sortie>
 # AppImage : linuxdeploy est téléchargé s'il n'est pas dans le PATH (LINUXDEPLOY=chemin pour l'imposer).
 set -euo pipefail
